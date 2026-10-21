@@ -133,6 +133,14 @@ pub type CompressedSC = KoalaBearPoseidon2Compress;
 /// The configuration for the outer prover, the wrap over BN254 Merkle trees.
 pub type OuterSC = KoalaBearPoseidon2Outer;
 
+/// Optional host Keccak terminal; no recursive circuit consumes this proof.
+#[cfg(feature = "keccak-terminal")]
+pub type ShrinkKeccakSC = zkm_pcs::KoalaBearKeccak;
+#[cfg(feature = "keccak-terminal")]
+mod keccak_terminal;
+#[cfg(feature = "keccak-terminal")]
+pub use keccak_terminal::keccak_terminal_prover;
+
 pub type DeviceProvingKey<C> = <<C as ZKMProverComponents>::CoreProver as MachineProver<
     KoalaBearPoseidon2,
     MipsAir<KoalaBear>,
