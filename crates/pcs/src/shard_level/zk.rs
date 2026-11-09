@@ -50,7 +50,7 @@
 use alloc::vec::Vec;
 
 use p3_air::{PairCol, VirtualPairCol};
-use p3_field::Field;
+use p3_field::{BasedVectorSpace, ExtensionField, Field};
 
 use crate::air::MachineAir;
 use crate::lookup::Lookup;
@@ -317,6 +317,64 @@ pub fn constraint_weight_table<EF: Field>(
     table
 }
 
+/// Whether the random rows hide a column opened at the LogUp-GKR anchor and
+/// at the zerocheck's skip point `(r0, z_hi)`: the `2·D` base-field
+/// coordinates of its two openings (`D` the extension's degree) are
+/// `A·w + B·r` for the real rows `w` and the random rows `r` of rows
+/// `start..start + ZK_RANDOM_ROWS`, and `B` is the square matrix of the two
+/// openings' row weights at those rows, in coordinates: `eq(anchor, b)` for
+/// the anchor and `L_{b mod 16}(r0) · eq(z_hi, ⌊b/16⌋)` for the skip point.
+/// `B` of full rank makes the coordinates uniform; a lower rank leaves a
+/// linear functional of the real rows in the clear, so the verifier rejects
+/// the challenges
+/// ([`crate::shard_level::verifier::JaggedShardVerifyError::DegenerateChallenge`]).
+/// Both points are big-endian as in [`masked_eq_eval`].
+///
+/// The random rows fill one skip block, so the rows share their high bits,
+/// whose weights scale each opening's coordinates invertibly: the rank is
+/// that of the rows' weights inside the block, the anchor's last
+/// `SKIP_BITS` coordinates and `r0`'s Lagrange values.  Uniform challenges
+/// meet a singular `B` with negligible probability (Schwartz–Zippel on its
+/// determinant), and an honest prover that meets one proves again.
+///
+/// # Panics
+/// Panics if the points disagree on dimension or the random rows do not fit
+/// the cube.
+#[must_use]
+pub fn random_rows_hide<F: p3_field::TwoAdicField, EF: ExtensionField<F>>(
+    anchor: &[EF],
+    r0: EF,
+    z_hi: &[EF],
+    start: usize,
+) -> bool {
+    use crate::shard_level::univariate_skip::{lagrange_weights, SKIP_BITS, SKIP_SIZE};
+    let m = anchor.len();
+    assert_eq!(
+        z_hi.len() + SKIP_BITS,
+        m,
+        "random_rows_hide: anchor and point disagree on dimension"
+    );
+    assert!(start + ZK_RANDOM_ROWS <= 1usize << m, "random_rows_hide: rows do not fit");
+    let eq_be = |point: &[EF], row: usize| -> EF {
+        let n = point.len();
+        point.iter().enumerate().fold(EF::ONE, |acc, (k, &x)| {
+            acc * if (row >> (n - 1 - k)) & 1 == 1 { x } else { EF::ONE - x }
+        })
+    };
+    let lagrange = lagrange_weights::<F, EF>(r0);
+    let dim = <EF as BasedVectorSpace<F>>::DIMENSION;
+    let mut rows: Vec<Vec<F>> = alloc::vec![Vec::with_capacity(ZK_RANDOM_ROWS); 2 * dim];
+    for row in start..start + ZK_RANDOM_ROWS {
+        let skip = lagrange[row % SKIP_SIZE] * eq_be(z_hi, row / SKIP_SIZE);
+        for (p, weight) in [eq_be(anchor, row), skip].into_iter().enumerate() {
+            for (c, &coordinate) in weight.as_basis_coefficients_slice().iter().enumerate() {
+                rows[p * dim + c].push(coordinate);
+            }
+        }
+    }
+    rank(rows, ZK_RANDOM_ROWS) == 2 * dim
+}
+
 /// `Σ_{b < rows} eq(anchor, b) · eq(z, b)` over the big-endian rows `b` of
 /// the cube (`anchor[0]` and `z[0]` pair with the row's top bit): the value
 /// at `z` of the multilinear extension of [`constraint_weight_table`].
@@ -534,6 +592,35 @@ mod tests {
         let (_, diff_null) = solve_affine(diff_rows, alloc::vec![F::ZERO; n], width).unwrap();
         let exposed_dimension = sum_rank + diff_rank - joint_rank;
         RandomRowPlan { width, sum_null, diff_null, exposed_dimension }
+    }
+
+    /// The random rows hide a column at uniform challenges for every block
+    /// they can start at, and the check rejects the challenges whose
+    /// block weight vanishes at either opening, which leave half the
+    /// coordinates in the clear.
+    #[test]
+    fn random_rows_hide_rejects_a_vanishing_block_weight() {
+        use crate::shard_level::univariate_skip::SKIP_SIZE;
+        let mut seed = 11u64;
+        let mut ef = || EF::from_basis_coefficients_fn(|_| lcg(&mut seed));
+        let m = 22;
+        for start in [0, SKIP_SIZE, 5 * SKIP_SIZE, (1 << 18) + 3 * SKIP_SIZE] {
+            for _ in 0..8 {
+                let anchor: Vec<EF> = (0..m).map(|_| ef()).collect();
+                let z_hi: Vec<EF> = (0..m - 4).map(|_| ef()).collect();
+                let r0 = ef();
+                assert!(random_rows_hide::<F, EF>(&anchor, r0, &z_hi, start));
+                let mut flat = anchor.clone();
+                flat[0] = EF::ONE;
+                assert!(!random_rows_hide::<F, EF>(&flat, r0, &z_hi, start), "anchor's top bit");
+                let mut flat_hi = z_hi.clone();
+                flat_hi[0] = EF::ONE;
+                assert!(
+                    !random_rows_hide::<F, EF>(&anchor, r0, &flat_hi, start),
+                    "skip point's top bit"
+                );
+            }
+        }
     }
 
     #[test]
