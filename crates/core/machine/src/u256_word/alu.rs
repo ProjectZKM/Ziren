@@ -7,8 +7,11 @@ use zkm_core_executor::{
     syscalls::SyscallCode,
     ByteOpcode,
 };
-use zkm_derive::AlignedBorrow;
-use zkm_pcs::{air::ZKMAirBuilder, Word};
+use zkm_derive::{AlignedBorrow, PicusAnnotations};
+use zkm_pcs::{
+    air::{PicusInfo, ZKMAirBuilder},
+    Word,
+};
 
 use super::{
     eval_ptr, limb16, populate_read, populate_store, ptr_halves, receive_call, u256_machine_air,
@@ -34,7 +37,7 @@ pub struct U256BitwiseChip;
 ///
 /// Over the 16 limbs of 16 bits, with carries `c` (`c[-1] = 0`):
 /// `ADD`: `y + x + c[k-1] = r + 2^16 c[k]`; `SUB`: `r + x + c[k-1] = y + 2^16 c[k]`.
-#[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
+#[derive(AlignedBorrow, PicusAnnotations, Default, Debug, Clone, Copy)]
 #[repr(C)]
 pub struct U256AddSubCols<T> {
     pub call: U256CallCols<T>,
@@ -50,13 +53,17 @@ pub struct U256AddSubCols<T> {
 }
 
 /// One `U256_AND`, `U256_OR`, `U256_XOR` or `U256_NOT`.
-#[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
+#[derive(AlignedBorrow, PicusAnnotations, Default, Debug, Clone, Copy)]
 #[repr(C)]
 pub struct U256BitwiseCols<T> {
     pub call: U256CallCols<T>,
+    #[picus(selector)]
     pub is_and: T,
+    #[picus(selector)]
     pub is_or: T,
+    #[picus(selector)]
     pub is_xor: T,
+    #[picus(selector)]
     pub is_not: T,
     /// The words of `x`: previous value (the operand) and timestamps.
     pub x: [MemoryStoreCols<T>; 8],

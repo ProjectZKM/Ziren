@@ -7,8 +7,11 @@ use zkm_core_executor::{
     syscalls::SyscallCode,
     ByteOpcode,
 };
-use zkm_derive::AlignedBorrow;
-use zkm_pcs::{air::ZKMAirBuilder, Word};
+use zkm_derive::{AlignedBorrow, PicusAnnotations};
+use zkm_pcs::{
+    air::{PicusInfo, ZKMAirBuilder},
+    Word,
+};
 
 use super::{
     eval_ptr, populate_read, populate_store, ptr_halves, receive_call, u256_machine_air, word_addr,
@@ -39,7 +42,7 @@ pub struct U256ShrChip;
 /// * `SHL`: `s[k] = lo[k] + hi[k-1]`, and result byte `k` is `s[k - q]`;
 /// * `SHR`/`SAR`: `u[k] = hi[k] + lo[k+1]`, with `lo[32]` and the bytes above 31 taken from
 ///   the fill byte, and result byte `k` is `u[k + q]`.
-#[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
+#[derive(AlignedBorrow, PicusAnnotations, Default, Debug, Clone, Copy)]
 #[repr(C)]
 pub struct U256ShiftCols<T> {
     pub call: U256CallCols<T>,

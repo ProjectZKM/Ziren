@@ -278,6 +278,10 @@ macro_rules! u256_machine_air {
                 $name.to_string()
             }
 
+            fn picus_info(&self) -> zkm_pcs::air::PicusInfo {
+                $cols::<u8>::picus_info()
+            }
+
             fn num_rows(&self, input: &Self::Record) -> Option<usize> {
                 Some(crate::utils::next_multiple_of_32(
                     crate::u256_word::u256_events(input, $kind).count(),

@@ -6,8 +6,11 @@ use zkm_core_executor::{
     events::{ByteRecord, U256WordChipKind, U256WordEvent},
     syscalls::SyscallCode,
 };
-use zkm_derive::AlignedBorrow;
-use zkm_pcs::{air::ZKMAirBuilder, Word};
+use zkm_derive::{AlignedBorrow, PicusAnnotations};
+use zkm_pcs::{
+    air::{PicusInfo, ZKMAirBuilder},
+    Word,
+};
 
 use super::{
     eval_ptr, populate_read, populate_store, ptr_halves, receive_call, u256_machine_air, word_addr,
@@ -40,7 +43,7 @@ pub struct U256RevCopyChip;
 pub struct U256SetChip;
 
 /// One `U256_COPY` or `U256_REVCOPY`: `x` is written with a fixed byte mapping of `y`.
-#[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
+#[derive(AlignedBorrow, PicusAnnotations, Default, Debug, Clone, Copy)]
 #[repr(C)]
 pub struct U256CopyCols<T> {
     pub call: U256CallCols<T>,
@@ -55,7 +58,7 @@ pub struct U256CopyCols<T> {
 pub type U256RevCopyCols<T> = U256CopyCols<T>;
 
 /// One `U256_SWAP`.
-#[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
+#[derive(AlignedBorrow, PicusAnnotations, Default, Debug, Clone, Copy)]
 #[repr(C)]
 pub struct U256SwapCols<T> {
     pub call: U256CallCols<T>,
@@ -67,7 +70,7 @@ pub struct U256SwapCols<T> {
 }
 
 /// One `U256_SET`.
-#[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
+#[derive(AlignedBorrow, PicusAnnotations, Default, Debug, Clone, Copy)]
 #[repr(C)]
 pub struct U256SetCols<T> {
     pub shard: T,

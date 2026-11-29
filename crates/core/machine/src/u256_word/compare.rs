@@ -7,8 +7,11 @@ use zkm_core_executor::{
     syscalls::SyscallCode,
     ByteOpcode,
 };
-use zkm_derive::AlignedBorrow;
-use zkm_pcs::{air::ZKMAirBuilder, Word};
+use zkm_derive::{AlignedBorrow, PicusAnnotations};
+use zkm_pcs::{
+    air::{PicusInfo, ZKMAirBuilder},
+    Word,
+};
 
 use super::{
     eval_ptr, limb16, populate_read, populate_store, ptr_halves, receive_call, u256_machine_air,
@@ -33,7 +36,7 @@ pub const NUM_U256_COMPARE_COLS: usize = size_of::<U256CompareCols<u8>>();
 #[derive(Default)]
 pub struct U256CompareChip;
 
-#[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
+#[derive(AlignedBorrow, PicusAnnotations, Default, Debug, Clone, Copy)]
 #[repr(C)]
 pub struct U256CompareCols<T> {
     pub call: U256CallCols<T>,
