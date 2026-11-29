@@ -11,6 +11,7 @@ use zkm_core_executor::{
 use zkm_pcs::{air::MachineAir, PicusInfo, Word};
 
 use crate::{
+    memory::RegisterCols,
     utils::{next_multiple_of_32, zeroed_f_vec},
     CoreChipError,
 };
@@ -104,7 +105,10 @@ impl JumpChip {
         cols.is_jumpi = F::from_bool(matches!(event.opcode, Opcode::Jumpi));
         cols.is_jumpdirect = F::from_bool(matches!(event.opcode, Opcode::JumpDirect));
 
-        cols.op_a_range_checker.populate(blu, event.a);
+        let link = u32::from_le_bytes(
+            cols.frame.op_a_access.value().0.map(|x| x.as_canonical_u32() as u8),
+        );
+        cols.op_a_range_checker.populate(blu, link);
         cols.next_pc = Word::from(event.next_pc);
         cols.next_pc_range_checker.populate(blu, event.next_pc);
         cols.next_next_pc = Word::from(event.next_next_pc);
