@@ -657,6 +657,7 @@ fn halt_syscall_jit_matches_interpreter() {
         executor: unsafe { &mut *executor_ptr },
         bridge: unsafe { &mut *bridge_ptr },
         unconstrained_reg_snapshot: None,
+        syscall_error: None,
     };
     ctx.user_data = &mut bridge_state as *mut _ as *mut std::ffi::c_void;
     unsafe { run_jit(&jit_fn, &mut ctx) };

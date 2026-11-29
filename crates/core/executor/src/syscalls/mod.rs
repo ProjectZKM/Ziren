@@ -41,6 +41,7 @@ use precompiles::{
     },
 };
 
+pub(crate) use u256_word::check_args as check_u256_word_args;
 use u256_word::U256WordSyscall;
 pub use u256_word::{u256_word_air, U256_WORD_MAX_ADDR, U256_WORD_MIN_ADDR};
 use unconstrained::{EnterUnconstrainedSyscall, ExitUnconstrainedSyscall};

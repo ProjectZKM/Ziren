@@ -67,7 +67,7 @@ pub use platform::{
     build_context, build_jit_function, cached_jit_function, first_unsupported_opcode,
     host_buffer_size_for, host_offset_of, jit_syscall_handler, program_fingerprint_of, run_jit,
     run_jit_capture_trace_chunk, BuildParams, JitBridgeState, JitMemoryBridge, JitRunOutcome,
-    RunnerError,
+    RunnerError, JIT_MIN_INSTR_COUNT,
 };
 
 /// Re-export of the JIT crate's syscall handler signature so the

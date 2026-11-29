@@ -15,7 +15,11 @@ use zkm_pcs::{
     constraints_hold_on_row, Chip, CpuProver, LookupKind, ZKMCoreOpts,
 };
 
-use zkm_core_executor::syscalls::{U256_WORD_MAX_ADDR, U256_WORD_MIN_ADDR};
+use zkm_core_executor::{
+    jit_runner::{first_unsupported_opcode, JIT_MIN_INSTR_COUNT},
+    syscalls::{SyscallCode, U256_WORD_MAX_ADDR, U256_WORD_MIN_ADDR},
+    Register,
+};
 
 use super::*;
 use crate::{mips::MipsAir, utils::run_test};
@@ -74,7 +78,9 @@ impl Guest {
     }
 
     fn slot(&self, addr: u32) -> [u32; 8] {
-        core::array::from_fn(|i| self.memory.get(&(addr + 4 * i as u32)).copied().unwrap_or(0))
+        core::array::from_fn(|i| {
+            self.memory.get(&addr.wrapping_add(4 * i as u32)).copied().unwrap_or(0)
+        })
     }
 
     fn call(&mut self, op: U256WordOp, x: u32, arg2: u32) {
@@ -86,11 +92,11 @@ impl Guest {
         let r = u256_word_result(op, &xv, &yv, arg2);
         if op == U256WordOp::Swap {
             for i in 0..8 {
-                self.memory.insert(arg2 + 4 * i as u32, xv[i]);
+                self.memory.insert(arg2.wrapping_add(4 * i as u32), xv[i]);
             }
         }
         for i in 0..8 {
-            self.memory.insert(x + 4 * i as u32, r[i]);
+            self.memory.insert(x.wrapping_add(4 * i as u32), r[i]);
         }
         self.instructions.push(Instruction::new(Opcode::LW, 9, 0, x, false, true));
     }
@@ -98,6 +104,38 @@ impl Guest {
     fn program(&self) -> Program {
         Program::new(self.instructions.clone(), 0, 0)
     }
+
+    /// The program padded to the length the executor runs on the JIT.
+    fn jit_program(&self) -> Program {
+        let mut instructions = self.instructions.clone();
+        instructions
+            .resize(JIT_MIN_INSTR_COUNT, Instruction::new(Opcode::ADD, 10, 10, 1, false, true));
+        Program::new(instructions, 0, 0)
+    }
+}
+
+/// The `x` slot of [`hinted_add_guest`], which no instruction touches before the call.
+const HINTED: u32 = SLOTS + 0x1_0000;
+
+/// The hint the guest reads into `x`: 5.
+fn hint() -> Vec<u8> {
+    let mut b = vec![0u8; 32];
+    b[0] = 5;
+    b
+}
+
+/// A guest that reads `x` from the hint stream, sets `y` to 1 and adds (`x := y + x`), then
+/// loads the low word of `x` into register 9.
+fn hinted_add_guest() -> Guest {
+    let (x, y) = (HINTED, HINTED + 0x40);
+    let mut g = Guest::new();
+    for (reg, v) in [(2, SyscallCode::SYSHINTREAD as u32), (4, x), (5, 32)] {
+        g.instructions.push(Instruction::new(Opcode::ADD, reg, 0, v, false, true));
+    }
+    g.instructions.push(Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false));
+    g.call(U256WordOp::Set, y, 1);
+    g.call(U256WordOp::Add, x, y);
+    g
 }
 
 /// Every call on edge operands, then calls that chain on the same slots.
@@ -227,6 +265,52 @@ fn executor_refuses_overlapping_misaligned_and_low_slots() {
         g.call(op, x, y);
         let mut runtime = Executor::new(g.program(), ZKMCoreOpts::default());
         assert!(runtime.run().is_err(), "{op:?} x={x:#x} y={y:#x}");
+    }
+}
+
+/// A call reads the hinted words of a slot no instruction has touched, on the interpreter and
+/// on the JIT.
+#[test]
+fn hinted_operand_is_read_by_the_interpreter_and_the_jit() {
+    let program = hinted_add_guest().jit_program();
+    assert!(first_unsupported_opcode(&program).is_none());
+    let mut interp = Executor::new(program.clone(), ZKMCoreOpts::default());
+    interp.write_stdin_slice(&hint());
+    interp.run().unwrap();
+    assert_eq!(interp.register(Register::from(9)), 6);
+    let mut jit = Executor::new(program, ZKMCoreOpts::default());
+    jit.write_stdin_slice(&hint());
+    jit.run_fast().unwrap();
+    assert_eq!(jit.register(Register::from(9)), 6);
+}
+
+/// The guest of [`hinted_operand_is_read_by_the_interpreter_and_the_jit`] is proved and
+/// verified on the core machine.
+#[test]
+fn hinted_operand_proves_and_verifies() {
+    crate::utils::setup_logger();
+    let mut stdin = crate::io::ZKMStdin::new();
+    stdin.write_slice(&hint());
+    crate::utils::run_test_with_stdin::<CpuProver<_, _>>(hinted_add_guest().program(), stdin)
+        .unwrap();
+}
+
+/// The JIT returns the interpreter's error for a slot out of range, without touching memory.
+#[test]
+fn jit_returns_the_interpreter_error_for_a_bad_slot() {
+    for (op, x, y) in [
+        (U256WordOp::Set, 0x9000_0000, 1),
+        (U256WordOp::Copy, SLOTS, 0xFFFF_FFE0),
+        (U256WordOp::Add, u32::MAX - 3, SLOTS),
+        (U256WordOp::Not, SLOTS, 0x8000_0000),
+    ] {
+        let mut g = Guest::new();
+        g.call(op, x, y);
+        let program = g.jit_program();
+        assert!(first_unsupported_opcode(&program).is_none());
+        let interp = Executor::new(program.clone(), ZKMCoreOpts::default()).run().unwrap_err();
+        let jit = Executor::new(program, ZKMCoreOpts::default()).run_fast().unwrap_err();
+        assert_eq!(format!("{jit:?}"), format!("{interp:?}"), "{op:?} x={x:#x} y={y:#x}");
     }
 }
 

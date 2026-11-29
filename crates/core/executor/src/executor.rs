@@ -843,6 +843,9 @@ impl<'a> Executor<'a> {
     /// `SECP256K1_ADD` overwrites: the event's `p` was wrong while its memory
     /// records were right, which the chip's `populate` caught only when the
     /// stale `p` happened to equal `q` (division by zero in the slope).
+    ///
+    /// A word no access has touched yet reads as its hinted value (0 when none), the value
+    /// the access that follows takes as the word's previous value.
     #[must_use]
     #[inline]
     pub fn word_traced(&mut self, addr: u32) -> u32 {
@@ -858,7 +861,10 @@ impl<'a> Executor<'a> {
             }
             return e.value;
         }
-        let value = self.word(addr);
+        let mut value = self.word(addr);
+        if self.state.memory.page_table.get(addr).is_none() {
+            value = self.state.uninitialized_memory.page_table.get(addr).copied().unwrap_or(0);
+        }
         if self.minimal_trace_collector.is_some() && addr >= NUM_REGISTERS as u32 {
             let record = self.state.memory.page_table.get(addr).copied().unwrap_or_default();
             self.recording_chunk_mem_reads.push(crate::minimal_trace::MemValue {
@@ -3418,6 +3424,7 @@ impl<'a> Executor<'a> {
                 executor: unsafe { &mut *executor_ptr },
                 bridge: unsafe { &mut *bridge_ptr },
                 unconstrained_reg_snapshot: None,
+                syscall_error: None,
             };
             ctx.user_data = &mut bridge_state as *mut _ as *mut std::ffi::c_void;
 
@@ -3430,6 +3437,9 @@ impl<'a> Executor<'a> {
             }
 
             ctx.user_data = std::ptr::null_mut();
+            if let Some(e) = bridge_state.syscall_error.take() {
+                return Err(e);
+            }
 
             let raw_exit = ctx.exit_code;
             let normalised_exit = if raw_exit == 0x8000_0000 { 0 } else { raw_exit };
@@ -3889,6 +3899,7 @@ mod tests {
     fn test_fibonacci_program_run() {
         let program = fibonacci_program();
         let mut runtime = Executor::new(program, ZKMCoreOpts::default());
+        runtime.write_stdin(&10u32);
         runtime.run_very_fast().unwrap();
     }
 

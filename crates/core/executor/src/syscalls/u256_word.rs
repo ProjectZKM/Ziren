@@ -47,6 +47,30 @@ fn check_slot(ptr: u32) -> Result<(), ExecutionError> {
     Ok(())
 }
 
+/// The checks the chips make on the arguments of a `U256_*` call: the `x` slot (and the `y`
+/// slot of a call that reads one) aligned and within
+/// [`U256_WORD_MIN_ADDR`]..=[`U256_WORD_MAX_ADDR`], the two slots apart, and `a1` below the
+/// KoalaBear modulus.  The JIT makes them before it touches memory.
+pub(crate) fn check_args(
+    syscall_code: SyscallCode,
+    x_ptr: u32,
+    arg2: u32,
+) -> Result<U256WordOp, ExecutionError> {
+    let op = U256WordOp::from_code(syscall_code)
+        .ok_or(ExecutionError::UnsupportedSyscall(syscall_code as u32))?;
+    check_slot(x_ptr)?;
+    if arg2 >= ARG_BOUND {
+        return Err(ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, arg2));
+    }
+    if op.reads_y() {
+        check_slot(arg2)?;
+        if x_ptr < arg2 + 32 && arg2 < x_ptr + 32 {
+            return Err(ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, arg2));
+        }
+    }
+    Ok(op)
+}
+
 impl Syscall for U256WordSyscall {
     fn execute(
         &self,
@@ -55,19 +79,8 @@ impl Syscall for U256WordSyscall {
         arg1: u32,
         arg2: u32,
     ) -> Result<Option<u32>, ExecutionError> {
-        let op = U256WordOp::from_code(syscall_code)
-            .ok_or(ExecutionError::UnsupportedSyscall(syscall_code as u32))?;
+        let op = check_args(syscall_code, arg1, arg2)?;
         let x_ptr = arg1;
-        check_slot(x_ptr)?;
-        if arg2 >= ARG_BOUND {
-            return Err(ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, arg2));
-        }
-        if op.reads_y() {
-            check_slot(arg2)?;
-            if x_ptr < arg2 + 32 && arg2 < x_ptr + 32 {
-                return Err(ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, arg2));
-            }
-        }
 
         let clk = rt.clk;
         rt.clk += 1;
