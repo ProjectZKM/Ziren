@@ -34,6 +34,7 @@ pub mod range;
 #[cfg(feature = "sys")]
 pub mod sys;
 pub mod syscall;
+pub mod u256_word;
 pub mod utils;
 pub use mips::*;
 

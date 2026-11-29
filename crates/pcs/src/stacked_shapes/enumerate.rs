@@ -82,6 +82,15 @@ fn core_base_chips() -> &'static [&'static str] {
         "SyscallInstrs",
         "SyscallCore",
         "SyscallPrecompile",
+        "U256Copy",
+        "U256Swap",
+        "U256RevCopy",
+        "U256Set",
+        "U256AddSub",
+        "U256Bitwise",
+        "U256Compare",
+        "U256Shl",
+        "U256Shr",
     ]
 }
 

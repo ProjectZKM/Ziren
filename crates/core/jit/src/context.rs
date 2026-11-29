@@ -11,8 +11,8 @@ use std::ptr::NonNull;
 pub const NUM_REGISTERS: usize = 36;
 
 /// Slots in [`JitContext::height_left`]: an upper bound on the executor's
-/// `MipsAirId` count (65 today). The executor asserts its count fits.
-pub const PRODUCER_HEIGHT_SLOTS: usize = 72;
+/// `MipsAirId` count. The executor asserts its count fits.
+pub const PRODUCER_HEIGHT_SLOTS: usize = 80;
 
 /// C-ABI struct passed to JIT'd `extern "C" fn(*mut JitContext)`.
 ///

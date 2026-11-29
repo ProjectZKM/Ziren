@@ -50,6 +50,10 @@ pub(crate) mod mips_chips {
                 },
             },
         },
+        u256_word::{
+            U256AddSubChip, U256BitwiseChip, U256CompareChip, U256CopyChip, U256RevCopyChip,
+            U256SetChip, U256ShlChip, U256ShrChip, U256SwapChip,
+        },
     };
     pub use zkm_curves::{
         edwards::{ed25519::Ed25519Parameters, EdwardsCurve},
@@ -200,6 +204,24 @@ pub enum MipsAir<F: PrimeField32> {
     Bn254Fp2AddSub(Fp2AddSubAssignChip<Bn254BaseField>),
     /// A precompile for Linux Syscall.
     SysLinux(SysLinuxChip),
+    /// The `U256_COPY` chip.
+    U256Copy(U256CopyChip),
+    /// The `U256_SWAP` chip.
+    U256Swap(U256SwapChip),
+    /// The `U256_REVCOPY` chip.
+    U256RevCopy(U256RevCopyChip),
+    /// The `U256_SET` chip.
+    U256Set(U256SetChip),
+    /// The `U256_ADD` / `U256_SUB` chip.
+    U256AddSub(U256AddSubChip),
+    /// The 256-bit bitwise chip.
+    U256Bitwise(U256BitwiseChip),
+    /// The 256-bit compare chip.
+    U256Compare(U256CompareChip),
+    /// The 256-bit left-shift chip.
+    U256Shl(U256ShlChip),
+    /// The 256-bit right-shift chip.
+    U256Shr(U256ShrChip),
 }
 
 impl<F: PrimeField32> MipsAir<F> {
@@ -550,6 +572,42 @@ impl<F: PrimeField32> MipsAir<F> {
         let movcond_instrs = Chip::new(MipsAir::MovCond(MovCondChip::default()));
         costs.insert(movcond_instrs.name(), movcond_instrs.cost());
         chips.push(movcond_instrs);
+
+        let chip = Chip::new(MipsAir::U256Copy(U256CopyChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256Swap(U256SwapChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256RevCopy(U256RevCopyChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256Set(U256SetChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256AddSub(U256AddSubChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256Bitwise(U256BitwiseChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256Compare(U256CompareChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256Shl(U256ShlChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
+
+        let chip = Chip::new(MipsAir::U256Shr(U256ShrChip));
+        costs.insert(chip.name(), chip.cost());
+        chips.push(chip);
 
         (chips, costs)
     }

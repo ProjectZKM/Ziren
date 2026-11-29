@@ -558,6 +558,12 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
         SyscallCode::POSEIDON2_PERMUTE => {
             mem_bridge.sync_range_to_executor(executor, a0, 64);
         }
+        code if crate::events::U256WordOp::from_code(code).is_some() => {
+            mem_bridge.sync_range_to_executor(executor, a0 & !3, 32);
+            if crate::events::U256WordOp::from_code(code).is_some_and(|op| op.reads_y()) {
+                mem_bridge.sync_range_to_executor(executor, a1 & !3, 32);
+            }
+        }
         SyscallCode::HALT
         | SyscallCode::SYSHINTLEN
         | SyscallCode::SYSHINTREAD
@@ -724,6 +730,12 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
         }
         SyscallCode::POSEIDON2_PERMUTE => {
             mem_bridge.sync_range_from_executor(executor, a0, 64);
+        }
+        code if crate::events::U256WordOp::from_code(code).is_some() => {
+            mem_bridge.sync_range_from_executor(executor, a0 & !3, 32);
+            if code == SyscallCode::U256_SWAP {
+                mem_bridge.sync_range_from_executor(executor, a1 & !3, 32);
+            }
         }
         SyscallCode::HALT
         | SyscallCode::SYSHINTLEN

@@ -61,5 +61,14 @@
   "MemoryImage": 6,
   "MemoryBump": 14,
   "Byte": 22,
-  "Bls12381AddAssign": 2533
+  "Bls12381AddAssign": 2533,
+  "U256Copy": 153,
+  "U256Swap": 153,
+  "U256RevCopy": 153,
+  "U256Set": 82,
+  "U256AddSub": 202,
+  "U256Bitwise": 188,
+  "U256Compare": 195,
+  "U256Shl": 295,
+  "U256Shr": 295
 }
