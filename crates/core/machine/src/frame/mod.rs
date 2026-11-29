@@ -20,7 +20,7 @@ use zkm_pcs::Word;
 
 use crate::{
     air::{WordAirBuilder, ZKMCoreAirBuilder, TIMESTAMP_HIGH_LIMB_BITS, TIMESTAMP_HIGH_LIMB_MASK},
-    instruction::InstructionCols,
+    instruction::{FrameInstructionCols, InstructionCols},
     memory::{RegisterCols, RegisterReadCols, RegisterReadWriteCols},
 };
 
@@ -42,8 +42,9 @@ pub struct InstructionFrameCols<T> {
     /// differences to, and the `TIMESTAMP_HIGH_LIMB_BITS`-bit range check on `clk_high_limb` is
     /// where that bound comes from on an instruction row.)
     ///
-    /// The decoded instruction, bound to `pc` through the `Program` bus.
-    pub instruction: InstructionCols<T>,
+    /// The decoded instruction, bound to `pc` through the `Program` bus (the opcode slot of the
+    /// bus tuple is the chip's selector expression).
+    pub instruction: FrameInstructionCols<T>,
 
     /// Register accesses for the three operands.
     pub op_a_access: RegisterReadWriteCols<T>,
@@ -77,6 +78,9 @@ pub fn clk_from_frame<AB: AirBuilder>(frame: &InstructionFrameCols<AB::Var>) -> 
 /// `is_real` must already be constrained boolean by the caller.
 ///
 /// * `opcode`: the chip's own opcode, as an expression over its selector flags.
+///   It is the opcode slot of the `Program` lookup, so it must be linear in the
+///   columns; on a real row the program table then binds the selectors to the
+///   instruction at `pc`.
 /// * `pc`, `next_pc`, `next_next_pc`: expressions, since the control-flow and
 ///   memory chips carry `next_pc` / `next_next_pc` as `Word` columns and pass
 ///   `word.reduce::<AB>()`.
@@ -118,9 +122,7 @@ pub fn eval_instruction_frame<AB>(
     builder.when(not_real.clone()).assert_zero(AB::Expr::ONE - frame.instruction.imm_b);
     builder.when(not_real).assert_zero(AB::Expr::ONE - frame.instruction.imm_c);
 
-    builder.send_program(pc.clone(), frame.instruction, is_real.clone());
-
-    builder.when(is_real.clone()).assert_eq(frame.instruction.opcode, opcode);
+    builder.send_program(pc.clone(), frame.instruction.with_opcode(opcode), is_real.clone());
 
     builder.send_timestamp_range_checks(frame.clk_16bit_limb, frame.clk_high_limb, is_real.clone());
 
@@ -447,7 +449,7 @@ impl<F: PrimeField32> InstructionFrameCols<F> {
 /// The frame for a chip whose every instruction is I-type: `op_b` is a
 /// register and `op_c` is an immediate.
 ///
-/// [`InstructionFrameCols`] is 42 columns because it can serve any operand
+/// [`InstructionFrameCols`] is 41 columns because it can serve any operand
 /// shape: it carries a register access for `op_c` and a full four-limb word for
 /// `op_b`, plus the two `imm_*` flags that select between them.  A chip that
 /// only ever executes I-type instructions knows all of that statically, so it
@@ -461,7 +463,7 @@ impl<F: PrimeField32> InstructionFrameCols<F> {
 ///   are zero — the `Program` bus binds all four limbs against the preprocessed
 ///   program table, so an index that did not fit a byte would fail to match.
 ///
-/// 42 → 30 columns on every row of the chip.  Which chips qualify is a property
+/// 41 → 29 columns on every row of the chip.  Which chips qualify is a property
 /// of the opcodes they receive, not of the AIR: a chip that sees more than one
 /// operand shape (`AddSub` executes both `ADD` and `ADDI`) must keep the
 /// universal frame or split.
@@ -474,8 +476,6 @@ pub struct ITypeFrameCols<T> {
     pub clk_16bit_limb: T,
     /// The high limb of clk (`TIMESTAMP_HIGH_LIMB_BITS` bits).
     pub clk_high_limb: T,
-    /// The opcode for this cycle.
-    pub opcode: T,
     /// The first operand — a register index.
     pub op_a: T,
     /// The second operand — a register INDEX, not a word.
@@ -514,13 +514,15 @@ pub fn clk_from_i_type_frame<AB: AirBuilder>(frame: &ITypeFrameCols<AB::Var>) ->
 /// Rebuild the universal `Program`-bus tuple from the narrow columns.
 ///
 /// The preprocessed program table is shared by every chip, so the tuple must
-/// keep its 13 slots — but only 7 of them have to be *columns*.  The rest are
-/// the constants the I-type shape implies.
+/// keep its 13 slots — but only 6 of them have to be *columns*.  The opcode is
+/// the chip's selector expression and the rest are the constants the I-type
+/// shape implies.
 fn i_type_instruction<AB: AirBuilder>(
     frame: &ITypeFrameCols<AB::Var>,
+    opcode: AB::Expr,
 ) -> InstructionCols<AB::Expr> {
     InstructionCols {
-        opcode: frame.opcode.into(),
+        opcode,
         op_a: frame.op_a.into(),
         op_b: Word([frame.op_b.into(), AB::Expr::ZERO, AB::Expr::ZERO, AB::Expr::ZERO]),
         op_c: frame.op_c.map(Into::into),
@@ -583,8 +585,7 @@ pub fn eval_i_type_frame<AB>(
 {
     let clk = clk_from_i_type_frame::<AB>(frame);
 
-    builder.send_program(pc.clone(), i_type_instruction::<AB>(frame), is_real.clone());
-    builder.when(is_real.clone()).assert_eq(frame.opcode, opcode);
+    builder.send_program(pc.clone(), i_type_instruction::<AB>(frame, opcode), is_real.clone());
 
     builder.send_timestamp_range_checks(frame.clk_16bit_limb, frame.clk_high_limb, is_real.clone());
 
@@ -654,7 +655,6 @@ impl<F: PrimeField32> ITypeFrameCols<F> {
         );
         debug_assert!(instruction.op_b < 256, "op_b is not a register index");
 
-        self.opcode = instruction.opcode.as_field::<F>();
         self.op_a = F::from_u32(instruction.op_a as u32);
         self.op_b = F::from_u32(instruction.op_b);
         self.op_c = instruction.op_c.into();
@@ -763,7 +763,6 @@ impl<F: PrimeField32> ITypeFrameCols<F> {
             instruction.opcode
         );
         debug_assert!(instruction.op_b < 256, "op_b is not a register index");
-        self.opcode = instruction.opcode.as_field::<F>();
         self.op_a = F::from_u32(instruction.op_a as u32);
         self.op_b = F::from_u32(instruction.op_b);
         self.op_c = instruction.op_c.into();
@@ -823,8 +822,6 @@ pub struct RTypeFrameCols<T> {
     pub clk_16bit_limb: T,
     /// The high limb of clk (`TIMESTAMP_HIGH_LIMB_BITS` bits).
     pub clk_high_limb: T,
-    /// The opcode for this cycle.
-    pub opcode: T,
     /// The first operand — a register index.
     pub op_a: T,
     /// The second operand — a register index.
@@ -862,9 +859,10 @@ pub fn clk_from_r_type_frame<AB: AirBuilder>(frame: &RTypeFrameCols<AB::Var>) ->
 /// bare register index in their low limb.
 fn r_type_instruction<AB: AirBuilder>(
     frame: &RTypeFrameCols<AB::Var>,
+    opcode: AB::Expr,
 ) -> InstructionCols<AB::Expr> {
     InstructionCols {
-        opcode: frame.opcode.into(),
+        opcode,
         op_a: frame.op_a.into(),
         op_b: Word([frame.op_b.into(), AB::Expr::ZERO, AB::Expr::ZERO, AB::Expr::ZERO]),
         op_c: Word([frame.op_c.into(), AB::Expr::ZERO, AB::Expr::ZERO, AB::Expr::ZERO]),
@@ -908,8 +906,7 @@ pub fn eval_r_type_frame<AB>(
 {
     let clk = clk_from_r_type_frame::<AB>(frame);
 
-    builder.send_program(pc.clone(), r_type_instruction::<AB>(frame), is_real.clone());
-    builder.when(is_real.clone()).assert_eq(frame.opcode, opcode);
+    builder.send_program(pc.clone(), r_type_instruction::<AB>(frame, opcode), is_real.clone());
 
     builder.send_timestamp_range_checks(frame.clk_16bit_limb, frame.clk_high_limb, is_real.clone());
 
@@ -1068,7 +1065,6 @@ impl<F: PrimeField32> RTypeFrameCols<F> {
         );
         debug_assert!(instruction.op_b < 256, "op_b is not a register index");
         debug_assert!(instruction.op_c < 256, "op_c is not a register index");
-        self.opcode = instruction.opcode.as_field::<F>();
         self.op_a = F::from_u32(instruction.op_a as u32);
         self.op_b = F::from_u32(instruction.op_b);
         self.op_c = F::from_u32(instruction.op_c);
@@ -1126,8 +1122,6 @@ pub struct ShamtFrameCols<T> {
     pub clk_16bit_limb: T,
     /// The high limb of clk (`TIMESTAMP_HIGH_LIMB_BITS` bits).
     pub clk_high_limb: T,
-    /// The opcode for this cycle.
-    pub opcode: T,
     /// The first operand — a register index.
     pub op_a: T,
     /// The second operand — a register INDEX, not a word.
@@ -1159,9 +1153,12 @@ pub fn clk_from_shamt_frame<AB: AirBuilder>(frame: &ShamtFrameCols<AB::Var>) -> 
 /// shamt constants are `imm_b = 0`, `imm_c = 1`, and the immediate's upper
 /// limbs zero (a shamt is 5 bits, so the decoded `op_c` lives entirely in the
 /// low limb; the bus equality is what makes the scalar exact).
-fn shamt_instruction<AB: AirBuilder>(frame: &ShamtFrameCols<AB::Var>) -> InstructionCols<AB::Expr> {
+fn shamt_instruction<AB: AirBuilder>(
+    frame: &ShamtFrameCols<AB::Var>,
+    opcode: AB::Expr,
+) -> InstructionCols<AB::Expr> {
     InstructionCols {
-        opcode: frame.opcode.into(),
+        opcode,
         op_a: frame.op_a.into(),
         op_b: Word([frame.op_b.into(), AB::Expr::ZERO, AB::Expr::ZERO, AB::Expr::ZERO]),
         op_c: Word([frame.op_c.into(), AB::Expr::ZERO, AB::Expr::ZERO, AB::Expr::ZERO]),
@@ -1204,8 +1201,7 @@ pub fn eval_shamt_frame<AB>(
 {
     let clk = clk_from_shamt_frame::<AB>(frame);
 
-    builder.send_program(pc.clone(), shamt_instruction::<AB>(frame), is_real.clone());
-    builder.when(is_real.clone()).assert_eq(frame.opcode, opcode);
+    builder.send_program(pc.clone(), shamt_instruction::<AB>(frame, opcode), is_real.clone());
 
     builder.send_timestamp_range_checks(frame.clk_16bit_limb, frame.clk_high_limb, is_real.clone());
 
@@ -1276,7 +1272,6 @@ impl<F: PrimeField32> ShamtFrameCols<F> {
             matches!(event.c_record.tag, OptionMemoryRecordEnumTag::None),
             "a shamt frame received a register read for op_c"
         );
-        self.opcode = instruction.opcode.as_field::<F>();
         self.op_a = F::from_u32(instruction.op_a as u32);
         self.op_b = F::from_u32(instruction.op_b);
         self.op_c = F::from_u32(instruction.op_c);
@@ -1313,5 +1308,155 @@ impl<F: PrimeField32> ShamtFrameCols<F> {
             b: a_bytes[2] as u8,
             c: a_bytes[3] as u8,
         });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use p3_field::PrimeCharacteristicRing;
+    use p3_koala_bear::KoalaBear;
+    use p3_matrix::{dense::RowMajorMatrix, Matrix};
+    use zkm_core_executor::{Executor, Instruction, Opcode, Program};
+    use zkm_pcs::{
+        air::{LookupScope, MachineAir},
+        koala_bear_poseidon2::KoalaBearPoseidon2,
+        LookupKind, StarkMachine, ZKMCoreOpts,
+    };
+
+    use crate::{
+        alu::{BitwiseCols, BitwiseImmCols, ShiftRightImmCols},
+        mips::MipsAir,
+        misc::MovCondCols,
+    };
+
+    type F = KoalaBear;
+    type Forge = Box<dyn Fn(&mut [F])>;
+
+    /// One `OR`, `ORI`, `SRL` (immediate) and `MNE` on operands where `OR`/`XOR` and `SRL`/`SRA`
+    /// agree, so a selector swap leaves every value of the row valid.
+    fn program() -> Program {
+        let instructions = vec![
+            Instruction::new(Opcode::ADD, 29, 0, 0b1100, false, true),
+            Instruction::new(Opcode::ADD, 30, 0, 0b0011, false, true),
+            Instruction::new(Opcode::OR, 31, 29, 30, false, false),
+            Instruction::new(Opcode::OR, 28, 29, 0b0011, false, true),
+            Instruction::new(Opcode::SRL, 27, 29, 2, false, true),
+            Instruction::new(Opcode::MNE, 26, 29, 30, false, false),
+        ];
+        Program::new(instructions, 0, 0)
+    }
+
+    /// The net multiplicity of every local tuple of `kind` over all chips of the shard, after
+    /// `forge` changed the real rows of the chip named `target`.
+    fn net(kind: LookupKind, target: &str, forge: &dyn Fn(&mut [F])) -> BTreeMap<String, F> {
+        let program = program();
+        let mut runtime = Executor::new(program.clone(), ZKMCoreOpts::default());
+        runtime.run().unwrap();
+        let machine: StarkMachine<KoalaBearPoseidon2, MipsAir<F>> =
+            MipsAir::machine(KoalaBearPoseidon2::new());
+        let (pkey, _) = machine.setup(&program);
+        machine.generate_dependencies(&mut runtime.records, &ZKMCoreOpts::default(), None).unwrap();
+        let record = &runtime.records[0];
+        let mut out = BTreeMap::new();
+        for chip in machine.chips() {
+            if !chip.included(record) {
+                continue;
+            }
+            let mut trace: RowMajorMatrix<F> =
+                chip.generate_trace(record, &mut Default::default()).unwrap();
+            let width = trace.width();
+            if chip.name() == target {
+                for row in trace.values.chunks_mut(width) {
+                    if row.iter().any(|v| *v != F::ZERO) {
+                        forge(row);
+                    }
+                }
+            }
+            let prep = pkey.chip_ordering.get(&chip.name()).map(|&i| &pkey.traces[i]);
+            for r in 0..trace.height() {
+                let main = &trace.values[r * width..(r + 1) * width];
+                let prep_row: Vec<F> =
+                    prep.map(|t| t.row_slice(r).unwrap().to_vec()).unwrap_or_default();
+                for (sign, lookups) in [(F::ONE, chip.sends()), (-F::ONE, chip.receives())] {
+                    for l in lookups.iter().filter(|l| l.kind == kind) {
+                        assert_eq!(l.scope, LookupScope::Local);
+                        let m: F = l.multiplicity.apply(&prep_row, main);
+                        if m == F::ZERO {
+                            continue;
+                        }
+                        let v: Vec<F> = l.values.iter().map(|v| v.apply(&prep_row, main)).collect();
+                        *out.entry(format!("{v:?}")).or_insert(F::ZERO) += sign * m;
+                    }
+                }
+            }
+        }
+        out.retain(|_, v| *v != F::ZERO);
+        out
+    }
+
+    fn honest(_: &mut [F]) {}
+
+    fn cols<T>(row: &mut [F]) -> &mut T
+    where
+        [F]: core::borrow::BorrowMut<T>,
+    {
+        core::borrow::BorrowMut::borrow_mut(row)
+    }
+
+    /// A row whose selectors claim another opcode than the program holds at its `pc` sends a
+    /// `Program` tuple no row of the program table receives, in each of the four frames.
+    #[test]
+    fn a_row_claiming_another_opcode_is_rejected() {
+        assert!(net(LookupKind::Program, "", &honest).is_empty());
+        let forgeries: [(&str, Forge); 4] = [
+            (
+                "Bitwise",
+                Box::new(|row| {
+                    let c: &mut BitwiseCols<F> = cols(row);
+                    (c.is_or, c.is_xor) = (c.is_xor, c.is_or);
+                }),
+            ),
+            (
+                "BitwiseImm",
+                Box::new(|row| {
+                    let c: &mut BitwiseImmCols<F> = cols(row);
+                    (c.is_or, c.is_xor) = (c.is_xor, c.is_or);
+                }),
+            ),
+            (
+                "ShiftRightImm",
+                Box::new(|row| {
+                    let c: &mut ShiftRightImmCols<F> = cols(row);
+                    (c.is_srl, c.is_sra) = (c.is_sra, c.is_srl);
+                }),
+            ),
+            (
+                "MovCond",
+                Box::new(|row| {
+                    let c: &mut MovCondCols<F> = cols(row);
+                    (c.is_mne, c.is_meq) = (c.is_meq, c.is_mne);
+                }),
+            ),
+        ];
+        for (chip, forge) in forgeries {
+            assert_eq!(net(LookupKind::Program, chip, &forge).len(), 2, "{chip}");
+        }
+    }
+
+    /// A row claiming another shard breaks the `State` chain and the register accesses: the
+    /// shard column is still bound by the chain, which the public values anchor.
+    #[test]
+    fn a_row_claiming_another_shard_is_rejected() {
+        let honest_state = net(LookupKind::State, "", &honest);
+        let honest_memory = net(LookupKind::Memory, "", &honest);
+        let forge = |row: &mut [F]| {
+            let c: &mut BitwiseCols<F> = cols(row);
+            c.frame.shard += F::ONE;
+        };
+        let state = net(LookupKind::State, "Bitwise", &forge);
+        assert_eq!(state.len(), honest_state.len() + 4);
+        assert_ne!(net(LookupKind::Memory, "Bitwise", &forge), honest_memory);
     }
 }

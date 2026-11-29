@@ -33,7 +33,7 @@ __ZKM_HOSTDEV__ void populate_raw(
     frame.clk_16bit_limb = F::from_canonical_u16((uint16_t)(clk & 0xffff));
     frame.clk_high_limb = F::from_canonical_u16((uint16_t)((clk >> 16) & 0x3ff));
 
-    cpu::populate_instruction<F>(frame.instruction, instruction);
+    cpu::populate_frame_instruction<F>(frame.instruction, instruction);
     (void)recv_next_pc;
 
     write_word_from_u32<F>(frame.op_a_access.access.value, a);
@@ -139,7 +139,6 @@ __ZKM_HOSTDEV__ __ZKM_INLINE__ void populate_from_mem(
     frame.clk_16bit_limb = F::from_canonical_u16((uint16_t)(event.clk & 0xffff));
     frame.clk_high_limb = F::from_canonical_u16((uint16_t)((event.clk >> 16) & 0x3ff));
 
-    frame.opcode = F::from_canonical_u32((uint32_t)instruction.opcode);
     frame.op_a = F::from_canonical_u32((uint32_t)instruction.op_a);
     frame.op_b = F::from_canonical_u32(instruction.op_b);
     write_word_from_u32<F>(frame.op_c, instruction.op_c);
@@ -171,7 +170,6 @@ __ZKM_HOSTDEV__ __ZKM_INLINE__ void populate_from_alu_r(
     frame.clk_16bit_limb = F::from_canonical_u16((uint16_t)(event.clk & 0xffff));
     frame.clk_high_limb = F::from_canonical_u16((uint16_t)((event.clk >> 16) & 0x3ff));
 
-    frame.opcode = F::from_canonical_u32((uint32_t)instruction.opcode);
     frame.op_a = F::from_canonical_u32((uint32_t)instruction.op_a);
     frame.op_b = F::from_canonical_u32(instruction.op_b);
     frame.op_c = F::from_canonical_u32(instruction.op_c);
@@ -207,7 +205,6 @@ __ZKM_HOSTDEV__ __ZKM_INLINE__ void populate_from_alu_imm(
     frame.clk_16bit_limb = F::from_canonical_u16((uint16_t)(event.clk & 0xffff));
     frame.clk_high_limb = F::from_canonical_u16((uint16_t)((event.clk >> 16) & 0x3ff));
 
-    frame.opcode = F::from_canonical_u32((uint32_t)instruction.opcode);
     frame.op_a = F::from_canonical_u32((uint32_t)instruction.op_a);
     frame.op_b = F::from_canonical_u32(instruction.op_b);
     write_word_from_u32<F>(frame.op_c, instruction.op_c);
@@ -236,7 +233,6 @@ __ZKM_HOSTDEV__ __ZKM_INLINE__ void populate_from_alu_shamt(
     frame.clk_16bit_limb = F::from_canonical_u16((uint16_t)(event.clk & 0xffff));
     frame.clk_high_limb = F::from_canonical_u16((uint16_t)((event.clk >> 16) & 0x3ff));
 
-    frame.opcode = F::from_canonical_u32((uint32_t)instruction.opcode);
     frame.op_a = F::from_canonical_u32((uint32_t)instruction.op_a);
     frame.op_b = F::from_canonical_u32(instruction.op_b);
     frame.op_c = F::from_canonical_u32(instruction.op_c);
@@ -290,7 +286,6 @@ __ZKM_HOSTDEV__ __ZKM_INLINE__ void populate_from_syscall_r(
     frame.clk_16bit_limb = F::from_canonical_u16((uint16_t)(event.clk & 0xffff));
     frame.clk_high_limb = F::from_canonical_u16((uint16_t)((event.clk >> 16) & 0x3ff));
 
-    frame.opcode = F::from_canonical_u32((uint32_t)instruction.opcode);
     frame.op_a = F::from_canonical_u32((uint32_t)instruction.op_a);
     frame.op_b = F::from_canonical_u32(instruction.op_b);
     frame.op_c = F::from_canonical_u32(instruction.op_c);

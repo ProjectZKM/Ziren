@@ -114,6 +114,7 @@ mod sys {
             .include_item("CompAluEvent")
             .include_item("DivRemCols")
             .include_item("Ghost")
+            .include_item("InstructionCols")
             .include_item("InstructionFfi")
             .include_item("JumpColumns")
             .include_item("JumpEvent")
