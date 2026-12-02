@@ -6,7 +6,7 @@ After the bus argument and the zerocheck of a shard (\S\S\ref{sec:air-logup} and
 \begin{figure}[t]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/jagged_system}}
-\caption{The jagged commitment. (a) The sparse view: $K$ columns of different heights inside a $2^n$-row box; the cells above each column are virtual zeros, never committed, and hatched columns are the synthetic padding of \S\ref{sec:pcs-stacking}. (b) The dense representation $\mathbf Q$: the columns laid end to end, located by the public prefix sums $t_k$ and split into two ordered input rounds with separate Merkle roots; the indicator $W$ is aligned with it cell for cell.}
+\caption{The jagged commitment. (a) The sparse view: $K$ columns of different heights inside a $2^n$-row box; the cells above each column are virtual zeros, never committed, and hatched columns are the synthetic padding of \S\ref{sec:pcs-stacking}. (b) The dense representation $\mathbf Q$: the columns laid end to end, located by the public prefix sums $t_k$ and split into ordered input rounds with separate Merkle roots; the indicator $W$ is aligned with it cell for cell.}
 \label{fig:jagged}
 \end{figure}
 
@@ -113,7 +113,7 @@ in which the high row bits follow the ordinary dynamic program and the four low 
 \subsection{Several commitments opened as one}
 \label{sec:pcs-stacking}
 
-The construction of Hemo et al.~\citep{jagged-pcs} assumes one dense oracle. \Ziren{} commits a shard in several ordered \emph{input-commitment rounds}, preprocessed first and main last, each with its own root, and opens them together; each round uses the stacked layout of SP1 Hypercube~\citep{sp1-hypercube}.
+The construction of Hemo et al.~\citep{jagged-pcs} assumes one dense oracle. \Ziren{} commits a shard in several ordered \emph{input-commitment rounds}, preprocessed first, then the global round of a shard that has one, and main last, each with its own root, and opens them together; each round uses the stacked layout of SP1 Hypercube~\citep{sp1-hypercube}.
 
 Round $r$ contains columns $\mathbf c_{r,0},\ldots,\mathbf c_{r,K_r-1}$ of real area $a_r = \sum_k h_{r,k}$, committed over an area $A_r \ge a_r$ that is a multiple of the stacking height $H=2^\ell$:
 \[

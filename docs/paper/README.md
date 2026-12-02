@@ -23,7 +23,7 @@ and a cost estimate before the measurements.
 | `045_base` | chips for the base instruction set, by family |
 | `046_ext` | multiplication, division, bit manipulation and system calls |
 | `05_pcs` | dense packing, stacking, jagged reduction and branching program, including univariate-skip row weights |
-| `06_iopp` | WHIR protocol, interleaved commitment, schedule, soundness, proof size |
+| `06_iopp` | WHIR protocol, interleaved commitment, schedule and proximity regimes |
 | `065_security` | security relation, soundness accounting, composition, verifying-key binding and the security of the global challenge |
 | `075_verification` | trusted base, conformance, extracted determinism, defects |
 | `08_performance` | per-instruction cost and area, proving time of live blocks on two and four GPUs, proof size |
