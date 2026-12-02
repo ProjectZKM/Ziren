@@ -20,7 +20,9 @@ A shard's proof exposes its interface as public values:
 |---|---|
 | `start_pc`, `start_next_pc`, `next_pc`, `next_next_pc` | the program counters on entry and exit |
 | `shard`, `execution_shard` | the shard's number and its number among execution shards |
+| `initial_timestamp`, `last_timestamp` | the clock on entry and exit, the clock elements of the endpoints of the `State` bus |
 | `previous_init_addr_bits`, `last_init_addr_bits`, `previous_finalize_addr_bits`, `last_finalize_addr_bits` | the range of addresses whose global initialization and finalization the shard covers |
+| `global_init_count`, `global_finalize_count` | the number of global memory initialization and finalization rows, the endpoints of the two global-memory control buses |
 | `committed_value_digest`, `deferred_proofs_digest` | the guest's public output digest and deferred-proof digest, once committed |
 | `exit_code` | the exit code on halt |
 
