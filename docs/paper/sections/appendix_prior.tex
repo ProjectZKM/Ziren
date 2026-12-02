@@ -17,13 +17,16 @@ Jagged assist; batch evaluation & \citep[Thm.~1.5, Lemma~5.1]{jagged-pcs} & Theo
 Indicator as a sum over columns; its width-four branching program and the evaluation of that program's extension & \citep[Claims~3.2.1, 3.2.2, Lemma~4.2]{jagged-pcs}, after~\citep{hr18} & \S\ref{sec:pcs-jagged-assist} \\
 Sumcheck for a product of multilinears & \citep[Lemma~2.3]{jagged-pcs} & \S\ref{sec:pcs-jagged} \\
 Round-by-round soundness of \WHIR{} & \citep{whir} & \S\ref{sec:iopp-soundness} \\
-Correlated agreement in unique decoding; list and mutual correlated agreement up to the Johnson bound & \citep[Cor.~1.4, Thm.~4.6]{proximity-gaps-2025} & \S\ref{sec:iopp-soundness} \\
+Correlated agreement in unique decoding; list and mutual correlated agreement up to the Johnson bound & \citep[Cor.~1.4, Thms.~4.2, 4.6]{proximity-gaps-2025} & \S\S\ref{sec:iopp-commit}, \ref{sec:iopp-soundness} \\
 Security levels; the interactive error as a sum over rounds & \citep[\S28.2, Claim~31.1.3]{chiesa-yogev} & Definition~\ref{def:level}, \S\ref{sec:iopp-soundness} \\
-Compilation by Merkle trees and Fiat--Shamir, with a straightline extractor and error $(t+k)\varepsilon^\star + 3.5\,t^2/2^{\lambda}$ & \citep{bcs16}, \citep[Thms.~26.1.1, 31.3.1]{chiesa-yogev} & Theorem~\ref{thm:bcs} \\
-Composition of arguments with straightline extractors, in a model where a program's hash evaluations are oracle queries & \citep[Thms.~5.1, 6.5]{cgsy24} & Theorem~\ref{thm:composition} \\
+Compilation by Merkle trees and Fiat--Shamir, with a straightline extractor and error $(t+k)\varepsilon^\star + 3.5\,t^2/2^{\lambda}$ & \citep{bcs16}, \citep[Thms.~25.2.1, 26.1.1, 31.2.1, 31.3.1]{chiesa-yogev} & Theorem~\ref{thm:bcs} \\
+Composition of arguments with straightline extractors, in a model where a program's hash evaluations are oracle queries & \citep[Def.~3.6, Thms.~5.1, 6.5, Cor.~7.8]{cgsy24} & Theorem~\ref{thm:composition} \\
+Grinding as a factor on the error of the challenge it protects & \citep[\S6.2]{stir} & \S\ref{sec:iopp-layers} \\
 Position binding of a Merkle tree of truncated permutations; Fiat--Shamir from a duplex sponge & \citep{ckmw26,chiesa-orru25} & \S\S\ref{sec:prelim-field}, \ref{sec:iopp-layers} \\
 Functional IOPs and the commit-and-open compiler & \citep{funky26} & \S\ref{sec:iopp-layers} \\
-Integer reading of balanced \LogUp{} buses & \citep[Cor.~3.6]{openvm-logup} & Definition~\ref{def:bus} \\
+Integer reading of balanced \LogUp{} buses; fingerprint error for powers of one challenge & \citep[Thm.~3.4, Cor.~3.6]{openvm-logup} & Definition~\ref{def:bus}, \S\ref{sec:iopp-soundness} \\
+Error of a univariate-skip round and of the fractional-sum circuit & \citep[Thms.~4.1.1, 4.2.1]{swirl} & \S\S\ref{sec:air-logup}, \ref{sec:air-skip} \\
+Sumcheck protocol & \citep{lund1992algebraic} & \S\ref{sec:prelim-field} \\
 Limbs determine integers & \citep[Thm.~1]{cairo} & Lemma~\ref{lem:limbs} \\
 Offline memory checking & \citep{blum1994,spice} & Lemma~\ref{lem:memory} \\
 \bottomrule

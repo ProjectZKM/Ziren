@@ -5,7 +5,7 @@ This section states the relation \Ziren{} proves; the machine's specification is
 
 \begin{definition}[Machine state]
 \label{def:state}
-The machine state is $(\mathsf{pc}, \mathsf{next\_pc}, R, M)$. $R$ holds 32 general registers of 32 bits, register 0 reading as zero, together with the \texttt{HI}/\texttt{LO} pair written by multiplication and division; $M$ is a little-endian, byte-addressed memory over a 32-bit address space. $\mathsf{pc}$ is the address of the instruction about to execute and $\mathsf{next\_pc}$ the address of the one that executes after it, which is not in general $\mathsf{pc}+4$.
+The machine state is $(\mathsf{pc}, \mathsf{next\_pc}, R, M)$. $R$ holds 32 general registers of 32 bits, register 0 reading as zero, together with the \texttt{HI}/\texttt{LO} pair written by multiplication and division and two slots of the memory-management system calls; $M$ is a little-endian, byte-addressed memory over a 32-bit address space. $\mathsf{pc}$ is the address of the instruction about to execute and $\mathsf{next\_pc}$ the address of the one that executes after it, which is not in general $\mathsf{pc}+4$.
 \end{definition}
 
 \begin{definition}[Instruction format]
