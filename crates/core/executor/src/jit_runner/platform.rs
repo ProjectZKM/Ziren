@@ -586,6 +586,17 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
     let arg1 = ctx.registers[Register::A1 as usize];
     let syscall = SyscallCode::from_u32(syscall_id);
 
+    // As in the interpreter: only `WRITE` and `EXIT_UNCONSTRAINED` may run inside an
+    // unconstrained block.
+    if executor.unconstrained
+        && syscall != SyscallCode::EXIT_UNCONSTRAINED
+        && syscall != SyscallCode::WRITE
+    {
+        ctx.exit_code = syscall_id | 0x8000_0000;
+        bridge_state.syscall_error = Some(ExecutionError::InvalidSyscallUsage(syscall_id as u64));
+        return 1;
+    }
+
     if executor.print_report {
         executor.report.syscall_counts[syscall] += 1;
     }

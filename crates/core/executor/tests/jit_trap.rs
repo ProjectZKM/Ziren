@@ -156,3 +156,50 @@ fn exit_group_halts_on_the_jit_path_as_on_the_interpreter() {
     }
     std::env::remove_var("ZIREN_DISABLE_JIT");
 }
+
+/// `ENTER_UNCONSTRAINED`.
+const SYS_ENTER_UNCONSTRAINED: u32 = 3;
+/// `EXIT_UNCONSTRAINED`.
+const SYS_EXIT_UNCONSTRAINED: u32 = 4;
+
+/// `enter_unconstrained; halt(0); exit_unconstrained; halt(0)`, then padding to the size
+/// the JIT takes a program at. The first `halt` is inside the unconstrained block.
+fn syscall_in_unconstrained_program() -> Program {
+    let mut instrs = Vec::new();
+    instrs.extend(syscall(SYS_ENTER_UNCONSTRAINED, 0));
+    instrs.extend(syscall(SYS_HALT, 0));
+    instrs.extend(syscall(SYS_EXIT_UNCONSTRAINED, 0));
+    instrs.extend(syscall(SYS_HALT, 0));
+    while instrs.len() < 600 {
+        instrs.push(Instruction::new(
+            Opcode::ADD,
+            Register::T1 as u8,
+            Register::T1 as u32,
+            1,
+            false,
+            true,
+        ));
+    }
+    Program::new(instrs, 0, 0)
+}
+
+/// Inside an unconstrained block only `WRITE` and `EXIT_UNCONSTRAINED` are allowed: any
+/// other syscall is `InvalidSyscallUsage` on both engines. The JIT path used to run it.
+#[test]
+fn a_syscall_in_an_unconstrained_block_is_an_error_on_the_jit_path_as_on_the_interpreter() {
+    for disable_jit in [true, false] {
+        if disable_jit {
+            std::env::set_var("ZIREN_DISABLE_JIT", "1");
+        } else {
+            std::env::remove_var("ZIREN_DISABLE_JIT");
+        }
+        let engine = if disable_jit { "interpreter" } else { "jit path" };
+        let mut runtime = Executor::new(syscall_in_unconstrained_program(), ZKMCoreOpts::default());
+        let res = runtime.run_fast();
+        assert!(
+            matches!(res, Err(ExecutionError::InvalidSyscallUsage(c)) if c == SYS_HALT as u64),
+            "{engine}: {res:?}"
+        );
+    }
+    std::env::remove_var("ZIREN_DISABLE_JIT");
+}
