@@ -1,6 +1,6 @@
 # Prover Architecture
 
-The Ziren prover turns one execution of a guest ELF into a proof in four stages. Each stage is a function of `ZKMProver` in `crates/prover/src/lib.rs`, and the SDK calls them in this order:
+The Ziren prover turns one execution of a guest ELF into a proof in four stages. Each stage is a method of `ZKMProver` (`crates/prover/src/lib.rs`, `compress.rs` and `wrap.rs`), and the SDK calls them in this order:
 
 1. **Execute and prove shards** (`prove_core`). The executor runs the program and cuts the execution into shards. Each shard's events become chip traces, and each shard gets its own shard proof (see [STARK Protocol](../stark.md)). The result is a `ZKMCoreProof`, a list of shard proofs.
 2. **Compress** (`compress`). A recursion tree verifies all shard proofs, and any deferred proofs, and reduces them to one recursion proof over the whole execution (see [STARK Aggregation](./stark-aggregation.md) and [Recursive STARK](./recursive-stark.md)).
@@ -18,11 +18,11 @@ The executor (`crates/core/executor`) interprets the MIPS32r2 program and record
 - the estimated trace area of the shard, in cells;
 - the height of the tallest chip, which must stay below \\( 2^{22} \\) rows, the core machine's row cube.
 
-A shard is never closed in front of a delay slot. Precompile events are moved into separate precompile shards, and the memory initialization and finalization events of the whole execution are placed in the last shards. Each shard records its public values: start and end `pc`, shard and execution-shard numbers, the memory address ranges it initialized and finalized, the committed-value and deferred-proof digests, the exit code and its global digest.
+A shard is never closed in front of a delay slot. Precompile events are moved into separate precompile shards, and the memory initialization and finalization events of the whole execution are placed in the last shards. Each shard records its public values: start and end `pc`, shard and execution-shard numbers, the memory address ranges it initialized and finalized, the committed-value and deferred-proof digests and the exit code.
 
 ## Shard proofs
 
-Shard proofs are independent of each other, so they are generated in parallel. Every constraint between shards is a public value or a message on the global bus, and the recursion checks them. Trace generation and proving can run on the CPU prover or on GPUs.
+Shard proofs are independent of each other, so they are generated in parallel. Every constraint between shards is a public value or a global lookup, and the recursion checks them. Trace generation and proving can run on the CPU prover or on GPUs.
 
 ## Recursion and SNARK
 

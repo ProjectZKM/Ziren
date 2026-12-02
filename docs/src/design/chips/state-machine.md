@@ -20,7 +20,7 @@ The chip set is the `MipsAir` enum in `crates/core/machine/src/mips/mod.rs`. The
 
 - **Memory**
 
-  `MemoryLocal`, `MemoryGlobalInit`, `MemoryGlobalFinal` and `MemoryBump` (see [Memory](./memory.md) and [Memory Consistency Checking](../memory-checking.md)).
+  `MemoryLocal`, `MemoryGlobalInit`, `MemoryGlobalFinal`, `MemoryBump`, and `MemoryProgram` with `MemoryImage` for the program's initial memory image (see [Memory](./memory.md) and [Memory Consistency Checking](../memory-checking.md)).
 
 - **Global**
 
@@ -32,7 +32,7 @@ The chip set is the `MipsAir` enum in `crates/core/machine/src/mips/mod.rs`. The
 
 - **Syscalls and precompiles**
 
-  `SyscallCore` records each syscall made in an execution shard, `SyscallPrecompile` receives it in the precompile shard that proves it, and `SysLinux` computes the results of the supported Linux syscalls. Precompile chips cover SHA-256 extend and compress, the Keccak sponge, the Poseidon2 permutation, Weierstrass and Edwards curve operations, BN254 and BLS12-381 field arithmetic and 256-bit multiplication. SHA-256 and Keccak, whose operations span several rows, split into a worker chip and a control chip chained on the `PrecompileChain` bus. See [Precompiles](../../dev/precompiles.md).
+  `SyscallCore` records each syscall made in an execution shard, `SyscallPrecompile` receives it in the precompile shard that proves it, and `SysLinux` computes the results of the supported Linux syscalls. Precompile chips cover SHA-256 extend and compress, the Keccak sponge, the Poseidon2 permutation, Weierstrass and Edwards curve operations, BN254 and BLS12-381 field arithmetic and 256-bit multiplication. Nine chips (`U256Copy`, `U256Swap`, `U256RevCopy`, `U256Set`, `U256AddSub`, `U256Bitwise`, `U256Compare`, `U256Shl`, `U256Shr`) prove the 256-bit word syscalls in the shard that makes them. SHA-256 and Keccak, whose operations span several rows, split into a worker chip and a control chip chained on the `PrecompileChain` bus. See [Precompiles](../../dev/precompiles.md).
 
 ## The state bus
 
@@ -51,5 +51,6 @@ Two program counters travel on the bus because MIPS has a branch delay slot: `ne
 | `Syscall`, `SyscallResult` | syscall arguments and results between the syscall chips |
 | `MemoryGlobalInitControl`, `MemoryGlobalFinalizeControl` | the ordered chain of initialized and finalized addresses |
 | `PrecompileChain` | the per-row state of multi-row precompiles |
+| `MemoryImage` | `(addr, value)` words of the program image, from `MemoryProgram` to `MemoryImage` in the first shard |
 
 The `State` and the two global-memory control buses are closed by endpoints the shard's public values supply. `Memory`, `Syscall` and `SyscallResult` messages that cross shards are global lookups, which balance only over the whole execution (see [Memory Consistency Checking](../memory-checking.md#global-challenge)); every other lookup balances within the shard's traces.

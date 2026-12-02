@@ -4,7 +4,7 @@
 
 Ziren proves the complete user-mode integer instruction set of MIPS32r2, branch-delay slot included, and proves Ethereum mainnet blocks end to end in production. It is used by the Entangled Rollup protocol for native cross-chain asset circulation, with deployments including the GOAT Network Bitcoin L2 and the Metis Hybrid Rollup.
 
-This documentation describes Ziren V2.0.
+This documentation describes Ziren 2.1.
 
 ## Architectural Workflow
 
@@ -26,7 +26,7 @@ This documentation describes Ziren V2.0.
 
 - **MIPS32r2 execution.** The guest executes the MIPS32r2 integer instructions listed in [MIPS ISA](../mips-vm/mips-isa.md), including the branch-delay slot, with a minimal Linux ABI for runtimes such as Go (see [Linux ABI](../mips-vm/linux-abi.md)).
 
-- **Per-opcode chips.** Instructions are proved by narrow per-family chips rather than one wide table, so a common instruction pays only for its own columns. An addition or bitwise operation costs 33 to 37 committed cells per row, of which 29 to 32 are the shared instruction frame.
+- **Per-opcode chips.** Instructions are proved by narrow per-family chips rather than one wide table, so a common instruction pays only for its own columns. An addition or bitwise operation costs 30 to 33 committed cells per row, of which 26 to 28 are the shared instruction frame.
 
 - **Cross-shard memory consistency by a global challenge.** Memory values handed from one shard to another are global lookups, balanced over the whole execution by one LogUp challenge drawn from a hash chain over every shard's committed global rows (see [Memory Consistency Checking](../design/memory-checking.md)), rather than by Merkle hashing.
 

@@ -53,6 +53,7 @@ The system calls and precompiles, from [`crates/core/executor/src/syscalls/code.
 | `BLS12381_FP2_ADD / SUB / MUL` | `0x01_01_00_23 to 0x01_01_00_25` | BLS12-381 quadratic extension field operations. |
 | `UINT256_MUL` | `0x01_01_00_1D` | 256-bit modular multiplication. |
 | `U256XU2048_MUL` | `0x01_01_00_2F` | 256-bit by 2048-bit multiplication. |
+| `U256_COPY`, `U256_SWAP`, `U256_SET`, `U256_REVCOPY`, `U256_ADD`, `U256_SUB`, `U256_AND`, `U256_OR`, `U256_XOR`, `U256_NOT`, `U256_LT`, `U256_GT`, `U256_SLT`, `U256_SGT`, `U256_EQ`, `U256_ISZERO`, `U256_SHL`, `U256_SHR`, `U256_SAR` | `0x01_01_00_40 to 0x01_01_00_52` | Operations on 32-byte words in memory, at the pointers in `$a0` and `$a1`. Their chips run in the shard that makes the call, not in a precompile shard. |
 
 The executor also emulates the subset of Linux MIPS system calls (codes 4000 and above, for example `SYS_BRK`, `SYS_MMAP` and `SYS_READ`) that the Go runtime needs.
 

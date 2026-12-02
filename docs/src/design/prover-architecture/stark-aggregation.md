@@ -10,7 +10,7 @@ Each core shard proof is verified by a *normalize* program, one shard per progra
 - checks the conditions that depend on the shard alone;
 - outputs the shard's public values in the recursion format (`RecursionPublicValues`), which covers a shard *range* `[start_shard, next_shard)`.
 
-Each leaf extends the global hash chain by its shard's global round and outputs the shard's global sum (see [Memory Consistency Checking](../memory-checking.md#global-challenge)). The first shard must start at the verifying key's `pc_start`, and its chain at the value derived from the verifying key. An execution shard must have sequential boundaries (`start_next_pc = start_pc + 4`, `next_next_pc = next_pc + 4`) and exit code 0.
+Each leaf extends its lane of the global hash chain by its shard's global round (see [Memory Consistency Checking](../memory-checking.md#global-challenge)). A shard leaf outputs a zero global sum: the sums come from *global leaves*, which each verify one global proof, check its proof of work and output its sum. The first shard must start at the verifying key's `pc_start`, and its chain at the value derived from the verifying key. An execution shard must have sequential boundaries (`start_next_pc = start_pc + 4`, `next_next_pc = next_pc + 4`) and exit code 0.
 
 Deferred proofs are verified by a separate *deferred* program in batches. A deferred batch covers a range placed after the last execution shard (see [Proof Composition](./proof-composition.md)).
 

@@ -1,6 +1,6 @@
 # Performance
 
-Version 2.1.0 (24 November 2026) proves 25 Ethereum mainnet blocks with the Reth guest in a median of **15.1 s per block on two RTX 5090 GPUs** (21.2 MHz aggregate) and **13.7 s on four** (23.2 MHz). The eight-GPU benchmarks of version 2.0 (1 November 2026) reach **75.1 MHz**, with **65.3 MHz aggregate throughput** across 15 blocks using Geth. The compressed proof measures **291,162 bytes (284 KiB)** with **17.7 ms native verification**. The workloads and measurement conditions are detailed below.
+Ziren 2.1 in its 128-bit configuration proved live Ethereum mainnet blocks with the Reth guest on 1 December 2026 in a mean of **5.61 s per block on four RTX 5090 GPUs** and **10.17 s on two**. Its compressed proof measures **270,477 bytes (264 KiB)**. The eight-GPU benchmarks of version 2.0 (1 November 2026) reach **75.1 MHz**, with **65.3 MHz aggregate throughput** across 15 blocks using Geth. The workloads and measurement conditions are detailed below.
 
 ## Metrics
 
@@ -16,9 +16,9 @@ To reproduce measurements on your own hardware, use the [zkvm-benchmarks](https:
 
 ## Measurements
 
-The figures below are those of the Ziren paper (`docs/paper`), with the instruction-efficiency table brought to version 2.1.0. The throughput workload is Ethereum mainnet blocks executed by MIPS32 builds of two execution clients, Reth (Rust) and the block keeper of Geth (Go). The hardware is NVIDIA RTX 5090 GPUs (32 GB) in a host with an AMD EPYC 9355 processor, 124 vCPUs and 925 GiB of memory. The throughput runs use driver 570.153.02 and CUDA 12.8 on Ubuntu 22.04, with the GPU server in a CUDA 12.8.1 container based on Ubuntu 24.04.
+The figures below are those of the Ziren paper (`docs/paper`), with the instruction-efficiency table brought to the current version. The throughput workload is Ethereum mainnet blocks executed by MIPS32 builds of two execution clients, Reth (Rust) and the block keeper of Geth (Go). The hardware is NVIDIA RTX 5090 GPUs (32 GB) in a host with an AMD EPYC 9355 processor, 124 vCPUs and 925 GiB of memory. The throughput runs use driver 570.153.02 and CUDA 12.8 on Ubuntu 22.04, with the GPU server in a CUDA 12.8.1 container based on Ubuntu 24.04.
 
-The one-, two- and four-GPU Reth measurements and the proof-size and native-verification measurements are of version 2.1.0, taken on 24 November 2026. The two-client table, with its eight-GPU columns, is of version 2.0, measured on 1 November 2026, and has not been rerun. These results should be interpreted within their respective versions.
+Three configurations are measured. The *128-bit configuration* is the current one: challenges in the degree-5 extension of KoalaBear, every WHIR schedule solved for 128 bits per component, and cross-shard lookups under the global challenge. It was measured on 1 December 2026 on a second host of the same kind. The one-, two- and four-GPU Reth tables of 24 November 2026 and the second proof-size measurement are of the *106-bit configuration* that preceded it: the degree-4 extension, schedules solved for 106 bits per component, and an elliptic-curve multiset hash for cross-shard memory. The two-client table, with its eight-GPU columns, is of version 2.0, measured on 1 November 2026, and has not been rerun. These results should be interpreted within their respective configurations.
 
 ### Instruction efficiency
 
@@ -26,26 +26,42 @@ Committed cells and bus interactions for one row of the most frequent chips. The
 
 | Chip | cells: frame | cells: own | cells: row | interactions: row |
 |------|-------------:|-----------:|-----------:|------------------:|
-| `AddSubImm` | 27 | 4 | 31 | 13 |
-| `AddSub` | 29 | 4 | 33 | 16 |
-| `Bitwise` | 29 | 5 | 34 | 20 |
-| `Lt` | 29 | 18 | 47 | 19 |
-| `ShiftLeftImm` | 24 | 19 | 43 | 17 |
-| `ShiftRight` | 29 | 57 | 86 | 41 |
-| `Branch` | 27 | 23 | 50 | ≤ 18 |
-| `LoadWord` | 27 | 19 | 46 | 20 |
-| `StoreWord` | 27 | 19 | 46 | 20 |
-| `LoadNarrow` | 27 | 30 | 57 | 21 |
-| `Mul` | 29 | 42 | 71 | 38 |
-| `DivRem` | 29 | 131 | 160 | 60 |
+| `AddSubImm` | 26 | 4 | 30 | 13 |
+| `AddSub` | 28 | 4 | 32 | 16 |
+| `Bitwise` | 28 | 5 | 33 | 20 |
+| `Lt` | 28 | 18 | 46 | 19 |
+| `ShiftLeftImm` | 23 | 19 | 42 | 17 |
+| `ShiftRight` | 28 | 57 | 85 | 41 |
+| `Branch` | 26 | 23 | 49 | ≤ 18 |
+| `LoadWord` | 26 | 19 | 45 | 20 |
+| `StoreWord` | 26 | 19 | 45 | 20 |
+| `LoadNarrow` | 26 | 30 | 56 | 21 |
+| `Mul` | 28 | 42 | 70 | 38 |
+| `DivRem` | 28 | 131 | 159 | 60 |
 
-Version 2.1.0 removes one column and one lookup from every register access, and six lookups from a branch: a register row with three accesses is three cells and three interactions lighter than in version 2.0.
+Against version 2.0, every register access has one column and one lookup fewer, a branch six lookups fewer, and the frame no longer holds the opcode, which the program fetch takes from the chip's selectors: a register row with three accesses is four cells and three interactions lighter. The row widths are those of `crates/core/executor/src/artifacts/mips_costs.json`, which a test checks against the chips.
 
-Over a whole block the cost per instruction is higher, mainly because of the per-shard memory-argument rows. At version 2.0, block 25,955,640 (495.6 million cycles) commits 29.2 G cells and 12.8 G (row, interaction) pairs: 58.9 cells and 25.8 pairs per executed instruction. The cross-shard `Global` chip holds 15% of the area (8.8 cells per instruction), because every word a shard touches costs two of its rows. The figure depends on the workload: a block that uses more precompiles has more cells per cycle.
+Over a whole block the cost per instruction is higher, mainly because of the per-shard memory-argument rows. At version 2.0, block 25,955,640 (495.6 million cycles) commits 29.2 G cells and 12.8 G (row, interaction) pairs: 58.9 cells and 25.8 pairs per executed instruction. The cross-shard digest chip of that version holds 15% of the area (8.8 cells per instruction), because every word a shard touches costs two of its rows; the global challenge has since removed it. The figure depends on the workload: a block that uses more precompiles has more cells per cycle.
 
 ### Proving throughput
 
-#### Version 2.1.0: Reth on one, two and four GPUs
+#### 128-bit configuration: live blocks on two and four GPUs
+
+On 1 December 2026 the 128-bit configuration proved Ethereum mainnet blocks as they were produced, one block at a time, with a Reth guest built to call the 256-bit word syscalls. Every compressed proof was verified with its recursion keys checked against the key map. The table gives the first 100 proved blocks per GPU count, after three warm-up blocks; the two runs cover different blocks.
+
+| | 4 GPUs, 36 CPUs | 2 GPUs, 32 CPUs |
+|---|---:|---:|
+| Blocks | 26,531,751–26,531,850 | 26,532,174–26,532,278 |
+| Mean guest cycles | 196 M | 226 M |
+| Mean / median (s) | 5.61 / 5.47 | 10.17 / 10.11 |
+| 90th / 99th percentile / slowest (s) | 7.57 / 8.65 / 10.37 | 15.01 / 16.72 / 21.27 |
+| Proved within 12 s | 100 | 71 |
+
+On two GPUs the time follows the block size: 5.87 s on average under 150 M cycles (22 blocks), 9.04 s from 150 M to 250 M (39), 13.41 s from 250 M to 400 M (36) and 17.57 s above 400 M (3).
+
+Against the previous release, which had schedules of about 100 bits over the degree-4 extension and the elliptic-curve cross-shard hash, the 128-bit configuration is 5.1% faster on two GPUs (16 CPUs per GPU): 333.0 s against 350.9 s for 25 blocks of 38 to 579 million cycles, the mean of three passes with the arms alternating in one job. A recursion proof takes about 160 ms for a shard leaf and 142 ms for a compose node.
+
+#### 106-bit configuration: Reth on one, two and four GPUs
 
 25 Ethereum mainnet blocks in the range 26,413,605 to 26,413,714, proved with the Reth guest: 72 to 579 million cycles each, 8.31 G in total. Each run proves ten other blocks first, so every measured proof is warm. Proving time runs from the prove request to the compressed proof and excludes the client's execution and verification. Every proof was checked by the native verifier, with the recursion-key allowlist enabled.
 
@@ -65,7 +81,7 @@ Three of these blocks (minimum, median and maximum guest cycles of the set; mean
 
 Two GPUs are 1.51 times faster than one, and four take 9% less time than two. One GPU alone finishes the set in 592.6 s, so the cards are idle for at least a quarter of the time on two GPUs and for more than half on four: the rest of a block's time is work that does not spread over GPUs, namely the host re-executing each shard and generating its traces, and the serial end of the recursion.
 
-Against the prover without the two changes of this version, on the same blocks and the same two GPUs, with the runs interleaved, version 2.1.0 takes 8.7% less proving time (436.8 s to 398.6 s for the 25 blocks, every block faster), and 11.3% less on four GPUs. The gain comes from the univariate skip in the zerocheck, which cuts its kernel time by 28%, and from the lighter register and branch lookups (see [STARK Protocol](../design/stark.md) and [Memory](../design/chips/memory.md)).
+Against the prover without its univariate skip and lighter lookups, on the same blocks and the same two GPUs, with the runs interleaved, the 106-bit configuration takes 8.7% less proving time (436.8 s to 398.6 s for the 25 blocks, every block faster), and 11.3% less on four GPUs. The gain comes from the univariate skip in the zerocheck, which cuts its kernel time by 28%, and from the lighter register and branch lookups (see [STARK Protocol](../design/stark.md) and [Memory](../design/chips/memory.md)).
 
 #### Version 2.0: two execution clients, one and eight GPUs
 
@@ -107,7 +123,9 @@ With one GPU, execution does not limit proving. With several GPUs fed by one hos
 
 ### Proof size
 
-On 24 November 2026, a freshly generated Fibonacci proof (`n = 500`) at version 2.1.0 was measured with both the prover's in-circuit child-key allowlist checks and the native verifier's root-key check enabled, using the regenerated map of 12,226 supported verification keys. Native verification used the AMD EPYC 9355 host with 24 Rayon threads.
+In the 128-bit configuration, the compressed proof of a Fibonacci guest is 270,477 bytes (264 KiB), independent of the guest's execution length. The root proves under its own compress schedule: first rate \\( 2^{-5} \\), folds \\( [2, 4, 4, 4] \\) and Johnson-bound queries (45, 28, 20, then 16 final), which is why the proof is smaller than the 106-bit one below although every component is at 128 bits. At the first commits of this configuration, before its later changes, the compressed proofs of 35 Reth blocks were 284,396 bytes and verified natively in a median of 31 ms, both without the child-key allowlist checks.
+
+On 24 November 2026, a freshly generated Fibonacci proof (`n = 500`) in the 106-bit configuration was measured with both the prover's in-circuit child-key allowlist checks and the native verifier's root-key check enabled, using the regenerated map of 12,226 supported verification keys. Native verification used the AMD EPYC 9355 host with 24 Rayon threads.
 
 | Measurement | Result |
 |-------------|-------:|
@@ -115,4 +133,4 @@ On 24 November 2026, a freshly generated Fibonacci proof (`n = 500`) at version 
 | Native verification, median of five warm runs | 17.7 ms |
 | Range of that median over six repetitions | 16.4–20.3 ms |
 
-The same measurement on the previous version, taken alongside, gives 290,530 bytes and 22.0 ms: the univariate skip's first message has 61 coefficients where the four rounds it replaces had 20, which adds 632 bytes. The verifier's jagged evaluation goes through all sixteen values of the four skipped row bits for every column; it now evaluates each column directly at its integer offsets, which takes a few multiplications per layer and makes verification faster than before the skip. Verification time excludes proving, setup, deserialization and one warm-up verification. The compressed proof uses the root's compress schedule (rate 1/8, Johnson-bound WHIR); openings of the first WHIR oracle account for most of its size. For a fixed root program and commitment shape, proof size is independent of the guest's execution length. Groth16 and PLONK wrapping produce separate constant-size SNARKs for on-chain verification; the measurements above are for the native compressed proof.
+The same measurement on the previous version, taken alongside, gives 290,530 bytes and 22.0 ms: the univariate skip's first message has 61 coefficients where the four rounds it replaces had 20, which adds 632 bytes. The verifier's jagged evaluation goes through all sixteen values of the four skipped row bits for every column; it now evaluates each column directly at its integer offsets, which takes a few multiplications per layer and makes verification faster than before the skip. Verification time excludes proving, setup, deserialization and one warm-up verification. The 106-bit root started at rate \\( 2^{-3} \\). Openings of the first WHIR oracle account for most of the proof's size. For a fixed root program and commitment shape, proof size is independent of the guest's execution length. Groth16 and PLONK wrapping produce separate constant-size SNARKs for on-chain verification; the measurements above are for the native compressed proof.

@@ -2,7 +2,7 @@
 
 Registers and memory share one address space and one memory argument. The 36 registers (the 32 general-purpose registers, `LO`, `HI` and two internal registers for the program break and heap) occupy addresses 0 to 35, and memory instructions may not address them. Every access is a pair of tuples on the `Memory` bus: the accessing row sends the previous access `(prev_shard, prev_clk, addr, prev_value)` and receives the current one `(shard, clk, addr, value)`, and asserts that the current timestamp is strictly larger. The argument is described in [Memory Consistency Checking](../memory-checking.md). This page describes the chips.
 
-The memory chips are the five memory-instruction chips, `MemoryBump`, `MemoryLocal`, `MemoryGlobalInit` and `MemoryGlobalFinal`. The sources are in `crates/core/machine/src/memory/`.
+The memory chips are the five memory-instruction chips, `MemoryBump`, `MemoryLocal`, `MemoryGlobalInit`, `MemoryGlobalFinal`, `MemoryProgram` and `MemoryImage`. The sources are in `crates/core/machine/src/memory/`.
 
 ## Memory instructions
 
@@ -46,21 +46,21 @@ Every other register access then has `prev_shard = shard` and \\( clk - prev\\_c
 
 `MemoryLocal` has one row per address the shard accesses. The row opens and closes the shard's chain for that address:
 
-- It receives the initial tuple `(initial_shard, initial_clk, addr, initial_value)` on the `Memory` bus, where the shard's first access sends it as its "previous" access. It also sends the same tuple to the `Global` bus as a receive message.
-- It sends the final tuple `(final_shard, final_clk, addr, final_value)`, matching the shard's last access, and sends it to the `Global` bus as a send message.
+- It receives the initial tuple `(initial_shard, initial_clk, addr, initial_value)` on the `Memory` bus, where the shard's first access sends it as its "previous" access. It also receives the same tuple as a global lookup.
+- It sends the final tuple `(final_shard, final_clk, addr, final_value)`, matching the shard's last access, and sends it again as a global lookup.
 
 The initial side is otherwise a free witness, so the row range-checks both shards to 16 bits, both clocks to 26 bits (a 16-bit and a 10-bit limb) and every value limb to a byte.
 
-On the `Global` bus, a shard's final value for an address cancels against the next accessing shard's initial value (see [Memory Consistency Checking](../memory-checking.md)).
+Among the global lookups, a shard's final value for an address cancels against the next accessing shard's initial value (see [Memory Consistency Checking](../memory-checking.md)).
 
 ## MemoryGlobalInit and MemoryGlobalFinal
 
 These chips cover the lifetime of an address across the whole execution:
 
-- `MemoryGlobalInit` has a row for each address the program touches that is not in the program image. It sends `(0, 0, addr, value)` on the `Global` bus with its initial value.
-- `MemoryGlobalFinal` has a row for each touched address. It receives the last `(shard, clk, addr, value)` from the `Global` bus.
+- `MemoryGlobalInit` has a row for each address the program touches that is not in the program image. It sends `(0, 0, addr, value)` as a global lookup with its initial value.
+- `MemoryGlobalFinal` has a row for each touched address. It receives the last `(shard, clk, addr, value)` as a global lookup.
 
-Initial values of the program image are rows of the preprocessed `MemoryProgram` table, part of the verifying key. Every shard includes the table, and only the first shard sends its rows as global lookups.
+Initial values of the program image are rows of the preprocessed `MemoryProgram` table, part of the verifying key. Every shard includes the table, but only in the first shard are its rows used: they go over the `MemoryImage` bus to the `MemoryImage` chip, which sends them as global lookups, since a global lookup reads committed main columns only.
 
 Each address may be initialized and finalized once. Both chips enforce it the same way:
 

@@ -16,7 +16,7 @@ This page follows one execution through the proving pipeline and names the code 
 
 ### 2. Execution and trace generation
 
-`ZKMProver::prove_core(pk, program, stdin, opts, context)` runs the executor, which cuts the execution into shards (see [Continuation](../continuation.md)), and generates the traces of each shard. The machine is `MipsAir` (`crates/core/machine/src/mips/mod.rs`), an enum with one variant per chip: the instruction chips (each with its instruction frame, see [CPU](../chips/cpu.md)), the memory chips, the lookup tables, the syscall and precompile chips and the `Global` chip. A chip with no events in a shard is left out of that shard's proof.
+`ZKMProver::prove_core(pk, program, stdin, opts, context)` runs the executor, which cuts the execution into shards (see [Continuation](../continuation.md)), and generates the traces of each shard. The machine is `MipsAir` (`crates/core/machine/src/mips/mod.rs`), an enum with one variant per chip: the instruction chips (each with its instruction frame, see [CPU](../chips/cpu.md)), the memory chips, the lookup tables, the syscall and precompile chips and the 256-bit word chips. A chip with no events in a shard is left out of that shard's proof.
 
 ### 3. Shard proofs
 
@@ -35,6 +35,7 @@ Recursion programs run on a small virtual machine over KoalaBear whose execution
 | `Poseidon2Wide` | the Poseidon2 permutation, for Merkle paths and the transcript |
 | `Select` | conditional selection |
 | `Ext2Felt` | decomposition of an extension element into base-field coefficients |
+| `PrefixSumChecks` | the jagged verifier's per-column prefix-sum check |
 | `PublicValues` | the program's public values |
 
 The chips have no special gates for FRI or sumcheck. The recursion verifier's sumchecks, Merkle path checks and WHIR folding are compiled to these operations. The machine is instantiated at three constraint degrees: `CompressAir` and `ShrinkAir` at degree 3 and `WrapAir` at degree 9. The degree changes only the Poseidon2 column layout.
@@ -46,6 +47,7 @@ The recursion compiler (`crates/recursion/compiler`) builds each program from th
 | Program | Built by | Verifies |
 |---|---|---|
 | normalize | `recursion_program` | one core shard proof |
+| global | `global_round_program` | one global proof, over consecutive global rounds of one chain lane |
 | compose | `compose_program` | one to three adjacent recursion proofs |
 | deferred | `deferred_program` | a batch of deferred compressed proofs |
 | shrink | `shrink_program` | the compressed proof |
@@ -55,7 +57,7 @@ The program is fixed by the shape of the proofs it verifies. A normalize program
 
 ### Verifying-key set
 
-Programs are generated, not written by hand, so the set of valid recursion keys is enumerated in advance: the normalize programs for every shard shape, the compose programs of every arity, and the deferred programs. Their hashes form a Merkle tree of height 19 (`VK_MERKLE_TREE_HEIGHT`) whose root, `vk_root`, is a public value of every recursion proof and a public input of the SNARK. The enumeration ships with the prover as `vk_map.bin`. The compose and deferred programs check a Merkle proof that the key of each proof they verify is in the set, and the shrink program checks it for the compressed proof. Without this check, a prover could verify a proof of an arbitrary program in place of a normalize proof.
+Programs are generated, not written by hand, so the set of valid recursion keys is enumerated in advance: the normalize programs for every shard shape, the global programs for every global-round family, size class and round count, the compose programs of every arity, and the deferred programs. Their hashes form a Merkle tree of height 19 (`VK_MERKLE_TREE_HEIGHT`) whose root, `vk_root`, is a public value of every recursion proof and a public input of the SNARK. The enumeration ships with the prover as `vk_map.bin`. The compose and deferred programs check a Merkle proof that the key of each proof they verify is in the set, and the shrink program checks it for the compressed proof. Without this check, a prover could verify a proof of an arbitrary program in place of a normalize proof.
 
 ### Compression
 

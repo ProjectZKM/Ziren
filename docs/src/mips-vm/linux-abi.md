@@ -243,7 +243,7 @@ A call whose result or memory effect the program uses (like `read` or `brk`) get
 
 Linux syscalls execute across two shards:
 
-- **Core shard**: CPU decodes `SYSCALL`, writes `(shard, clk, syscall_id, arg1, arg2)` to `SyscallChip(Core)`.
+- **Core shard**: `SyscallInstrs` decodes `SYSCALL`, writes `(shard, clk, syscall_id, arg1, arg2)` to `SyscallChip(Core)`.
 - **Precompile shard**: `SysLinuxChip` computes the result, receives the same tuple from `SyscallChip(Precompile)`.
 
 Both `SyscallChip` instances send **two global lookup messages**:
