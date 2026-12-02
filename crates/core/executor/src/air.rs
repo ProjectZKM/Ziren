@@ -27,7 +27,7 @@ pub enum MipsAirId {
     ShaExtend = 2,
     /// The SHA-256 extend control chip (bookends the `PrecompileChain` state bus).
     //
-    // Declaration order is load-bearing: `MipsAirId::iter()` yields in declaration
+    // Declaration order matters: `MipsAirId::iter()` yields in declaration
     // order and `test_primitives_and_machine_air_names_match` zips it against
     // `MipsAir::chips()`, which builds extend, extend-control, compress,
     // compress-control.  Discriminants stay pinned to their variants, so the
@@ -164,6 +164,24 @@ pub enum MipsAirId {
     SysLinux = 47,
     /// The MovCondChip.
     MovCond = 49,
+    /// The 256-bit word `U256_COPY` chip.
+    U256Copy = 68,
+    /// The 256-bit word `U256_SWAP` chip.
+    U256Swap = 69,
+    /// The 256-bit word `U256_REVCOPY` chip.
+    U256RevCopy = 70,
+    /// The 256-bit word `U256_SET` chip.
+    U256Set = 71,
+    /// The 256-bit word `U256_ADD` / `U256_SUB` chip.
+    U256AddSub = 72,
+    /// The 256-bit word bitwise chip (`AND`, `OR`, `XOR`, `NOT`).
+    U256Bitwise = 73,
+    /// The 256-bit word compare chip (`LT`, `GT`, `SLT`, `SGT`, `EQ`, `ISZERO`).
+    U256Compare = 74,
+    /// The 256-bit word `U256_SHL` chip.
+    U256Shl = 75,
+    /// The 256-bit word `U256_SHR` / `U256_SAR` chip.
+    U256Shr = 76,
 }
 
 impl MipsAirId {
@@ -235,6 +253,15 @@ impl MipsAirId {
             Self::Range => "Range",
             Self::SysLinux => "SysLinux",
             Self::MovCond => "MovCond",
+            Self::U256Copy => "U256Copy",
+            Self::U256Swap => "U256Swap",
+            Self::U256RevCopy => "U256RevCopy",
+            Self::U256Set => "U256Set",
+            Self::U256AddSub => "U256AddSub",
+            Self::U256Bitwise => "U256Bitwise",
+            Self::U256Compare => "U256Compare",
+            Self::U256Shl => "U256Shl",
+            Self::U256Shr => "U256Shr",
         }
     }
 }

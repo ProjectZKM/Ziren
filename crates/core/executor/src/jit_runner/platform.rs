@@ -426,6 +426,8 @@ pub struct JitBridgeState<'a> {
     ///   - `ctx.instr_count_executed` (mirrors global_clk for the
     ///     halt-after-N counter)
     pub unconstrained_reg_snapshot: Option<UnconstrainedSnapshot>,
+    /// The error of a syscall that failed, which the run returns as the interpreter does.
+    pub syscall_error: Option<crate::ExecutionError>,
 }
 
 /// `extern "C"` syscall trampoline registered with the JIT.
@@ -558,6 +560,14 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
         SyscallCode::POSEIDON2_PERMUTE => {
             mem_bridge.sync_range_to_executor(executor, a0, 64);
         }
+        code if crate::events::U256WordOp::from_code(code).is_some() => {
+            if let Ok(op) = crate::syscalls::check_u256_word_args(code, a0, a1) {
+                mem_bridge.sync_range_to_executor(executor, a0, 32);
+                if op.reads_y() {
+                    mem_bridge.sync_range_to_executor(executor, a1, 32);
+                }
+            }
+        }
         SyscallCode::HALT
         | SyscallCode::SYSHINTLEN
         | SyscallCode::SYSHINTREAD
@@ -611,7 +621,8 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
     let mut precompile_rt = SyscallContext::new(executor);
     let res_value = match syscall_impl.execute(&mut precompile_rt, syscall, arg0, arg1) {
         Ok(v) => v,
-        Err(_) => {
+        Err(e) => {
+            bridge_state.syscall_error = Some(e);
             ctx.exit_code = 0xdead_beef;
             return 1;
         }
@@ -724,6 +735,12 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
         }
         SyscallCode::POSEIDON2_PERMUTE => {
             mem_bridge.sync_range_from_executor(executor, a0, 64);
+        }
+        code if crate::events::U256WordOp::from_code(code).is_some() => {
+            mem_bridge.sync_range_from_executor(executor, a0 & !3, 32);
+            if code == SyscallCode::U256_SWAP {
+                mem_bridge.sync_range_from_executor(executor, a1 & !3, 32);
+            }
         }
         SyscallCode::HALT
         | SyscallCode::SYSHINTLEN

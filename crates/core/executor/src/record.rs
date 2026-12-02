@@ -12,6 +12,7 @@ use crate::{
         AluEvent, BranchEvent, ByteLookupEvent, ByteRecord, CompAluEvent, CpuEvent, JumpEvent,
         MemInstrEvent, MemoryBumpEvent, MemoryInitializeFinalizeEvent, MemoryLocalEvent,
         MemoryRecordEnum, MiscEvent, MovCondEvent, PrecompileEvent, PrecompileEvents, SyscallEvent,
+        U256WordEvent,
     },
     syscalls::SyscallCode,
     Program,
@@ -92,6 +93,8 @@ pub struct ExecutionRecord {
     pub bump_memory_events: Vec<MemoryBumpEvent>,
     /// A trace of all the syscall events.
     pub syscall_events: EventVec<SyscallEvent>,
+    /// The `U256_*` calls of the shard, proved by the core-shard 256-bit word chips.
+    pub u256_word_events: Vec<U256WordEvent>,
     /// The public values.
     pub public_values: PublicValues<u32, u32>,
 }
@@ -441,6 +444,7 @@ impl MachineRecord for ExecutionRecord {
         stats.insert("branch_events".to_string(), self.branch_events.len());
         stats.insert("jump_events".to_string(), self.jump_events.len());
         stats.insert("misc_events".to_string(), self.misc_events.len());
+        stats.insert("u256_word_events".to_string(), self.u256_word_events.len());
 
         for (syscall_code, events) in self.precompile_events.iter() {
             stats.insert(format!("syscall {syscall_code:?}"), events.len());
@@ -488,6 +492,7 @@ impl MachineRecord for ExecutionRecord {
         self.movcond_events.append(&mut other.movcond_events);
         self.misc_events.append(&mut other.misc_events);
         self.syscall_events.append(&mut other.syscall_events);
+        self.u256_word_events.append(&mut other.u256_word_events);
 
         self.precompile_events.append(&mut other.precompile_events);
 

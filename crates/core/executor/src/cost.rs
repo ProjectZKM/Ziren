@@ -137,10 +137,19 @@ pub const fn mips_air_id_from_opcode(opcode: Opcode) -> Option<MipsAirId> {
 
 /// Whether the core `SyscallChip` emits rows for a syscall whose `V0` value before the call is
 /// `code`: one with its own table (byte 2 is 1) or a Linux syscall (byte 1 is nonzero).
+///
+/// The `U256_*` calls (codes `0x01_01_00_40..=0x01_01_00_52`) have a table but are proved by the
+/// core-shard 256-bit word chips, which take the instruction's syscall lookup themselves.
 #[must_use]
 pub const fn syscall_is_sent(code: u32) -> bool {
     let bytes = code.to_le_bytes();
-    bytes[2] == 1 || bytes[1] != 0
+    (bytes[2] == 1 && !is_u256_word_syscall(code)) || bytes[1] != 0
+}
+
+/// Whether `code` is one of the `U256_*` 256-bit word syscalls.
+#[must_use]
+pub const fn is_u256_word_syscall(code: u32) -> bool {
+    code >= 0x0101_0040 && code <= 0x0101_0052
 }
 
 /// The immediate-form sibling of [`mips_air_id_from_opcode`]: the air an
@@ -285,7 +294,7 @@ impl ShardSplitAccumulator {
     /// There is no Cpu chip, so its width is absent from `costs` (EnumMap defaults it to
     /// 0) and the `cpu_cycles` term contributes no area.  It is not part of the height cap
     /// either: the cap keeps every real chip under the recursion row cube, while `clk` is
-    /// bounded separately by the executor's `clk_exit` fence (`CORE_SHARD_CLK_LIMIT`, the
+    /// bounded separately by the executor's `clk_exit` limit (`CORE_SHARD_CLK_LIMIT`, the
     /// width the frame's clk decomposition range-checks).  See `ELEMENT_THRESHOLD` for the
     /// area budget.
     #[inline]
@@ -343,7 +352,7 @@ impl ShardSplitAccumulator {
     /// Hand the live budgets to the JIT producer as remaining amounts: `area_left =
     /// element_threshold - trace_area`, `height_left[slot(air)] = height_threshold -
     /// heights[air]`, plus the touched-address count. The producer charges by subtracting and
-    /// fences at `<= 0`, which is exactly `check_shard_limit`'s `>=`.
+    /// closes the shard at `<= 0`, which is exactly `check_shard_limit`'s `>=`.
     ///
     /// `heights` is walked as a slice, which is in slot order: this runs around every
     /// instruction the producer hands to the interpreter.

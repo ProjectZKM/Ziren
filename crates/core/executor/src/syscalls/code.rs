@@ -196,6 +196,65 @@ pub enum SyscallCode {
     /// Executes the `POSEIDON2_PERMUTE` precompile.
     POSEIDON2_PERMUTE = 0x00_01_00_30,
 
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := y.
+    U256_COPY = 0x01_01_00_40,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): swap x and y.
+    U256_SWAP = 0x01_01_00_41,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := a1, zero-extended.
+    U256_SET = 0x01_01_00_42,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := the 32 bytes of y in reverse order.
+    U256_REVCOPY = 0x01_01_00_43,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := y + x mod 2^256.
+    U256_ADD = 0x01_01_00_44,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := y - x mod 2^256.
+    U256_SUB = 0x01_01_00_45,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := y & x.
+    U256_AND = 0x01_01_00_46,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := y | x.
+    U256_OR = 0x01_01_00_47,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := y ^ x.
+    U256_XOR = 0x01_01_00_48,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := !x.
+    U256_NOT = 0x01_01_00_49,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := (y < x), unsigned.
+    U256_LT = 0x01_01_00_4A,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := (y > x), unsigned.
+    U256_GT = 0x01_01_00_4B,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := (y < x), signed.
+    U256_SLT = 0x01_01_00_4C,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := (y > x), signed.
+    U256_SGT = 0x01_01_00_4D,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := (y == x).
+    U256_EQ = 0x01_01_00_4E,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := (x == 0).
+    U256_ISZERO = 0x01_01_00_4F,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := x << y (0 if y >= 256).
+    U256_SHL = 0x01_01_00_50,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := x >> y, unsigned (0 if
+    /// y >= 256).
+    U256_SHR = 0x01_01_00_51,
+
+    /// 256-bit word operation on the slots at `a0` (x) and `a1` (y): x := x >> y, signed (the sign
+    /// of x in every bit if y >= 256).
+    U256_SAR = 0x01_01_00_52,
+
     SYS_LINUX = 4000, // not real syscall, used for represent all linux syscalls
 
     UNIMPLEMENTED = 0xFF_FF_FF_FF,
@@ -248,6 +307,25 @@ impl SyscallCode {
             0x00_01_00_2D => SyscallCode::SECP256R1_DOUBLE,
             0x00_01_00_2E => SyscallCode::SECP256R1_DECOMPRESS,
             0x01_01_00_2F => SyscallCode::U256XU2048_MUL,
+            0x01_01_00_40 => SyscallCode::U256_COPY,
+            0x01_01_00_41 => SyscallCode::U256_SWAP,
+            0x01_01_00_42 => SyscallCode::U256_SET,
+            0x01_01_00_43 => SyscallCode::U256_REVCOPY,
+            0x01_01_00_44 => SyscallCode::U256_ADD,
+            0x01_01_00_45 => SyscallCode::U256_SUB,
+            0x01_01_00_46 => SyscallCode::U256_AND,
+            0x01_01_00_47 => SyscallCode::U256_OR,
+            0x01_01_00_48 => SyscallCode::U256_XOR,
+            0x01_01_00_49 => SyscallCode::U256_NOT,
+            0x01_01_00_4A => SyscallCode::U256_LT,
+            0x01_01_00_4B => SyscallCode::U256_GT,
+            0x01_01_00_4C => SyscallCode::U256_SLT,
+            0x01_01_00_4D => SyscallCode::U256_SGT,
+            0x01_01_00_4E => SyscallCode::U256_EQ,
+            0x01_01_00_4F => SyscallCode::U256_ISZERO,
+            0x01_01_00_50 => SyscallCode::U256_SHL,
+            0x01_01_00_51 => SyscallCode::U256_SHR,
+            0x01_01_00_52 => SyscallCode::U256_SAR,
             4000 => SyscallCode::SYS_LINUX,
             4003 => SyscallCode::SYS_READ,
             4004 => SyscallCode::SYS_WRITE,

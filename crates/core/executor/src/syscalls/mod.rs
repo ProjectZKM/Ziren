@@ -7,6 +7,7 @@ mod deferred;
 mod halt;
 mod hint;
 pub(crate) mod precompiles;
+mod u256_word;
 mod unconstrained;
 mod verify;
 mod write;
@@ -40,6 +41,9 @@ use precompiles::{
     },
 };
 
+pub(crate) use u256_word::check_args as check_u256_word_args;
+use u256_word::U256WordSyscall;
+pub use u256_word::{u256_word_air, U256_WORD_MAX_ADDR, U256_WORD_MIN_ADDR};
 use unconstrained::{EnterUnconstrainedSyscall, ExitUnconstrainedSyscall};
 use verify::VerifySyscall;
 use write::WriteSyscall;
@@ -152,6 +156,10 @@ pub fn default_syscall_map() -> HashMap<SyscallCode, Arc<dyn Syscall>> {
     );
 
     syscall_map.insert(SyscallCode::UINT256_MUL, Arc::new(Uint256MulSyscall));
+
+    for op in crate::events::U256WordOp::ALL {
+        syscall_map.insert(op.code(), Arc::new(U256WordSyscall));
+    }
 
     syscall_map.insert(SyscallCode::U256XU2048_MUL, Arc::new(U256xU2048MulSyscall));
 
