@@ -78,7 +78,13 @@ The production schedule for a core shard (`core_whir_config` in `crates/pcs/src/
 
 The query counts are not listed in the code but solved. The first oracle, the stripe trees, is counted in the unique-decoding regime, where a query into a code of rate \\( \rho \\) is worth \\( -\log_2((1 + \rho)/2) \\) bits. The oracles committed later are counted under the Johnson bound with multiplicity \\( m = 3 \\), where a query is worth \\( -\log_2(\sqrt{\rho}\,(1 + 1/(2m))) \\) bits. A round with \\( q \\) queries and \\( g \\) grinding bits gives \\( q \\) times the bits of a query, plus \\( g \\). The solver picks the least \\( q \\) that reaches the per-component target, `ZIREN_SOUNDNESS_TARGET_BITS` (default 128). At the defaults:
 
-\\[ 256 \cdot 0.415 + 22 = 128.25, \quad 60 \cdot 1.778 + 22 = 128.66, \quad 33 \cdot 3.278 + 22 = 130.16. \\]
+| Oracle | Rate | Regime | Bits per query | Queries | Grinding | Total bits |
+|---|---|---|---|---|---|---|
+| Stripe trees (round 0) | 2<sup>-1</sup> | unique decoding | 0.415 | 256 | 22 | 128.25 |
+| Round 0 fold (round 1) | 2<sup>-4</sup> | Johnson, m = 3 | 1.778 | 60 | 22 | 128.66 |
+| Round 1 fold (final queries) | 2<sup>-7</sup> | Johnson, m = 3 | 3.278 | 33 | 22 | 130.16 |
+
+One query fewer in any row falls below 128 bits.
 
 Under the Johnson bound a folding challenge has to beat the list of codewords near the oracle, so each folding challenge of the later rounds grinds what its own error needs to reach the target. The first round folds an oracle with one codeword in range and needs no grinding.
 

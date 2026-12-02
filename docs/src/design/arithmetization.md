@@ -38,7 +38,7 @@ pub struct AddSubCols<T> {
 }
 ```
 
-The R-type frame holds the shard, the two clock limbs, the opcode, the three register indices, `op_a_0`, and the three register accesses. `op_a` is a read-write access (previous value, value, previous clock, clock-difference limb); `op_b` and `op_c` are reads (value, previous clock, clock-difference limb). With 4-byte words the chip has 36 columns: 6 of its own and 30 in the frame. The chip needs no columns for the result or the carries. The result is the value of the `op_a` access, whose bytes the frame range-checks, and the carries are expressions.
+The R-type frame holds the shard, the two clock limbs, the three register indices, `op_a_0`, and the three register accesses. `op_a` is a read-write access (previous value, value, previous clock); `op_b` and `op_c` are reads (value, previous clock). The opcode is not a column: the `Program` fetch sends the chip's selector expression in its place. With 4-byte words the chip has 32 columns: 6 of its own and 26 in the frame. The chip needs no columns for the result or the carries. The result is the value of the `op_a` access, whose bytes the frame range-checks, and the carries are expressions.
 
 ### Constraints
 

@@ -222,6 +222,7 @@ The support instructions are as follows:
 | SECP256R1_DOUBLE = 0x00_01_002D,       | Executes the `SECP256R1_DOUBLE` precompile.        |
 | SECP256R1_DECOMPRESS = 0x00_01_002E,   | Executes the `SECP256R1_DECOMPRESS` precompile.    |
 | POSEIDON2_PERMUTE = 0x00_01_0030,      | Executes the `POSEIDON2_PERMUTE` precompile.       |
+| U256_COPY to U256_SAR = 0x01_01_0040 to 0x01_01_0052 | 256-bit word operations on two 32-byte slots, proved in the calling shard. |
 | SYS_MMAP = 4210,                       | Linux `mmap`: allocate memory from the heap.       |
 | SYS_MMAP2 = 4090,                      | Linux `mmap2`: same as `mmap`.                     |
 | SYS_BRK = 4045,                        | Linux `brk`: return the program break.             |

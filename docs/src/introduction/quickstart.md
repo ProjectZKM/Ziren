@@ -167,7 +167,7 @@ cd host
 cargo run --release --bin evm -- --system groth16
 ```
 
-The output includes public values, the verifying key hash, and proof bytes. An example output, abbreviated (the Groth16 constraint count, timings, key hash and proof depend on the circuit version and the program; the Ziren 2.1 Groth16 circuit has about 30.6 million constraints):
+The output includes public values, the verifying key hash, and proof bytes. An example output, abbreviated (the Groth16 constraint count, timings, key hash and proof depend on the circuit version and the program; the Ziren 2.1 Groth16 circuit has about 28.3 million constraints):
 
 ```
 n: 20
