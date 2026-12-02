@@ -50,7 +50,7 @@ a degree-1 expression in the columns. \\( a = b + c \bmod 2^{32} \\) holds exact
 
 \\[ add\\_gate \cdot k_i \cdot (k_i - 1) = 0, \qquad i = 0, \dots, 3. \\]
 
-Subtraction \\( a = b - c \\) is checked as the addition \\( a + c = b \\), with carries \\( k'_i = (a_i + c_i - b_i + k'_{i-1}) \cdot 256^{-1} \\) and \\( sub\\_gate \cdot k'_i \cdot (k'_i - 1) = 0 \\).
+Subtraction \\( a = b - c \\) is checked as the addition \\( a + c = b \\), with carries \\( k^{\prime}\_i = (a\_i + c\_i - b\_i + k^{\prime}\_{i-1}) \cdot 256^{-1} \\) and \\( sub\\_gate \cdot k^{\prime}_i \cdot (k^{\prime}_i - 1) = 0 \\).
 
 The gate is a column rather than the product \\( is\\_add \cdot (1 - op\\_a\\_0) \\): with the product inline the constraint would have degree 4. The chip asserts \\( add\\_gate = is\\_add \cdot (1 - op\\_a\\_0) \\) separately. When the destination is `$zero` the frame forces the written value to 0, which need not equal \\( b + c \\), so the check is switched off.
 
@@ -78,7 +78,7 @@ The `AddSub` chip gets two rows. The `slt` goes to the `Lt` chip, and the `State
 | 0x100 | 0x104 | 1 | 0 | 1 | 0 | 0 | [130, 53, 0, 0] | [13, 0, 0, 0] | [117, 53, 0, 0] |
 | 0x108 | 0x10c | 0 | 1 | 0 | 1 | 0 | [120, 53, 0, 0] | [130, 53, 0, 0] | [10, 0, 0, 0] |
 
-In the first row \\( k_0 = (13 + 117 - 130) / 256 = 0 \\) and \\( k_1 = (0 + 53 - 53 + 0)/256 = 0 \\). In the second row \\( k'_0 = (120 + 10 - 130)/256 = 0 \\). All carries are boolean and the rows are valid. Had the prover put 131 in \\( a_0 \\) of the first row, \\( k_0 = -1/256 \\) would be neither 0 nor 1 and the constraint would fail.
+In the first row \\( k_0 = (13 + 117 - 130) / 256 = 0 \\) and \\( k_1 = (0 + 53 - 53 + 0)/256 = 0 \\). In the second row \\( k^{\prime}_0 = (120 + 10 - 130)/256 = 0 \\). All carries are boolean and the rows are valid. Had the prover put 131 in \\( a_0 \\) of the first row, \\( k_0 = -1/256 \\) would be neither 0 nor 1 and the constraint would fail.
 
 The rows the chip has beyond the executed instructions are padding: all selectors are 0, so every gated constraint holds and every interaction has multiplicity 0.
 

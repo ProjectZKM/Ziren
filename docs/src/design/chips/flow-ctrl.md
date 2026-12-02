@@ -12,7 +12,7 @@ Constraints:
 
 - **Selectors.** The six selectors are boolean and their sum is `is_real`, so a real row has exactly one. The opcode passed to the frame is their weighted sum. The register `op_a` is only read: its written value equals its previous value.
 - **Next address.** If `is_branching`, \\( next\\_next\\_pc = next\\_pc + op_c \\), proved by `target_add`. Otherwise \\( next\\_next\\_pc = next\\_pc + 4 \\). `is_branching` is boolean and zero on padding rows.
-- **Equality.** With \\( d_{lo} \\) and \\( d_{hi} \\) the differences of the low and high 16-bit halves of `op_a` and `op_b`, the chip checks \\( eq_{lo} \cdot d_{lo} = 0 \\) and \\( eq_{lo} = 1 - d_{lo} \cdot inv_{lo} \\) (and the same for the high half), so \\( a\\_eq\\_b = eq_{lo} \cdot eq_{hi} \\) is 1 exactly when the registers are equal.
+- **Equality.** With \\( d_{lo} \\) and \\( d_{hi} \\) the differences of the low and high 16-bit halves of `op_a` and `op_b`, the chip checks \\( eq_{lo} \cdot d_{lo} = 0 \\) and \\( eq_{lo} = 1 - d_{lo} \cdot inv_{lo} \\) (and the same for the high half), so \\( a\\_eq\\_b = eq\_{lo} \cdot eq\_{hi} \\) is 1 exactly when the registers are equal.
 - **Sign.** For the compare-with-zero branches, `msb_a` is the top bit of `op_a`, taken from the `MSB` byte lookup, and \\( a\\_gt\\_0 = (1 - msb\\_a)(1 - a\\_eq\\_b) \\).
 - **Condition.** `is_branching` must equal the branch condition: `a_eq_b` for `BEQ`, its negation for `BNE`, `msb_a` for `BLTZ`, its negation for `BGEZ`, `a_gt_0` for `BGTZ` and its negation for `BLEZ`.
 

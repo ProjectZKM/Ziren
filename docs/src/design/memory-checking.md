@@ -7,7 +7,7 @@
 The read set \\( RS \\) and write set \\( WS \\) are multisets of tuples \\( (a, v, c) \\): an address, a value and a timestamp.
 
 - **Initialization.** \\( RS = WS = \emptyset \\). For every address \\( a_i \\) with initial value \\( v_i \\), add \\( (a_i, v_i, 0) \\) to \\( WS \\).
-- **Access.** To access address \\( a \\) at time \\( c_{now} \\), take the last tuple \\( (a, v, c) \\) written for \\( a \\), add it to \\( RS \\), and add \\( (a, v', c_{now}) \\) to \\( WS \\). For a read \\( v' = v \\); for a write \\( v' \\) is the new value.
+- **Access.** To access address \\( a \\) at time \\( c_{now} \\), take the last tuple \\( (a, v, c) \\) written for \\( a \\), add it to \\( RS \\), and add \\( (a, v^{\prime}, c_{now}) \\) to \\( WS \\). For a read \\( v^{\prime} = v \\); for a write \\( v^{\prime} \\) is the new value.
 - **Post-processing.** For every address, add its last tuple in \\( WS \\) to \\( RS \\).
 
 The memory was used correctly if:
@@ -17,7 +17,7 @@ The memory was used correctly if:
 3. a read adds the same value to \\( RS \\) and \\( WS \\);
 4. after post-processing, \\( RS = WS \\).
 
-Suppose the first incorrect read of address \\( a \\) returns \\( (a, v', c') \\) instead of the last written \\( (a, v, c) \\). All tuples in \\( WS \\) are distinct because timestamps strictly increase, and \\( (a, v', c') \\) was never written. So \\( RS \\) contains a tuple that \\( WS \\) does not contain, and no later step can remove it. Then \\( RS \neq WS \\).
+Suppose the first incorrect read of address \\( a \\) returns \\( (a, v^{\prime}, c^{\prime}) \\) instead of the last written \\( (a, v, c) \\). All tuples in \\( WS \\) are distinct because timestamps strictly increase, and \\( (a, v^{\prime}, c^{\prime}) \\) was never written. So \\( RS \\) contains a tuple that \\( WS \\) does not contain, and no later step can remove it. Then \\( RS \neq WS \\).
 
 ## Within a shard
 
