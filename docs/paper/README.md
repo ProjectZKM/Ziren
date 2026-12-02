@@ -1,4 +1,4 @@
-# Ziren 2.0 paper sources
+# Ziren paper sources
 
 LaTeX sources for the Ziren paper. The paper is organised along four
 layers -- ISA, AIR, PCS, IOPP -- and describes the proof system abstractly
@@ -37,11 +37,12 @@ component report and reproduction script are retained as local validation eviden
 and are not included in this repository.
 The report uses the current core and Johnson-bound root schedules, sums the
 floored component errors and counts the final-query term once. It reproduces
-the soundness table's stage bounds of 100.74 and 101.10 bits. The Fiat–Shamir query factor,
+the soundness table's stage bounds of 124.17 and 124.07 bits. The Fiat–Shamir query factor,
 the unquantified binding term and the per-block global-challenge term remain separate.
 
-The local evidence also includes the allowlist-enabled compressed-proof benchmark:
-291,162 bytes and 17.7 ms median native verification over five warm runs.
+The local evidence also includes the allowlist-enabled compressed-proof benchmark of
+the 106-bit configuration: 291,162 bytes and 17.7 ms median native verification over
+five warm runs.
 
 Authoring conventions: section content lives in `sections/`, only `ziren-mips32-gpu.tex`
 contains `\input{}`; natbib `\citep{}`; math macros (`\F`, `\EF`, `\KB`,
