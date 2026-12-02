@@ -532,10 +532,9 @@ impl SizeTunedParams {
     /// the first rate `2^-3` and each folding step grinds only what its own
     /// error needs.  The later rounds fold 4 variables: a query then opens 16
     /// elements where a fold of 6 opens 64, and the circuit hashes and folds
-    /// a quarter as much for it.  At 128 bits the Groth16 circuit has 29.3M
-    /// constraints with these folds and 34.3M with folds of 6, which is past
-    /// the `2^25` of the Groth16 setup: a `2^26` domain doubles the prover's
-    /// FFTs.  The batching grind closes the batch of the wrap's pinned
+    /// a quarter as much for it.  At 128 bits the Groth16 circuit has about
+    /// 28.3M constraints with these folds; folds of 6 took it past the `2^25`
+    /// of the Groth16 setup, where a `2^26` domain doubles the prover's FFTs.  The batching grind closes the batch of the wrap's pinned
     /// geometry, 24 stripes, at the list size of multiplicity 3.
     pub const fn wrap_defaults() -> Self {
         Self {
