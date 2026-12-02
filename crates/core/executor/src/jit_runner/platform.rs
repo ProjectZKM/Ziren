@@ -978,6 +978,7 @@ pub unsafe fn run_jit_capture_trace_chunk(
         final_memory: Vec::new(),
         final_uninit_memory: Vec::new(),
         mem_reads: std::sync::Arc::new(mem_reads),
+        pieces: Vec::new(),
     }
 }
 

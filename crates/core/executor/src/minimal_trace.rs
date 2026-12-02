@@ -235,6 +235,42 @@ pub struct TraceChunk {
     /// copy of the ~20 MB oracle at the seal).
     #[serde(serialize_with = "ser_mem_reads", deserialize_with = "de_mem_reads")]
     pub mem_reads: Arc<Vec<MemValue>>,
+    /// Points inside the shard where a replay can start, in execution order.
+    ///
+    /// The chunk's replay is cut at each of them into pieces that run on
+    /// separate threads (see [`crate::tracing_vm::trace_chunk_pieces`]). Empty
+    /// when the producer was not asked for them; the chunk then replays whole.
+    #[serde(default)]
+    pub pieces: Vec<ReplayCheckpoint>,
+}
+
+/// The executor state at one instruction boundary inside a shard: everything
+/// a replay needs to start there and produce the same events the replay of
+/// the whole chunk produces from that point on.
+///
+/// Taken only where the shard-close test runs (after an instruction that
+/// leaves no delay slot pending, outside an unconstrained block), so the
+/// interpreter and the native producer take it at the same instruction.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ReplayCheckpoint {
+    /// Global clock: instructions executed before this point.
+    pub global_clk: u64,
+    /// The shard-local clock.
+    pub clk: u32,
+    /// The program counter of the next instruction.
+    pub pc: u32,
+    /// The program counter after it.
+    pub next_pc: u32,
+    /// `(value, shard, timestamp)` of the 36 register slots.
+    pub registers: Vec<(u32, u32, u32)>,
+    /// Absolute position in the program's hint stream.
+    pub input_stream_ptr: u32,
+    /// Position in the proof stream.
+    pub proof_stream_ptr: u32,
+    /// Position in the public-values stream.
+    pub public_values_stream_ptr: u32,
+    /// Entries of the chunk's `mem_reads` consumed before this point.
+    pub mem_reads_pos: u64,
 }
 
 /// A chunk's `mem_reads` under replay: a cursor, not a lookup table.
@@ -280,6 +316,7 @@ impl TraceChunk {
             final_uninit_memory: Vec::new(),
             input_stream_slice: None,
             mem_reads: Arc::new(Vec::new()),
+            pieces: Vec::new(),
         }
     }
 

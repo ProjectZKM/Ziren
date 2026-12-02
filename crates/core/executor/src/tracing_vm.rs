@@ -40,12 +40,13 @@
 //! the API once the lifter lands.
 
 use crate::{
+    events::MemoryLocalEvent,
     minimal_trace::{MinimalTrace, TraceChunk},
     subproof::NoOpSubproofVerifier,
     ExecutionError, ExecutionRecord, ExecutionState, Executor, Program,
 };
 use std::sync::Arc;
-use zkm_pcs::ZKMCoreOpts;
+use zkm_pcs::{ZKMCoreOpts, POSEIDON_NUM_WORDS, PV_DIGEST_NUM_WORDS};
 
 /// A per-shard re-executor that consumes a [`TraceChunk`] and produces
 /// the events needed for proving.
@@ -234,27 +235,13 @@ impl<'a> TracingVM<'a> {
             }
         }
 
-        if !self.record.cpu_events.is_empty() {
-            let first_pc = self.record.cpu_events[0].pc;
-            let first_next_pc = self.record.cpu_events[0].next_pc;
-            let last = self.record.cpu_events.last().unwrap();
-            let last_next_pc = last.next_pc;
-            let last_next_next_pc = last.next_next_pc;
-            let last_exit_code = last.exit_code;
-            let pv = &mut self.record.public_values;
-            if chunk.current_shard != 0 {
-                pv.execution_shard = chunk.current_shard;
-            }
-            pv.initial_timestamp = 0;
-            pv.last_timestamp = shard_last_timestamp;
-            pv.committed_value_digest = committed_value_digest;
-            pv.deferred_proofs_digest = deferred_proofs_digest;
-            pv.start_pc = first_pc;
-            pv.next_pc = last_next_pc;
-            pv.exit_code = last_exit_code;
-            pv.start_next_pc = first_next_pc;
-            pv.next_next_pc = last_next_next_pc;
-        }
+        set_chunk_public_values(
+            self.record,
+            chunk,
+            shard_last_timestamp,
+            committed_value_digest,
+            deferred_proofs_digest,
+        );
 
         if !chunk.final_memory.is_empty() {
             use crate::events::{MemoryInitializeFinalizeEvent, MemoryRecord};
@@ -311,6 +298,40 @@ impl<'a> TracingVM<'a> {
     }
 }
 
+/// Fill a replayed shard's public values from its events: the shard, its last
+/// timestamp, the digests the replay ended with, and the program counters at
+/// its two ends.
+fn set_chunk_public_values(
+    record: &mut ExecutionRecord,
+    chunk: &TraceChunk,
+    shard_last_timestamp: u32,
+    committed_value_digest: [u32; PV_DIGEST_NUM_WORDS],
+    deferred_proofs_digest: [u32; POSEIDON_NUM_WORDS],
+) {
+    if record.cpu_events.is_empty() {
+        return;
+    }
+    let first_pc = record.cpu_events[0].pc;
+    let first_next_pc = record.cpu_events[0].next_pc;
+    let last = record.cpu_events.last().unwrap();
+    let last_next_pc = last.next_pc;
+    let last_next_next_pc = last.next_next_pc;
+    let last_exit_code = last.exit_code;
+    let pv = &mut record.public_values;
+    if chunk.current_shard != 0 {
+        pv.execution_shard = chunk.current_shard;
+    }
+    pv.initial_timestamp = 0;
+    pv.last_timestamp = shard_last_timestamp;
+    pv.committed_value_digest = committed_value_digest;
+    pv.deferred_proofs_digest = deferred_proofs_digest;
+    pv.start_pc = first_pc;
+    pv.next_pc = last_next_pc;
+    pv.exit_code = last_exit_code;
+    pv.start_next_pc = first_next_pc;
+    pv.next_next_pc = last_next_next_pc;
+}
+
 /// Replay ONE chunk into its own `ExecutionRecord`.
 ///
 /// This is the whole consumer side for a distributed prover: a worker that has
@@ -336,6 +357,315 @@ pub fn trace_chunk(
     let mut vm = TracingVM::new(program, opts, &mut record);
     vm.execute_from_chunk(chunk)?;
     Ok(record)
+}
+
+/// What one piece of a split replay hands to the merge: its events, the
+/// syscall closes it had no event for, and the local events still open at
+/// its end.
+struct ReplayPiece {
+    record: ExecutionRecord,
+    close_misses: Vec<(u32, u32)>,
+    open_registers: [Option<MemoryLocalEvent>; 36],
+    open_memory: Vec<MemoryLocalEvent>,
+    last_clk: u32,
+    wrote_digests: bool,
+}
+
+/// Replay piece `index` of `chunk`: from the chunk start (piece 0) or its
+/// `index - 1`-th checkpoint to the next checkpoint or the chunk end, with no
+/// shard close at the end.
+///
+/// `Ok(None)` when the piece cannot stand in for its part of the whole
+/// replay -- it halted, closed a shard, or did not stop exactly at the next
+/// checkpoint; the caller then replays the chunk whole.
+fn replay_piece(
+    program: Arc<Program>,
+    opts: ZKMCoreOpts,
+    chunk: &TraceChunk,
+    index: usize,
+) -> Result<Option<ReplayPiece>, ExecutionError> {
+    use crate::events::MemoryRecord;
+    let start = index.checked_sub(1).map(|i| &chunk.pieces[i]);
+    let end = chunk.pieces.get(index);
+    let slice = chunk.input_stream_slice.as_ref().expect("a split chunk carries its hint slice");
+    let mut state = match start {
+        Some(c) => ExecutionState::new(c.pc, c.next_pc),
+        None => ExecutionState::new(chunk.pc_start, chunk.pc_start.wrapping_add(4)),
+    };
+    state.global_clk = start.map_or(chunk.clk_start, |c| c.global_clk);
+    state.clk = start.map_or(0, |c| c.clk);
+    if chunk.current_shard != 0 {
+        state.current_shard = chunk.current_shard;
+    }
+    let records = start.map_or(&chunk.start_register_records, |c| &c.registers);
+    if records.len() == 36 {
+        for (i, &(value, shard, timestamp)) in records.iter().enumerate() {
+            state.memory.registers.insert(i as u32, MemoryRecord { value, shard, timestamp });
+        }
+    } else {
+        for (i, &value) in chunk.start_registers.iter().enumerate() {
+            state.memory.registers.insert(i as u32, MemoryRecord { value, shard: 0, timestamp: 0 });
+        }
+    }
+    state.input_stream = slice.clone();
+    state.input_stream_ptr =
+        start.map_or(0, |c| c.input_stream_ptr.wrapping_sub(chunk.input_stream_ptr) as usize);
+    state.public_values_stream_ptr =
+        start.map_or(chunk.public_values_stream_ptr, |c| c.public_values_stream_ptr) as usize;
+    let start_clk = state.global_clk;
+    let end_clk = end.map_or(chunk.clk_end, |c| c.global_clk);
+
+    let mut sub = Executor::recover_shared(program, state, opts);
+    const NOOP: &NoOpSubproofVerifier = &NoOpSubproofVerifier;
+    sub.subproof_verifier = Some(NOOP);
+    if !chunk.mem_reads.is_empty() {
+        sub.replay_mem = Some(crate::minimal_trace::ReplayMem {
+            entries: chunk.mem_reads.clone(),
+            pos: start.map_or(0, |c| c.mem_reads_pos as usize),
+            exhausted: false,
+        });
+    }
+    sub.executor_mode = crate::ExecutorMode::Trace;
+    sub.record.cpu_events.reserve(end_clk.saturating_sub(start_clk).min(1 << 25) as usize);
+    sub.max_cycles = Some(end_clk);
+    sub.skip_replay_bookkeeping = true;
+    sub.hint_stream_prerecorded = true;
+    sub.emit_global_memory_events = false;
+    sub.replay_close_misses = Some(Vec::new());
+    let digests_before = (
+        sub.record.public_values.committed_value_digest,
+        sub.record.public_values.deferred_proofs_digest,
+    );
+    loop {
+        match sub.execute() {
+            Ok(true) => return Ok(None),
+            Ok(false) => {}
+            Err(ExecutionError::ExceededCycleLimit(_)) => break,
+            Err(e) => return Err(e),
+        }
+    }
+    if !sub.records.is_empty() {
+        return Ok(None);
+    }
+    let oracle = sub.replay_mem.as_ref().map(|m| (m.pos, m.entries.len(), m.exhausted));
+    match end {
+        Some(c) => {
+            let at_checkpoint = sub.state.global_clk == c.global_clk
+                && sub.state.clk == c.clk
+                && sub.state.pc == c.pc
+                && oracle
+                    .is_none_or(|(pos, _, exhausted)| !exhausted && pos as u64 == c.mem_reads_pos);
+            if !at_checkpoint {
+                tracing::warn!(
+                    target: "tracing_vm",
+                    shard_index = chunk.shard_index,
+                    piece = index,
+                    "split replay piece did not stop at its checkpoint; replaying the chunk whole"
+                );
+                return Ok(None);
+            }
+        }
+        None => {
+            if let Some((consumed, total, exhausted)) = oracle {
+                if exhausted || consumed != total {
+                    return Err(ExecutionError::ReplayOracleDesync { consumed, total, exhausted });
+                }
+            }
+        }
+    }
+    let digests_after = (
+        sub.record.public_values.committed_value_digest,
+        sub.record.public_values.deferred_proofs_digest,
+    );
+    let mut open_memory = Vec::new();
+    sub.local_memory_access.drain_into(&mut open_memory);
+    Ok(Some(ReplayPiece {
+        record: std::mem::take(&mut sub.record),
+        close_misses: sub.replay_close_misses.take().unwrap_or_default(),
+        open_registers: std::mem::replace(&mut sub.local_reg_access, std::array::from_fn(|_| None)),
+        open_memory,
+        last_clk: sub.state.clk,
+        wrote_digests: digests_after != digests_before,
+    }))
+}
+
+/// The local memory events of a shard whose pieces replayed apart.
+///
+/// Runs the whole replay's bookkeeping over the pieces' logs in order: a
+/// piece's event for an address an earlier piece left open is the same event
+/// (it keeps the earlier start), a syscall close that found no event in its
+/// piece closes the earlier one at that point, and the events open at the end
+/// follow in the whole replay's order (registers, then memory by first touch).
+/// Merges that joined an event across pieces, for tests: a piece's closed
+/// event that kept an earlier piece's start, and a close that found its event
+/// in an earlier piece.
+#[cfg(test)]
+static MERGED_ACROSS_PIECES: [std::sync::atomic::AtomicUsize; 2] =
+    [std::sync::atomic::AtomicUsize::new(0), std::sync::atomic::AtomicUsize::new(0)];
+
+struct LocalEventMerge {
+    registers: [Option<MemoryLocalEvent>; 36],
+    memory: crate::LocalMemEvents,
+    closed: Vec<MemoryLocalEvent>,
+}
+
+impl LocalEventMerge {
+    fn new() -> Self {
+        Self {
+            registers: std::array::from_fn(|_| None),
+            memory: crate::LocalMemEvents::default(),
+            closed: Vec::new(),
+        }
+    }
+
+    fn take_open(&mut self, addr: u32) -> Option<MemoryLocalEvent> {
+        if (addr as usize) < 36 {
+            self.registers[addr as usize].take()
+        } else {
+            self.memory.take(addr)
+        }
+    }
+
+    fn close(&mut self, mut event: MemoryLocalEvent) {
+        if let Some(open) = self.take_open(event.addr) {
+            event.initial_mem_access = open.initial_mem_access;
+            #[cfg(test)]
+            MERGED_ACROSS_PIECES[0].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        self.closed.push(event);
+    }
+
+    fn close_missed(&mut self, addr: u32) {
+        if let Some(open) = self.take_open(addr) {
+            self.closed.push(open);
+            #[cfg(test)]
+            MERGED_ACROSS_PIECES[1].fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+    }
+
+    fn piece(&mut self, piece: &mut ReplayPiece) {
+        let closed = std::mem::take(&mut piece.record.cpu_local_memory_access);
+        let mut misses = piece.close_misses.iter().peekable();
+        for (i, event) in closed.into_iter().enumerate() {
+            while let Some(&(addr, _)) = misses.next_if(|m| m.1 as usize <= i) {
+                self.close_missed(addr);
+            }
+            self.close(event);
+        }
+        for &(addr, _) in misses {
+            self.close_missed(addr);
+        }
+        for (slot, event) in self.registers.iter_mut().zip(piece.open_registers.iter_mut()) {
+            if let Some(event) = event.take() {
+                match slot {
+                    Some(open) => open.final_mem_access = event.final_mem_access,
+                    None => *slot = Some(event),
+                }
+            }
+        }
+        for event in piece.open_memory.drain(..) {
+            self.memory.upsert(event.addr, event.initial_mem_access, event.final_mem_access);
+        }
+    }
+
+    fn finish(mut self) -> Vec<MemoryLocalEvent> {
+        for slot in self.registers.iter_mut() {
+            if let Some(event) = slot.take() {
+                self.closed.push(event);
+            }
+        }
+        self.memory.drain_into(&mut self.closed);
+        self.closed
+    }
+}
+
+/// Replay `chunk` into its `ExecutionRecord` on one thread per piece when the
+/// producer cut it at [`TraceChunk::pieces`], or whole otherwise.
+///
+/// The record is the one [`trace_chunk`] returns: the pieces' events are
+/// joined in execution order and the local memory events are rebuilt as the
+/// whole replay builds them (see [`LocalEventMerge`]). The terminal chunk,
+/// and any chunk a piece cannot cover exactly, replays whole.
+///
+/// # Errors
+///
+/// As [`trace_chunk`].
+pub fn trace_chunk_pieces(
+    program: Arc<Program>,
+    opts: ZKMCoreOpts,
+    chunk: &TraceChunk,
+) -> Result<ExecutionRecord, ExecutionError> {
+    match split_replay(program.clone(), opts, chunk) {
+        Some(record) => Ok(record),
+        None => trace_chunk(program, opts, chunk),
+    }
+}
+
+/// The split replay behind [`trace_chunk_pieces`]; `None` when the chunk has
+/// to replay whole.
+fn split_replay(
+    program: Arc<Program>,
+    opts: ZKMCoreOpts,
+    chunk: &TraceChunk,
+) -> Option<ExecutionRecord> {
+    if chunk.pieces.is_empty()
+        || !chunk.final_memory.is_empty()
+        || chunk.input_stream_slice.is_none()
+    {
+        return None;
+    }
+    let count = chunk.pieces.len() + 1;
+    let results: Vec<_> = std::thread::scope(|s| {
+        let handles: Vec<_> = (1..count)
+            .map(|i| {
+                let program = program.clone();
+                s.spawn(move || replay_piece(program, opts, chunk, i))
+            })
+            .collect();
+        let first = replay_piece(program.clone(), opts, chunk, 0);
+        std::iter::once(first)
+            .chain(handles.into_iter().map(|h| h.join().expect("replay piece panicked")))
+            .collect()
+    });
+    let mut pieces = Vec::with_capacity(count);
+    for result in results {
+        match result {
+            Ok(Some(piece)) => pieces.push(piece),
+            Ok(None) => return None,
+            Err(err) => {
+                tracing::warn!(
+                    target: "tracing_vm",
+                    shard_index = chunk.shard_index,
+                    "split replay piece failed ({err}); replaying the chunk whole"
+                );
+                return None;
+            }
+        }
+    }
+    if pieces[..count - 1].iter().any(|p| p.wrote_digests) {
+        return None;
+    }
+    let last = pieces.last().expect("at least two pieces");
+    let last_clk = last.last_clk;
+    let committed = last.record.public_values.committed_value_digest;
+    let deferred = last.record.public_values.deferred_proofs_digest;
+    let mut merge = LocalEventMerge::new();
+    let mut record: Option<ExecutionRecord> = None;
+    for mut piece in pieces {
+        merge.piece(&mut piece);
+        match record.as_mut() {
+            Some(record) => {
+                use zkm_pcs::MachineRecord;
+                record.append(&mut piece.record);
+            }
+            None => record = Some(piece.record),
+        }
+    }
+    let mut record = record.expect("at least two pieces");
+    record.cpu_local_memory_access = merge.finish();
+    record.public_values = Default::default();
+    set_chunk_public_values(&mut record, chunk, last_clk, committed, deferred);
+    Some(record)
 }
 
 /// # Reservation sizing
@@ -897,6 +1227,14 @@ mod tests {
     }
 
     fn producer_chunks_match_the_interpreter_on(program: Program, sha3_stdin: bool) {
+        producer_chunks_match_the_interpreter_with(program, sha3_stdin, 0);
+    }
+
+    fn producer_chunks_match_the_interpreter_with(
+        program: Program,
+        sha3_stdin: bool,
+        replay_piece_cycles: u32,
+    ) {
         use crate::minimal_trace::MinimalTrace;
         use crate::Executor;
         use std::sync::atomic::Ordering;
@@ -906,6 +1244,7 @@ mod tests {
         let run = |force_interpreter: bool| {
             let mut exec = Executor::new(program.clone(), opts);
             exec.force_interpreter = force_interpreter;
+            exec.replay_piece_cycles = replay_piece_cycles;
             if sha3_stdin {
                 exec.write_stdin(&[1u8; 32]);
                 exec.write_stdin(&1u32);
@@ -941,8 +1280,165 @@ mod tests {
         assert_eq!(native_cycles, interp_cycles, "cycle count");
         assert_eq!(native_pvs, interp_pvs, "public values stream");
         assert_eq!(native.len(), interp.len(), "chunk count");
+        if replay_piece_cycles > 0 {
+            assert!(
+                interp.iter().any(|c| !c.pieces.is_empty()),
+                "no chunk took a replay checkpoint"
+            );
+        }
         for (i, (n, c)) in native.iter().zip(interp.iter()).enumerate() {
             assert_eq!(n, c, "chunk {i} differs between the producer and the interpreter");
+        }
+    }
+
+    /// The native producer takes its replay checkpoints at the same
+    /// instructions as the interpreter, with the same state.
+    #[test]
+    fn producer_checkpoints_match_the_interpreter() {
+        for cycles in [37, 101, 263] {
+            producer_chunks_match_the_interpreter_with(
+                crate::programs::tests::sha3_chain_program(),
+                true,
+                cycles,
+            );
+            producer_chunks_match_the_interpreter_with(
+                crate::programs::tests::secp256r1_add_program(),
+                false,
+                cycles,
+            );
+            producer_chunks_match_the_interpreter_with(
+                crate::programs::tests::unconstrained_program(),
+                false,
+                cycles,
+            );
+        }
+    }
+
+    /// Every field of a record, serialized, keyed by name; the precompile
+    /// events by syscall code so the map's order does not matter.
+    fn record_fields(r: &crate::ExecutionRecord) -> Vec<(String, Vec<u8>)> {
+        macro_rules! fields {
+            ($($f:ident),*) => {
+                vec![$((stringify!($f).to_string(), bincode::serialize(&r.$f).unwrap())),*]
+            };
+        }
+        let mut out = fields!(
+            cpu_events,
+            add_sub_events,
+            add_sub_imm_events,
+            mul_events,
+            bitwise_events,
+            bitwise_imm_events,
+            shift_left_events,
+            shift_left_imm_events,
+            shift_right_events,
+            shift_right_imm_events,
+            divrem_events,
+            lt_events,
+            lt_imm_events,
+            cloclz_events,
+            memory_load_narrow_events,
+            memory_load_word_events,
+            memory_store_narrow_events,
+            memory_store_word_events,
+            memory_unaligned_events,
+            branch_events,
+            jump_events,
+            movcond_events,
+            misc_events,
+            global_memory_initialize_events,
+            global_memory_finalize_events,
+            cpu_local_memory_access,
+            bump_memory_events,
+            syscall_events,
+            u256_word_events,
+            public_values
+        );
+        let mut bytes: Vec<_> = r.byte_lookups.iter().map(|(k, v)| (*k, *v)).collect();
+        bytes.sort_by_key(|(k, _)| format!("{k:?}"));
+        out.push(("byte_lookups".to_string(), bincode::serialize(&bytes).unwrap()));
+        let mut codes: Vec<_> = r.precompile_events.iter().collect();
+        codes.sort_by_key(|(code, _)| **code);
+        for (code, events) in codes {
+            out.push((format!("precompile {code:?}"), bincode::serialize(events).unwrap()));
+        }
+        out
+    }
+
+    /// A chunk replayed in pieces gives the record the whole replay gives,
+    /// field by field, on programs with hints, precompiles touching memory
+    /// the CPU also touches, and unconstrained blocks, with checkpoints at
+    /// several spacings, from the native producer and the interpreter.
+    #[test]
+    fn split_replay_matches_whole_replay() {
+        use crate::minimal_trace::MinimalTrace;
+        use crate::Executor;
+
+        let opts = ZKMCoreOpts { shard_size: 1 << 12, shard_batch_size: 2, ..Default::default() };
+        let programs = [
+            (crate::programs::tests::sha3_chain_program(), true),
+            (crate::programs::tests::secp256r1_add_program(), false),
+            (crate::programs::tests::unconstrained_program(), false),
+        ];
+        let mut split = 0;
+        for (program, sha3_stdin) in programs {
+            let program_arc = Arc::new(program.clone());
+            for cycles in [37, 101, 263] {
+                for force_interpreter in [false, true] {
+                    let mut exec = Executor::new(program.clone(), opts);
+                    exec.force_interpreter = force_interpreter;
+                    exec.replay_piece_cycles = cycles;
+                    if sha3_stdin {
+                        exec.write_stdin(&[1u8; 32]);
+                        exec.write_stdin(&1u32);
+                    }
+                    exec.minimal_trace_collector = Some(MinimalTrace::default());
+                    let mut chunks = Vec::new();
+                    loop {
+                        let done = exec.execute_minimal().expect("execute_minimal");
+                        if done {
+                            exec.seal_minimal_trace_final_memory();
+                        }
+                        chunks.append(&mut exec.drain_sealed_chunks());
+                        if done {
+                            break;
+                        }
+                    }
+                    for chunk in &chunks {
+                        let whole = trace_chunk(program_arc.clone(), opts, chunk).expect("whole");
+                        let pieces =
+                            trace_chunk_pieces(program_arc.clone(), opts, chunk).expect("pieces");
+                        if !chunk.pieces.is_empty() && chunk.final_memory.is_empty() {
+                            assert!(
+                                split_replay(program_arc.clone(), opts, chunk).is_some(),
+                                "chunk {} with {} checkpoints fell back to a whole replay",
+                                chunk.shard_index,
+                                chunk.pieces.len()
+                            );
+                            split += 1;
+                        }
+                        for ((name, a), (_, b)) in
+                            record_fields(&whole).iter().zip(record_fields(&pieces).iter())
+                        {
+                            assert!(
+                                a == b,
+                                "chunk {} ({} checkpoints, every {cycles} cycles): {name} differs",
+                                chunk.shard_index,
+                                chunk.pieces.len()
+                            );
+                        }
+                    }
+                }
+            }
+        }
+        assert!(split > 0, "no chunk was replayed in pieces");
+        for (i, what) in
+            ["a closed event kept an earlier piece's start", "a close missed"].iter().enumerate()
+        {
+            assert!(
+                super::MERGED_ACROSS_PIECES[i].load(std::sync::atomic::Ordering::Relaxed) > 0,
+                "never exercised: {what}"
+            );
         }
     }
 
@@ -1310,6 +1806,7 @@ mod tests {
             final_memory: Vec::new(),
             final_uninit_memory: Vec::new(),
             mem_reads: Arc::new(mem_reads),
+            pieces: Vec::new(),
         };
         (program, chunk)
     }
@@ -1379,6 +1876,7 @@ mod tests {
             final_memory: Vec::new(),
             final_uninit_memory: Vec::new(),
             mem_reads: Arc::new(Vec::new()),
+            pieces: Vec::new(),
         };
         vm.execute_from_chunk(&chunk).expect("bounded worker exits cleanly");
     }

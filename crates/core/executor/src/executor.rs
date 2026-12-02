@@ -290,6 +290,21 @@ pub struct Executor<'a> {
     /// a caller with only one card to keep busy sets 0.
     pub ramp_shards: u32,
 
+    /// Cycles between two replay checkpoints inside a shard, so that a
+    /// worker can replay the shard's chunk on several threads (see
+    /// [`crate::minimal_trace::ReplayCheckpoint`]). 0, the default, takes none.
+    pub replay_piece_cycles: u32,
+
+    /// The shard-local clock at which the next replay checkpoint is due; 0
+    /// until the shard's first check.
+    next_replay_checkpoint_clk: u32,
+
+    /// Under a piece replay (see [`crate::tracing_vm::trace_chunk_pieces`]):
+    /// the syscall closes of a local memory event this piece has no event
+    /// for, as `(address, length of cpu_local_memory_access at the close)`.
+    /// The event was opened by an earlier piece, and the merge closes it there.
+    pub(crate) replay_close_misses: Option<Vec<(u32, u32)>>,
+
     /// optional MinimalTrace collector. When `Some`,
     /// each `bump_record()` push also stamps a `TraceChunk` capturing
     /// (clk, pc, registers) so a subsequent parallel `TracingVM` can
@@ -698,6 +713,9 @@ impl<'a> Executor<'a> {
             local_memory_access: LocalMemEvents::default(),
             local_reg_access: std::array::from_fn(|_| None),
             ramp_shards: RAMP_SHARDS,
+            replay_piece_cycles: 0,
+            next_replay_checkpoint_clk: 0,
+            replay_close_misses: None,
             minimal_trace_collector: None,
             skip_replay_bookkeeping: false,
             force_interpreter: false,
@@ -2929,11 +2947,13 @@ impl<'a> Executor<'a> {
                 final_memory: Vec::new(),
                 final_uninit_memory: Vec::new(),
                 mem_reads: std::sync::Arc::new(Vec::new()),
+                pieces: Vec::new(),
             });
             trace.total_cycles = next_chunk_clk;
         }
         self.split_acct.reset();
         self.reopen_pending.clear();
+        self.next_replay_checkpoint_clk = 0;
         if self.executor_mode == ExecutorMode::Trace {
             for slot in self.local_reg_access.iter_mut() {
                 if let Some(event) = slot.take() {
@@ -3236,6 +3256,7 @@ impl<'a> Executor<'a> {
                     final_memory: Vec::new(),
                     final_uninit_memory: Vec::new(),
                     mem_reads: std::sync::Arc::new(Vec::new()),
+                    pieces: Vec::new(),
                 });
             }
         }
@@ -3330,6 +3351,7 @@ impl<'a> Executor<'a> {
                 final_memory: Vec::new(),
                 final_uninit_memory: Vec::new(),
                 mem_reads: std::sync::Arc::new(Vec::new()),
+                pieces: Vec::new(),
             });
         Ok(chunk)
     }
@@ -3530,15 +3552,16 @@ impl<'a> Executor<'a> {
                     break;
                 }
 
-                if self.shard_batch_size > 0
-                    && !self.unconstrained
-                    && !self.state.next_is_delayslot
-                    && self.inc_shard_if_need()
+                if self.shard_batch_size > 0 && !self.unconstrained && !self.state.next_is_delayslot
                 {
-                    num_shards_executed += 1;
-                    self.bump_record();
-                    if num_shards_executed >= self.shard_batch_size {
-                        break;
+                    if self.inc_shard_if_need() {
+                        num_shards_executed += 1;
+                        self.bump_record();
+                        if num_shards_executed >= self.shard_batch_size {
+                            break;
+                        }
+                    } else {
+                        self.take_replay_checkpoint_if_due();
                     }
                 }
             }
@@ -3588,6 +3611,59 @@ impl<'a> Executor<'a> {
         }
 
         Ok(done)
+    }
+
+    /// The shard-local clock at which the next replay checkpoint is due, or
+    /// `u32::MAX` when none will be taken.
+    pub(crate) fn replay_checkpoint_clk(&self) -> u32 {
+        if self.replay_piece_cycles == 0 || self.minimal_trace_collector.is_none() {
+            return u32::MAX;
+        }
+        if self.next_replay_checkpoint_clk == 0 {
+            self.replay_piece_cycles.saturating_mul(5)
+        } else {
+            self.next_replay_checkpoint_clk
+        }
+    }
+
+    /// Record a [`crate::minimal_trace::ReplayCheckpoint`] on the open chunk
+    /// when one is due. Called where the shard-close test runs and found the
+    /// shard still open.
+    pub(crate) fn take_replay_checkpoint_if_due(&mut self) {
+        let due = self.replay_checkpoint_clk();
+        if self.unconstrained || self.state.next_is_delayslot || self.state.clk < due {
+            return;
+        }
+        let step = self.replay_piece_cycles.saturating_mul(5);
+        self.next_replay_checkpoint_clk = (self.state.clk / step + 1).saturating_mul(step);
+        let registers = (0..NUM_REGISTERS as u32)
+            .map(|i| {
+                self.state
+                    .memory
+                    .registers
+                    .get(i)
+                    .map_or((0, 0, 0), |r| (r.value, r.shard, r.timestamp))
+            })
+            .collect();
+        let checkpoint = crate::minimal_trace::ReplayCheckpoint {
+            global_clk: self.state.global_clk,
+            clk: self.state.clk,
+            pc: self.state.pc,
+            next_pc: self.state.next_pc,
+            registers,
+            input_stream_ptr: self.state.input_stream_ptr as u32,
+            proof_stream_ptr: self.state.proof_stream_ptr as u32,
+            public_values_stream_ptr: self.state.public_values_stream_ptr as u32,
+            mem_reads_pos: self.recording_chunk_mem_reads.len() as u64,
+        };
+        if let Some(open) = self
+            .minimal_trace_collector
+            .as_mut()
+            .and_then(|t| t.chunks.last_mut())
+            .filter(|c| c.clk_end == u64::MAX)
+        {
+            open.pieces.push(checkpoint);
+        }
     }
 
     #[inline]

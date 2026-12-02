@@ -142,7 +142,7 @@ fn sync_out(exec: &mut Executor<'_>, ctx: &mut JitContext, br: &mut Bridge<'_>) 
         ctx.area_left = i64::MAX / 2;
         ctx.height_left.fill(i64::MAX / 2);
     } else {
-        ctx.clk_limit = clk_limit(exec);
+        ctx.clk_limit = clk_limit(exec).min(exec.replay_checkpoint_clk().saturating_add(3));
         exec.split_acct.export_budgets(&mut ctx.area_left, &mut ctx.height_left, &mut ctx.touched);
     }
     let flat = exec.flat_mem.as_deref_mut().expect("producer runs on the flat memory");
@@ -216,9 +216,13 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
             ctx.exit_code = JIT_EXIT_HOST;
         }
         Ok(false) => {
-            if !exec.unconstrained && exec.shard_limit_due() {
-                br.shard_limit = true;
-                ctx.exit_code = JIT_EXIT_HOST;
+            if !exec.unconstrained {
+                if exec.shard_limit_due() {
+                    br.shard_limit = true;
+                    ctx.exit_code = JIT_EXIT_HOST;
+                } else {
+                    exec.take_replay_checkpoint_if_due();
+                }
             }
         }
     }
@@ -531,7 +535,9 @@ pub(crate) fn run(
                 if program_done(exec) {
                     return finish(exec);
                 }
-                if close_shard(exec, num_shards_executed) {
+                if !exec.shard_limit_due() {
+                    exec.take_replay_checkpoint_if_due();
+                } else if close_shard(exec, num_shards_executed) {
                     return Ok(Some(false));
                 }
             }
