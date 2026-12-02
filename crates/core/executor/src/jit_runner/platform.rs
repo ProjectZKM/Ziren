@@ -8,7 +8,7 @@ use super::*;
 use crate::events::SyscallEvent;
 use crate::program::MAX_MEMORY;
 use crate::syscalls::{SyscallCode, SyscallContext};
-use crate::{Executor, Program, Register};
+use crate::{ExecutionError, Executor, Program, Register};
 use std::collections::HashSet;
 use zkm_core_jit::backends::TranspilerBackend;
 use zkm_core_jit::driver::{drive_instructions_at, DriverError};
@@ -597,6 +597,7 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
         Some(s) => s,
         None => {
             ctx.exit_code = syscall_id | 0x8000_0000;
+            bridge_state.syscall_error = Some(ExecutionError::UnsupportedSyscall(syscall_id));
             return 1;
         }
     };
@@ -654,6 +655,9 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
                     ctx.memory = std::ptr::NonNull::new(cow_ptr);
                 }
                 Err(_) => {
+                    bridge_state.syscall_error = Some(
+                        ExecutionError::InvalidSyscallUsage(SyscallCode::ENTER_UNCONSTRAINED as u64)
+                    );
                     ctx.exit_code = 0xdead_c01d;
                     return 1;
                 }
