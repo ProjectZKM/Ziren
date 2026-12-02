@@ -3,8 +3,7 @@
 LaTeX sources for the Ziren paper. The paper is organised along four
 layers -- ISA, AIR, PCS, IOPP -- and describes the proof system abstractly
 (jagged commitment over WHIR, shard-level LogUp-GKR and a zerocheck with a
-univariate first round, instruction frames, cross-shard global challenge, an
-optional zero-knowledge terminal proof). The text names no source files,
+univariate first round, instruction frames, cross-shard global challenge). The text names no source files,
 identifiers or tools: chips are called by what they do.
 
 Sections (`sections/`), in reading order. The architecture follows Jolt
@@ -25,7 +24,7 @@ and a cost estimate before the measurements.
 | `046_ext` | multiplication, division, bit manipulation and system calls |
 | `05_pcs` | dense packing, stacking, jagged reduction and branching program, including univariate-skip row weights |
 | `06_iopp` | WHIR protocol, interleaved commitment, schedule, soundness, proof size |
-| `065_security` | security relation, soundness accounting, composition, zero knowledge, verifying-key binding and the security of the global challenge |
+| `065_security` | security relation, soundness accounting, composition, verifying-key binding and the security of the global challenge |
 | `075_verification` | trusted base, conformance, extracted determinism, defects |
 | `08_performance` | per-instruction cost and area, proving time of live blocks on two and four GPUs, proof size |
 | `09_conclusion` | conclusion |

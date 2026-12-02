@@ -1,7 +1,7 @@
 \section{Security}
 \label{sec:security}
 
-This section states the relation the block proof is an argument for (\S\ref{sec:security-relation}), accounts for the round-by-round errors of each proof (\S\ref{sec:iopp-soundness}), and derives from cited theorems the level of one compiled proof and of the recursion tree, naming what remains conjectural (\S\ref{sec:iopp-layers}). It then adds an optional zero-knowledge terminal proof (\S\ref{sec:zk}) and treats what ties the block proof to the MIPS32 machine: key binding, the global challenge, trace uniqueness, conformance and chip determinism (\S\S\ref{sec:security-binding}--\ref{sec:verification}), and quantum adversaries (\S\ref{sec:pq}).
+This section states the relation the block proof is an argument for (\S\ref{sec:security-relation}), accounts for the round-by-round errors of each proof (\S\ref{sec:iopp-soundness}), and derives from cited theorems the level of one compiled proof and of the recursion tree, naming what remains conjectural (\S\ref{sec:iopp-layers}). It then treats what ties the block proof to the MIPS32 machine: key binding, the global challenge, trace uniqueness, conformance and chip determinism (\S\S\ref{sec:security-binding}--\ref{sec:verification}), and quantum adversaries (\S\ref{sec:pq}).
 
 \subsection{The proved relation}
 \label{sec:security-relation}
@@ -139,57 +139,6 @@ where $q_{\mathrm{key}}$ counts the oracle queries of key generation, $q_{\mathr
 The attack's handle is a computation that the prover influences, that GKR proves, and that evaluates the transcript hash. The lookup argument does not offer it. Its GKR instance is the fixed fractional-sum tree of \S\ref{sec:air-logup}, which adds fractions and is chosen by neither the prover nor the guest, and the inputs of that tree are columns under Merkle roots absorbed before the lookup challenges. In both verifiers, the native one and the recursion circuit, the transcript of every proof absorbs before its first challenge: the verifying key's commitment to the preprocessed tables and its entry point; for a global proof, the chain end; the public values; the commitment of each trace round; the number of tables; and the name and height of every table. Each absorbed commitment, the key's included, is the compression of a Merkle root with a hash of the row and column counts of the tables under it. The first challenge thus depends on the whole statement and on every table height, as the mitigation of~\citep{fen26} asks; its theorem is not claimed here. A round's committed area and the heights of its synthetic zero columns are not absorbed as values of their own. Both are functions of absorbed values: the area is the round's size class, and the heights are the even split of the round's gap, which both verifiers check (\S\ref{sec:pcs-stacking}). Were the split left to the proof, it could be chosen after the evaluation points are known, and the zero claims of those columns would no longer bind the cells committed under them.
 
 This argues that the known attack finds no handle; it is not a proof of security. Three points remain heuristic: that the transformation is sound for this protocol with a concrete hash; that recursion is sound when the proved statement contains the verifier and its hash (hypothesis~2); and whether a diagonalisation can be routed through the guest program, which is adversarial and can compute the hash. Against the last there is only an informal obstacle: the challenges depend on a commitment to the whole trace, which cannot hold the hashing of all its own cells.
-
-\subsection{Zero knowledge}
-\label{sec:zk}
-
-The proofs above are succinct but not hiding: opened values, sumcheck messages and queried codeword entries are functions of the trace. An optional \emph{terminal proof} adds zero knowledge: one hiding proof after the recursion root, whose statement is the program's key digest, the committed-values digest, a zero exit code and the recursion root, and whose witness is the root proof. Its shard shape is fixed by the verifier it proves, so the dimensions it carries do not depend on the execution. The construction and its budgets are stated for the schedules that preceded the 128-bit ones, over the degree-four extension of \KB{}; the terminal proof has not been solved for 128 bits.
-
-\paragraph{Construction.} The terminal proof is the shard protocol of Section~\ref{sec:argument} with four additions, each a committed source of randomness drawn before the challenge it meets.
-\begin{enumerate}
-  \item \emph{Random rows.} Every main trace commits eight uniformly random rows past its real ones, in pairs with equal lookup values and opposite multiplicities, so that their fractions cancel in the \LogUp{} argument for every challenge; the zerocheck weighs the constraints by the equality table cut at the real height, so no constraint sees them. They add a uniform summand to the eight base-field coordinates of each column's two openings, at the \LogUp{} anchor and at the zerocheck point.
-  \item \emph{Hiding opening.} The opening is the zero-knowledge proximity test of Chiesa, Fenzi and Weissenberg~\citep{cfw26} over Reed--Solomon codes, run on the stacked layout (Figure~\ref{fig:zk-opening}). Every row of every oracle begins with $T$ uniform seed coefficients, one more than the queries the oracle answers; preprocessed stripes have zero seeds, so the verifying key stays deterministic. The first oracle is the combination $G = \sum_j \eqf(\bm{bp}, j)\, S_j$ of the stripes at the jagged batch point, which evaluates to the jagged claim, so no per-stripe value is sent. Each folding sumcheck is masked, the mask's sum being sent before the combining challenge is drawn; each folded oracle re-encodes the fold with fresh seeds and masks and a uniform pad that the out-of-domain answers weigh; and the final message is disclosed under a committed uniform row.
-  \item \emph{Masked sumchecks.} The zerocheck, the jagged reduction and every \LogUp{} layer run on the prover's polynomial plus $\rho\, g$, where $g(\bm x) = \sum_i g_i(x_i)$ with $g_i(0) + g_i(1) = 0$ is committed before $\rho$ is drawn, as in Libra~\citep{libra}. The values a \LogUp{} layer sends carry an offset that vanishes on the cube, and the circuit's output is hidden behind two merge layers over cancelling fractions.
-  \item \emph{Cell claims.} The masks of item~3 occupy a \emph{mask region} of $2^{14}$ uniform cells inside the message of $G$. Each value the verifier learns of the region is a sparse linear functional of that message, batched into the opening's first claim with a fresh power of one challenge.
-\end{enumerate}
-The verifier rejects degenerate challenges: two opening points that give the random rows a weight matrix of rank below eight, a zero mask challenge, a \LogUp{} layer whose first challenge lies in $\{0,1\}$, and a jagged point that gives the masked stripe a zero coefficient. An honest prover meets such a rejection with probability below $2^{-20}$ and then proves again with fresh randomness.
-
-\begin{figure}[t]
-\centering
-\resizebox{\textwidth}{!}{\input{figures/zk_opening}}
-\caption{The hiding opening: (a) seed coefficients at the start of every row; (b) the first oracle $G$, which combines the stripes at the batch point $\bm{bp}$, and a masked folding stage; (c) a re-encoded fold with its out-of-domain pad, and the masked final message.}
-\label{fig:zk-opening}
-\end{figure}
-
-\paragraph{Budgets.} Each source of randomness hides as many values as it has degrees of freedom, so the proof is hiding only while what the verifier learns stays within what was committed (Table~\ref{tab:zk-budget}). The seeds and auxiliary blocks raise the three oracles' rates above the schedule's, to $2^{-1.99}$, $2^{-4.96}$ and $2^{-6.71}$ at log stacking height 21; solved at these rates, the query counts are 125, 89 and 86, one more in each phase than without hiding, which keeps every phase at about 106 bits.
-
-\begin{table}[t]
-\centering
-\small
-\caption{The zero-knowledge budgets of the terminal proof at log stacking height 21. A budget holds when the learned count does not exceed the committed one.}
-\label{tab:zk-budget}
-\begin{tabular}{lrr}
-\toprule
-Randomness & learned & committed \\
-\midrule
-Row seeds, per oracle (queries against seeds) & 125, 89, 86 & 126, 90, 87 \\
-Stage masks, per oracle (values against coefficients) & 7, 13, 13 & 8, 14, 14 \\
-Out-of-domain pads of the folded oracles (samples against entries) & 2, 2 & 58, 65 \\
-Mask region (29 masked \LogUp{} rounds) & 9\,524 & $2^{14}$ \\
-Random rows (base coordinates of a column's openings, random scalars) & 8 & 8 \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\begin{theorem}[Zero knowledge of the terminal proof]
-\label{thm:zk}
-Run the terminal proof with a schedule and a shard shape for which the budgets of Table~\ref{tab:zk-budget} hold, on a shard whose main round covers at least two stripes. Then the interactive protocol is honest-verifier zero knowledge: a simulator given the statement alone outputs a transcript distributed as an honest prover's. In the random-oracle model, its Fiat--Shamir compilation is zero knowledge with simulation error at most $Q\, N / 2^{371}$ against an adversary making $Q$ oracle queries, where $N = $ 1\,196\,032 is the number of leaves over the three oracles. The masks add at most 1004$/|\EF| < 2^{-113}$ to the shard's soundness error.
-\end{theorem}
-\begin{proof}[Proof sketch]
-The simulator draws the verifier's challenges and fills the transcript backwards. Each column's two openings are uniform by the random rows; the messages of a masked sumcheck are uniform in the affine space their round identities leave; and the values a \LogUp{} layer sends are uniform given the next claim by their offsets. The opening is the construction of~\citep{cfw26} applied to a combination of stripes that each carry their own seeds, so it is simulatable given the claim: the queried rows by the seeds, the mask sums and folding messages by the stage masks, the out-of-domain answers by the pads, and the final message by its mask row; the cell claims are answered from the claimed values. The compiled proof also reveals the sibling digests of the authentication paths; every unopened leaf keeps more than 371 bits of entropy, so the simulator programs the oracle and fails only when one of the $Q$ queries hits the preimage of one of the $N$ leaves. For soundness, a misreported mask sum shifts a claim by a constant, which the challenge drawn after the commitment exposes except with probability $1/|\EF|$; with the higher degree of the masked layer rounds, the merge rounds and the batching of the cell claims, the added terms total 1004 units of $1/|\EF|$.
-\end{proof}
-
-The theorem does not cover how the terminal proof's verifying key reaches the verifier, which pins it as a constant. Measured on one CPU before the 128-bit configuration (\S\ref{sec:perf-revision}), for the root proof of a Fibonacci guest, the hiding proof takes 2.25\,s to prove, is 571\,325 bytes and verifies in 0.15\,s; the non-hiding shrink proof of the same root takes 10 to 14\,s to prove and is 845\,701 bytes.
 
 \subsection{Verifying-key binding}
 \label{sec:security-binding}
