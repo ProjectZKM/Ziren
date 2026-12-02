@@ -108,7 +108,7 @@ proved within 12\,s & 100 & 71 \\
 \end{tabular}
 \end{table}
 
-\paragraph{Global proofs.}\label{sec:perf-global} The cost of the global challenge is the global proofs, which are proved after the block's last shard. The traces of the global round are generated on the GPUs. The global challenge keeps the independent precompile and memory shards of the elliptic-curve multiset hash and the machine's memory chips, and removes the rows of the cross-shard digest chip.
+\paragraph{Global proofs.}\label{sec:perf-global} The cost of the global challenge is the global proofs, which are proved after the block's last shard. The traces of the global round are generated on the GPUs.
 % Cost of the global proofs per block on two and four GPUs, to be measured at 128 bits.
 
 \paragraph{Execution clients.}\label{sec:perf-eight}\label{sec:perf-clients} The system proves Ethereum blocks with execution clients compiled to MIPS32 from different languages: Reth, written in Rust, and the block keeper of Geth, written in Go. The Reth guest runs the EVM's 256-bit arithmetic through system calls, so it closes its shards after fewer cycles than the Geth guest.
