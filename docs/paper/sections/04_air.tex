@@ -37,7 +37,7 @@ The byte table has $2^{16}$ rows indexed by a byte pair and one multiplicity col
 \subsection{The instruction frame}
 \label{sec:air-frame}
 
-No central CPU table fetches instructions, accesses registers and chains the program counter. Each instruction chip embeds an \emph{instruction frame} that performs those duties, so one executed instruction is one row of one chip, and the chip's own columns constrain only the relation between the operand values and the result. The frame consists of:
+No central CPU table fetches instructions, accesses registers and chains the program counter. Each instruction chip embeds an \emph{instruction frame} that performs those duties, so one executed instruction is one row of one chip, and the chip's own columns constrain only the relation between the operand values and the result. Column counts in this section, in Sections~\ref{sec:base} and~\ref{sec:ext} and in Appendix~\ref{sec:app-chips} are those of the analysed configuration (\S\ref{sec:perf-revision}); the current chips drop the opcode column and one column of every register access (\S\ref{sec:perf-changes}). The frame consists of:
 
 \begin{itemize}
   \item \textbf{Program fetch.} The row sends $(\mathsf{pc}, \mathsf{opcode}, \mathsf{op\_a}, \mathsf{op\_b}, \mathsf{op\_c}, \mathsf{imm\_b}, \mathsf{imm\_c})$ on the \emph{program} bus, and the preprocessed program table receives it with its use count, so the instruction comes from the image committed in the verifying key.
@@ -104,7 +104,7 @@ Each access sends its previous tuple and receives its new tuple on the memory bu
 
 \paragraph{Byte checks.} Every value that enters a register is byte-checked by the frame at the write, and every value a precompile writes to memory is byte-checked or bit-decomposed by the precompile chip; memory-instruction rows therefore omit the two byte lookups per word that accesses otherwise carry.
 
-A one-hot memory check~\citep{twist-shout} is cheaper where committed zeros are free, which a hash-based commitment does not provide~\citep[\S2.9]{twist-shout}: a one-hot register address alone would be 32 cells against the six of a register access here.
+A one-hot memory check~\citep{twist-shout} is cheaper where committed zeros are free, which a hash-based commitment does not provide~\citep[\S2.9]{twist-shout}: a one-hot register address alone would be 32 cells against the five of a register access of the current chips.
 
 \begin{figure}[!tbp]
 \centering
@@ -239,4 +239,4 @@ The binary term is $4n/|\EF|$. This comparison concerns only the sumcheck rounds
 \subsection{The cost of a row}
 \label{sec:air-cost}
 
-An instruction's cost lies in the state its row reads and writes, not in the function it computes. The R-type frame is 30 columns, 22 of them for the three register accesses, the I-type frame 27 and the shift-amount frame 24 (Appendix~\ref{sec:app-chips}). With the program-counter pair each chip owns, an instruction pays 32 columns before it computes anything; the bitwise chip then adds five columns and the addition chip four. The six-column register access saves three columns on every access of every instruction. Section~\ref{sec:perf-estimate} turns the widths into a cost per executed instruction.
+An instruction's cost lies in the state its row reads and writes, not in the function it computes. In the analysed configuration the R-type frame is 30 columns, 22 of them for the three register accesses, the I-type frame 27 and the shift-amount frame 24 (Appendix~\ref{sec:app-chips}); the current chips have frames of 26, 24 and 21 columns (\S\ref{sec:perf-changes}). With the program-counter pair each chip owns, an instruction pays 32 columns, now 28, before it computes anything; the bitwise chip then adds five columns and the addition chip four. The six-column register access saves three columns on every access of every instruction. Section~\ref{sec:perf-estimate} turns the widths into a cost per executed instruction.
