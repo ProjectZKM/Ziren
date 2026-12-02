@@ -128,14 +128,24 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
         if !self.rt.unconstrained && self.rt.executor_mode == ExecutorMode::Trace {
             for (addr, event) in self.local_memory_access.drain() {
                 let local_mem_access = self.rt.local_memory_access.take(addr);
+                let is_register = (addr as usize) < 36;
+                let mut closed = false;
 
                 if let Some(local_mem_access) = local_mem_access {
                     self.rt.record.cpu_local_memory_access.push(local_mem_access);
+                    closed = true;
                 }
 
-                if (addr as usize) < 36 {
+                if is_register {
                     if let Some(reg_event) = self.rt.local_reg_access[addr as usize].take() {
                         self.rt.record.cpu_local_memory_access.push(reg_event);
+                        closed = true;
+                    }
+                }
+
+                if !closed {
+                    if let Some(misses) = self.rt.replay_close_misses.as_mut() {
+                        misses.push((addr, self.rt.record.cpu_local_memory_access.len() as u32));
                     }
                 }
 
