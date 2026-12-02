@@ -666,9 +666,9 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
                     ctx.memory = std::ptr::NonNull::new(cow_ptr);
                 }
                 Err(_) => {
-                    bridge_state.syscall_error = Some(
-                        ExecutionError::InvalidSyscallUsage(SyscallCode::ENTER_UNCONSTRAINED as u64)
-                    );
+                    bridge_state.syscall_error = Some(ExecutionError::InvalidSyscallUsage(
+                        SyscallCode::ENTER_UNCONSTRAINED as u64,
+                    ));
                     ctx.exit_code = 0xdead_c01d;
                     return 1;
                 }
