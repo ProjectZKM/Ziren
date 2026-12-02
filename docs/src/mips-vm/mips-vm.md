@@ -47,7 +47,7 @@ Two kinds of allocators are provided to rust guest program
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
-|   .bss	    |            |.bss size         |     ro      |   toolchain   |
+|   .bss	    |            |.bss size         |     rw      |   toolchain   |
 | Heap (contains program I/O) |	_end | 0x7f000000 - _end | rw | runtime     | 
 
  - embedded allocator： Program I/O address space is reserved and split from heap address space. A [TLS heap](https://github.com/rust-embedded/embedded-alloc) is used for heap management.
@@ -60,7 +60,7 @@ Two kinds of allocators are provided to rust guest program
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
-|   .bss	    |            |.bss size         |     ro      |   toolchain   |
+|   .bss	    |            |.bss size         |     rw      |   toolchain   |
 | Program I/O | 0x3f000000 | 0x40000000	      |     rw      |    runtime    |
 | Heap        |	_end       | 0x3f000000 - _end | rw         |    runtime    | 
 
@@ -76,6 +76,6 @@ Go guest program is similar to embedded-mode rust guest program, except that the
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
-|   .bss	    |            |.bss size         |     ro      |   toolchain   |
+|   .bss	    |            |.bss size         |     rw      |   toolchain   |
 | Program I/O | 0x3f000000 | 0x40000000	      |     rw      |    runtime    |
 | Heap        |	_end       | 0x3f000000 - _end | rw         |    runtime    |

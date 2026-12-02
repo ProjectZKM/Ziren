@@ -25,7 +25,7 @@ A preprocessed table with one row per instruction of the program image. The prep
 ## Syscalls and precompiles
 
 - `SyscallCore` and `SyscallPrecompile` connect execution shards to precompile shards. Precompile events are proved in separate shards, so a syscall made in an execution shard is sent as a global lookup by `SyscallCore` and received by `SyscallPrecompile` in the shard that proves it.
-- `SysLinux` proves the results of the supported Linux syscalls: `mmap`/`mmap2`, `brk`, `clone`, `exit_group`, `fcntl`, `read` and `write`.
+- `SysLinux` proves the results of the supported Linux syscalls: `mmap`/`mmap2`, `brk`, `clone`, `exit_group`, `fcntl`, `read` and `write`, and returns fixed results for a known set of no-op syscalls; any other syscall number has no satisfying row.
 - The precompile chips each prove one operation over memory:
   - hashing: `Sha256Extend` and `Sha256Compress` (each with a control chip), `KeccakSponge` (with a control chip) and `Poseidon2Permute`;
   - elliptic curves: `Ed25519Add`, `Ed25519Decompress`, the add, double and decompress chips for secp256k1, secp256r1 and BLS12-381, and add and double for BN254;

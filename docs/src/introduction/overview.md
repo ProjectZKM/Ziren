@@ -14,9 +14,9 @@ This documentation describes Ziren 2.1.
 
 - **Arithmetization.** Every executed instruction becomes one row of the chip for its opcode family; there is no central CPU table. The branch-delay slot is carried in the machine state as a pair `(pc, next_pc)`. Chips exchange values over buses (program fetch, register and memory accesses, byte lookups, syscalls), which are checked by a lookup argument.
 
-- **Shard proving.** Each shard is proved with one LogUp-GKR lookup argument for all of its buses and one zerocheck for all of its constraints, over the 31-bit KoalaBear field. A jagged polynomial commitment reduces the claims on the shard's columns, which have differing heights, to a single evaluation that is opened by one batched WHIR proof. Hashing uses Poseidon2.
+- **Shard proving.** Each shard is proved with one LogUp-GKR lookup argument for all of its buses except the cross-shard (global) lookups, and one zerocheck for all of its constraints, over the 31-bit KoalaBear field. A jagged polynomial commitment reduces the claims on the shard's columns, which have differing heights, to a single evaluation that is opened by one batched WHIR proof. Hashing uses Poseidon2.
 
-- **Recursion and compression.** A recursion tree composes the shard proofs: a leaf program verifies one shard proof, and compose programs merge contiguous ranges of proofs up to a single root. Every recursion program's verifying key must belong to an enumerated allowlist, committed to as a Merkle root (the vk root). The result is a compressed proof whose size does not grow with the execution.
+- **Recursion and compression.** The global lookups of all shards are proved in global proofs under one global challenge. A recursion tree composes the shard and global proofs: a leaf program verifies one shard proof or one global proof, and compose programs merge contiguous ranges of proofs up to a single root, which checks that the global sums add to zero. Every recursion program's verifying key must belong to an enumerated allowlist, committed to as a Merkle root (the vk root). The result is a compressed proof whose size does not grow with the execution.
 
 - **SNARK wrapping.** For on-chain verification the compressed proof is shrunk and wrapped into a Groth16 or PLONK proof over BN254.
 

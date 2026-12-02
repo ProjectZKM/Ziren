@@ -19,7 +19,7 @@ let (_, report) = client.execute(ELF, &stdin).run().unwrap();
 println!("executed program with {} cycles", report.total_instruction_count());
 ```
 
-`execute` returns the public values the program committed with `zkm_zkvm::io::commit` and an `ExecutionReport`, which holds the instruction count per opcode (`opcode_counts`), the system call count per system call (`syscall_counts`) and the cycle tracker results (`cycle_tracker`). The report implements `Display`, so `println!("{}", report)` prints all of them.
+`execute` returns the public values the program committed with `zkm_zkvm::io::commit` and an `ExecutionReport`, which holds the instruction count per opcode (`opcode_counts`), the system call count per system call (`syscall_counts`) and the cycle tracker results (`cycle_tracker`). The report implements `Display`, so `println!("{}", report)` prints the opcode and system call counts; the tracked regions are in `report.cycle_tracker`.
 
 ### Acceleration Options
 

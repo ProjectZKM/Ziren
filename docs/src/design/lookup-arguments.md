@@ -10,9 +10,11 @@ Ziren uses the logarithmic-derivative form of the multiset check, [LogUp](https:
 
 The verifier checks the identity at a random \\( X = \alpha \\). A false identity survives only if \\( \alpha \\) is a root of a nonzero polynomial whose degree is bounded by the total number of terms, so the error is at most that number divided by the size of the extension field.
 
-A tuple \\( (v_1, \dots, v_k) \\) on bus \\( b \\) is compressed to a single field element, its *fingerprint*, with further random challenges:
+A tuple \\( (v_1, \dots, v_k) \\) on bus \\( b \\) is compressed to a single field element, its *fingerprint*, with weights \\( \beta_j \\) that are the entries of the equality table of a random seed of \\( d \\) coordinates, with \\( 2^d \\) at least the largest tuple length:
 
 \\[ f = \alpha + \beta_0 \cdot b + \sum_{j=1}^{k} \beta_j \cdot v_j. \\]
+
+With this fingerprint the error of the argument is about \\( (d + 1) N / |\mathbb{F}_{p^5}| \\) for \\( N \\) interactions (see [Memory Consistency Checking](./memory-checking.md#global-challenge)).
 
 Each interaction contributes the fraction \\( m / f \\), with \\( m \\) the row's multiplicity expression for a send and \\( -m \\) for a receive. The multiplicity is a column expression, typically `is_real` or a selector, and is zero on padding rows. The argument holds when the sum of all fractions over all rows of all chips in the shard is zero. The exception is buses that the shard's public values close (`State` and the two global-memory control buses), where the sum must equal the fractions of the boundary tuples the verifier computes from the public values.
 

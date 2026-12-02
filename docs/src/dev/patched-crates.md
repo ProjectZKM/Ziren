@@ -17,13 +17,13 @@ The patches are maintained in the [ziren-patches](https://github.com/ziren-patch
 | k256              | `k256 = { git = "https://github.com/ziren-patches/elliptic-curves", branch = "patch-k256-0.13.4" }` | 0.13.4       |
 | p256              | `p256 = { git = "https://github.com/ziren-patches/elliptic-curves", branch = "patch-p256-0.13.2" }` | 0.13.2       |
 
-The following are used by the Ethereum block prover [reth-processor](https://github.com/ProjectZKM/reth-processor) (patched in [`bin/guest/Cargo.toml`](https://github.com/ProjectZKM/reth-processor/blob/main/bin/guest/Cargo.toml); `kzg-rs` is a workspace dependency in the root `Cargo.toml`), in addition to `substrate-bn`, `k256` and `p256` above:
+The following are used by the Ethereum block prover [reth-processor](https://github.com/ProjectZKM/reth-processor) (patched in [`bin/guest/Cargo.toml`](https://github.com/ProjectZKM/reth-processor/blob/main/bin/guest/Cargo.toml); `kzg-rs` is a workspace dependency in the root `Cargo.toml`), with its own branches of `substrate-bn`, `k256` and `p256` (`patch-0.6.0-ziren-v2.0.0`, `patch-k256-0.13.4-ziren-v2.0.0`, `patch-p256-0.13.2-ziren-v2.0.0`):
 
 | **Crate Name**    | **Repository**                                               | **Versions** |
 | ----------------- | ------------------------------------------------------------ | ------------ |
 | sha2              | `sha2 = { git = "https://github.com/ziren-patches/RustCrypto-hashes", branch = "patch-sha2-0.10.9", package = "sha2" }` | 0.10.9 |
-| alloy-primitives  | `alloy-primitives-v1-4-1 = { git = "https://github.com/ziren-patches/core.git", package = "alloy-primitives", branch = "patch-alloy-primitives-1.4.1" }` | 1.4.1 |
-| kzg-rs            | `kzg-rs = { git = "https://github.com/ziren-patches/kzg-rs", branch = "patch-0.2.7", default-features = false }` | 0.2.7 |
+| alloy-primitives  | `alloy-primitives-v1-4-1 = { git = "https://github.com/ziren-patches/core.git", package = "alloy-primitives", branch = "patch-alloy-primitives-1.4.1-ziren-v2.0.0" }` | 1.4.1 |
+| kzg-rs            | `kzg-rs = { git = "https://github.com/ziren-patches/kzg-rs", branch = "patch-0.2.7-ziren-v2.0.0", default-features = false }` | 0.2.7 |
 
 ## Using Patched Crates
 

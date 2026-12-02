@@ -6,7 +6,7 @@ Ziren is available for Linux and macOS.
 
 - [Git](https://git-scm.com/book/en/v2/Getting-Started-Installing-Git)
 - [Rust](https://www.rust-lang.org/tools/install) via `rustup`. The Ziren repository pins its nightly toolchain in `rust-toolchain.toml`, which `rustup` installs on first use.
-- [Go](https://go.dev/dl/) 1.23 or later, only for generating Groth16 or PLONK proofs (the SNARK backend is built through a Go FFI).
+- [Go](https://go.dev/dl/) 1.25 or later, only for generating Groth16 or PLONK proofs (the SNARK backend is built through a Go FFI).
 
 ## Get Started
 

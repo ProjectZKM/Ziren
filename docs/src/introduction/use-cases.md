@@ -20,7 +20,7 @@ The proof generation pipeline for peg-outs consists of several stages:
 - Compress prover: composes the shard proofs through the recursion tree into one compressed proof.
 - SNARK prover: wraps the compressed proof into a Groth16 proof over BN254, a constant-size, EVM-compatible format used for verification on Bitcoin through BitVM2.
 
-This architecture enables low-latency withdrawals and the rapid inclusion of new blocks. View proofs being generated in real-time for GOAT, including details for each proof in the pipeline here: https://bitvm2.testnet3.goat.network/proof.
+This architecture enables low-latency withdrawals and the rapid inclusion of new blocks.
 
 **Proof Verification via BitVM Paradigm**
 

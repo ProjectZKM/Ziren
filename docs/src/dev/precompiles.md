@@ -29,7 +29,7 @@ The system calls and precompiles, from [`crates/core/executor/src/syscalls/code.
 | `VERIFY_ZKM_PROOF` | `0x00_00_00_1B` | Verifies a Ziren proof (deferred to recursion). |
 | `SYSHINTLEN` | `0x00_00_00_F0` | Returns the length of the next input. |
 | `SYSHINTREAD` | `0x00_00_00_F1` | Reads the next input into memory. |
-| `SYSVERIFY` | `0x00_00_00_F2` | Verifies a Ziren proof (Go runtime). |
+| `SYSVERIFY` | `0x00_00_00_F2` | Verifies a Ziren proof (same handler as `VERIFY_ZKM_PROOF`). |
 | `SHA_EXTEND` | `0x30_01_00_05` | SHA-256 message schedule extension. |
 | `SHA_COMPRESS` | `0x01_01_00_06` | SHA-256 compression. |
 | `KECCAK_SPONGE` | `0x01_01_00_09` | Keccak-256 sponge over a padded input. |

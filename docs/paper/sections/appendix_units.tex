@@ -2,12 +2,12 @@
 \label{sec:app-chips}
 \label{sec:app-frame}
 
-Table~\ref{tab:frame} itemises the columns of the instruction frame. The R-type frame raises 20 interactions per row: one program fetch; a receive of $(\mathsf{shard}, \mathsf{clk}, \mathsf{pc}, \mathsf{next\_pc})$ and a send of $(\mathsf{shard}, \mathsf{clk} + 5 + \delta, \mathsf{next\_pc}, \mathsf{next\_next\_pc})$ on the state bus, where $\delta$ is zero except for a system call; a send of the previous and a receive of the new tuple on the memory bus for each of its three accesses; and eleven table lookups, one 16-bit check of the shard, two for the clock limbs, two per access for the timestamp difference, and two for the four bytes of the written word, which the byte table checks in pairs. The I-type and shift-amount frames have one access fewer, and raise 16. Tables~\ref{tab:chips} and~\ref{tab:chips-other} list the chips.
+Table~\ref{tab:frame} itemises the columns of the instruction frame of the analysed configuration. Its R-type frame raises 20 interactions per row: one program fetch; a receive of $(\mathsf{shard}, \mathsf{clk}, \mathsf{pc}, \mathsf{next\_pc})$ and a send of $(\mathsf{shard}, \mathsf{clk} + 5 + \delta, \mathsf{next\_pc}, \mathsf{next\_next\_pc})$ on the state bus, where $\delta$ is zero except for a system call; a send of the previous and a receive of the new tuple on the memory bus for each of its three accesses; and eleven table lookups, one 16-bit check of the shard, two for the clock limbs, two per access for the timestamp difference, and two for the four bytes of the written word, which the byte table checks in pairs. The I-type and shift-amount frames have one access fewer, and raise 16. Tables~\ref{tab:chips} and~\ref{tab:chips-other} list the chips.
 
 \begin{table}[!htb]
 \centering
 \small
-\caption{Columns of the R-type instruction frame. The I-type frame replaces the $\mathsf{op\_c}$ index and access (7 columns) by a word immediate (4), 27 columns in all; the shift-amount frame replaces them by a scalar immediate (1) and drops the access, 24 columns. The program-counter pair is owned by the chip and passed to the frame.}
+\caption{Columns of the R-type instruction frame in the analysed configuration; the current frame has no opcode column and five-column register accesses, 26 columns in all (\S\ref{sec:perf-changes}). The I-type frame replaces the $\mathsf{op\_c}$ index and access (7 columns) by a word immediate (4), 27 columns in all; the shift-amount frame replaces them by a scalar immediate (1) and drops the access, 24 columns. The program-counter pair is owned by the chip and passed to the frame.}
 \label{tab:frame}
 \begin{tabular}{@{}lp{0.62\textwidth}r@{}}
 \toprule
@@ -30,35 +30,35 @@ $\mathsf{pc}$, $\mathsf{next\_pc}$ & the counter pair received on the state bus;
 \begin{table}[!htbp]
 \centering
 \small
-\caption{The 23 instruction chips among the 62 chips of the core machine, in the analysed configuration (\S\ref{sec:perf-revision}): the instructions each proves, its frame (R-type, I-type, shift-amount S or universal U), its main-trace width in columns over $\F$, and the interactions it adds to its frame's, the eight of a \texttt{HI} access included.}
+\caption{The 23 instruction chips among the 62 chips of the core machine, in the analysed configuration (\S\ref{sec:perf-revision}): the instructions each proves, its frame (R-type, I-type, shift-amount S or universal U), its main-trace width in columns over $\F$, the width of the current chip (\S\ref{sec:perf-changes}), and the interactions it adds to its frame's, the eight of a \texttt{HI} access included.}
 \label{tab:chips}
-\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.42\textwidth}crr@{}}
+\begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.42\textwidth}crrr@{}}
 \toprule
-Chip & Instructions & Frame & Width & Added \\
+Chip & Instructions & Frame & Width & Now & Added \\
 \midrule
-Addition & \texttt{add}, \texttt{addu}, \texttt{sub}, \texttt{subu} & R & 36 & 0 \\
-Addition, immediate & \texttt{addi}, \texttt{addiu}, \texttt{lui}, \texttt{mfhi}, \texttt{mflo}, \texttt{mthi}, \texttt{mtlo}, \texttt{sync}, \texttt{synci}, \texttt{pref} & I & 33 & 0 \\
-Bitwise & \texttt{and}, \texttt{or}, \texttt{xor}, \texttt{nor} & R & 37 & 4 \\
-Bitwise, immediate & \texttt{andi}, \texttt{ori}, \texttt{xori} & I & 33 & 4 \\
-Comparison & \texttt{slt}, \texttt{sltu} & R & 50 & 3 \\
-Comparison, immediate & \texttt{slti}, \texttt{sltiu} & I & 47 & 3 \\
-Shift left & \texttt{sllv} & R & 62 & 4 \\
-Shift left, immediate & \texttt{sll} & S & 45 & 4 \\
-Shift right & \texttt{srlv}, \texttt{srav}, \texttt{rotrv} & R & 89 & 25 \\
-Shift right, immediate & \texttt{srl}, \texttt{sra}, \texttt{rotr} & S & 83 & 25 \\
-Branch & \texttt{beq}, \texttt{bne}, \texttt{bgez}, \texttt{bgtz}, \texttt{blez}, \texttt{bltz} & I & 56 & $\le 9$ \\
-Jump & \texttt{j}, \texttt{jal}, \texttt{jr}, \texttt{jalr}, \texttt{bal} & U & 57 & 3; \texttt{bal} 9 \\
-Load word & \texttt{lw}, \texttt{ll} & I & 48 & 9 \\
-Store word & \texttt{sw}, \texttt{sc} & I & 52 & 9 \\
-Narrow load & \texttt{lb}, \texttt{lbu}, \texttt{lh}, \texttt{lhu} & I & 59 & 10 \\
-Narrow store & \texttt{sb}, \texttt{sh} & I & 55 & 9 \\
-Unaligned access & \texttt{lwl}, \texttt{lwr}, \texttt{swl}, \texttt{swr} & I & 59 & 9 \\
-Multiplication & \texttt{mul}, \texttt{mult}, \texttt{multu} & R & 74 & 22 \\
-Division & \texttt{div}, \texttt{divu} & R & 163 & 44 \\
-Leading-bit count & \texttt{clz}, \texttt{clo} & I & 93 & 28 \\
-Conditional move & \texttt{movz}, \texttt{movn}, \texttt{wsbh} & U & 49 & 0 \\
-Rare instructions & \texttt{madd}, \texttt{maddu}, \texttt{msub}, \texttt{msubu}, \texttt{seb}, \texttt{seh}, \texttt{ext}, \texttt{ins}, \texttt{teq} & U & 432 & $\le 113$ \\
-System call & \texttt{syscall} & R & 79 & 4 \\
+Addition & \texttt{add}, \texttt{addu}, \texttt{sub}, \texttt{subu} & R & 36 & 32 & 0 \\
+Addition, immediate & \texttt{addi}, \texttt{addiu}, \texttt{lui}, \texttt{mfhi}, \texttt{mflo}, \texttt{mthi}, \texttt{mtlo}, \texttt{sync}, \texttt{synci}, \texttt{pref} & I & 33 & 30 & 0 \\
+Bitwise & \texttt{and}, \texttt{or}, \texttt{xor}, \texttt{nor} & R & 37 & 33 & 4 \\
+Bitwise, immediate & \texttt{andi}, \texttt{ori}, \texttt{xori} & I & 33 & 30 & 4 \\
+Comparison & \texttt{slt}, \texttt{sltu} & R & 50 & 46 & 3 \\
+Comparison, immediate & \texttt{slti}, \texttt{sltiu} & I & 47 & 44 & 3 \\
+Shift left & \texttt{sllv} & R & 62 & 58 & 4 \\
+Shift left, immediate & \texttt{sll} & S & 45 & 42 & 4 \\
+Shift right & \texttt{srlv}, \texttt{srav}, \texttt{rotrv} & R & 89 & 85 & 25 \\
+Shift right, immediate & \texttt{srl}, \texttt{sra}, \texttt{rotr} & S & 83 & 80 & 25 \\
+Branch & \texttt{beq}, \texttt{bne}, \texttt{bgez}, \texttt{bgtz}, \texttt{blez}, \texttt{bltz} & I & 56 & 49 & $\le 9$ \\
+Jump & \texttt{j}, \texttt{jal}, \texttt{jr}, \texttt{jalr}, \texttt{bal} & U & 57 & 49 & 3; \texttt{bal} 9 \\
+Load word & \texttt{lw}, \texttt{ll} & I & 48 & 45 & 9 \\
+Store word & \texttt{sw}, \texttt{sc} & I & 52 & 45 & 9 \\
+Narrow load & \texttt{lb}, \texttt{lbu}, \texttt{lh}, \texttt{lhu} & I & 59 & 56 & 10 \\
+Narrow store & \texttt{sb}, \texttt{sh} & I & 55 & 52 & 9 \\
+Unaligned access & \texttt{lwl}, \texttt{lwr}, \texttt{swl}, \texttt{swr} & I & 59 & 56 & 9 \\
+Multiplication & \texttt{mul}, \texttt{mult}, \texttt{multu} & R & 74 & 70 & 22 \\
+Division & \texttt{div}, \texttt{divu} & R & 163 & 159 & 44 \\
+Leading-bit count & \texttt{clz}, \texttt{clo} & I & 93 & 90 & 28 \\
+Conditional move & \texttt{movz}, \texttt{movn}, \texttt{wsbh} & U & 49 & 45 & 0 \\
+Rare instructions & \texttt{madd}, \texttt{maddu}, \texttt{msub}, \texttt{msubu}, \texttt{seb}, \texttt{seh}, \texttt{ext}, \texttt{ins}, \texttt{teq} & U & 432 & 428 & $\le 113$ \\
+System call & \texttt{syscall} & R & 79 & 75 & 4 \\
 \bottomrule
 \end{tabular}
 \end{table}
@@ -66,17 +66,17 @@ System call & \texttt{syscall} & R & 79 & 4 \\
 \begin{table}[!htbp]
 \centering
 \small
-\caption{The other 39 chips of the core machine with their main-trace widths. A second figure is a preprocessed width, and precompile widths are given as a range. The cross-shard digest chip belongs to the elliptic-curve multiset hash of the measured configurations; the global challenge removes it and adds the preprocessed memory-image table and its copy in the first shard's global round (\S\ref{sec:air-global}). The 128-bit configuration also adds the nine 256-bit word chips of \S\ref{sec:ext-syscall}, 82 to 295 columns wide, for 72 chips in all.}
+\caption{The other 39 chips of the core machine in the analysed configuration with their main-trace widths, and the current width where it differs. A second figure is a preprocessed width, and precompile widths are given as a range. The cross-shard digest chip belongs to the elliptic-curve multiset hash of the analysed configuration; the global challenge removes it and adds the preprocessed memory-image table and its copy in the first shard's global round (\S\ref{sec:air-global}). The 128-bit configuration also adds the nine 256-bit word chips of \S\ref{sec:ext-syscall}, 82 to 295 columns wide, for 72 chips in all.}
 \label{tab:chips-other}
 \begin{tabular}{@{}l>{\raggedright\arraybackslash}p{0.74\textwidth}@{}}
 \toprule
 Family & Chips (width) \\
 \midrule
 System-call tables & core and precompile call tables (11 each), Linux-call chip (135) \\
-Memory argument & shard-boundary chip (80), register shadow-read chip (12), memory initialisation and finalisation chips (18 each), cross-shard digest chip (65) \\
+Memory argument & shard-boundary chip (80; now 72), register shadow-read chip (12; now 14), memory initialisation and finalisation chips (152 each; now 18 each), cross-shard digest chip (65; removed) \\
 Preprocessed tables & program (1, +14), byte (10, +12), range (1, +2) \\
-Hash precompiles & SHA-256 message extension and compression and the Keccak sponge, each with a control chip, and the \Poseidon{} permutation: 7 chips (4 to 2637) \\
-Curve precompiles & addition and doubling on secp256k1, secp256r1, BN254 and BLS12-381, addition on Ed25519, and decompression on secp256k1, secp256r1, BLS12-381 and Ed25519: 13 chips (1040 to 2533) \\
+Hash precompiles & SHA-256 message extension and compression and the Keccak sponge, each with a control chip, and the \Poseidon{} permutation: 7 chips (4 to 2637; the Keccak sponge is now 2536) \\
+Curve precompiles & addition and doubling on secp256k1, secp256r1, BN254 and BLS12-381, addition on Ed25519, and decompression on secp256k1, secp256r1, BLS12-381 and Ed25519: 13 chips (1040 to 2696) \\
 Field precompiles & base-field arithmetic, quadratic-extension addition and subtraction, and quadratic-extension multiplication for BLS12-381 and BN254, 256-bit modular multiplication and 256-by-2048-bit multiplication: 8 chips (344 to 2627) \\
 \bottomrule
 \end{tabular}

@@ -24,7 +24,7 @@ Each column of a chip trace with \\( 2^n \\) rows is read as the multilinear ext
 
 ## Transcript prologue
 
-The verifier observes the verifying key (the preprocessed commitment, the start `pc` and the chip layout). For each shard it then observes the public values, the global commitment of a shard that has one, the main commitment, and the number, heights and names of the chips present. The global proof of a shard's global lookups (see [Memory Checking](./memory-checking.md)) has the same prologue, with the end of the global hash chain observed before everything else. Binding the heights before any challenge prevents the prover from choosing trace dimensions after seeing randomness.
+The verifier observes the verifying key (the preprocessed commitment, the start `pc` and the chip layout). For each shard it then observes the public values, the global commitment of a shard that has one, the main commitment, and the number, heights and names of the chips present. A global proof, which opens the global rounds of several shards (see [Memory Consistency Checking](./memory-checking.md)), has the same prologue, with the end of the global hash chain observed before everything else. Binding the heights before any challenge prevents the prover from choosing trace dimensions after seeing randomness.
 
 ## Lookup argument
 
@@ -54,13 +54,13 @@ without padding the columns to a common height. Prefix sums \\( t_k \\) of the c
 
 where \\( \mathrm{col}(j) \\) and \\( \mathrm{row}(j) \\) are the column and row that position \\( j \\) belongs to according to \\( t \\). For the zerocheck's point the row factor is the skip weight above instead of \\( \mathrm{eq}(\mathrm{row}(j), z_r) \\); the reduction and the verifier's evaluation of the jagged indicator use the same weights.
 
-The dense vector is cut into stripes of \\( 2^{21} \\) values (the stacking height, `DEFAULT_LOG_STACKING_HEIGHT`). Each stripe is Reed-Solomon encoded, and all stripes of a round are committed in one Merkle tree. The preprocessed traces form a round committed at setup, whose root is in the verifying key; the main traces form a round committed per shard.
+The dense vector is cut into stripes of \\( 2^{21} \\) values (the stacking height, `DEFAULT_LOG_STACKING_HEIGHT`). Each stripe is Reed-Solomon encoded, and all stripes of a round are committed in one Merkle tree. The preprocessed traces form a round committed at setup, whose root is in the verifying key; the main traces form a round committed per shard. A shard whose chips have global lookups also commits those chips in a global round before its main round.
 
 To open the columns at \\( z^* \\), a sumcheck reduces the per-column claims to one claim about \\( q \\) at a random point. The verifier evaluates the jagged indicator from the heights it already observed. The heights are part of the transcript, so the verifier checks the layout it was committed to. The claim about \\( q \\) is proved with WHIR.
 
 ## WHIR
 
-[WHIR](https://eprint.iacr.org/2024/1586) is a multilinear polynomial commitment built on Reed-Solomon proximity testing. The stripes of both committed rounds are batched into one virtual polynomial \\( F = \sum_i \mu^i \cdot \mathrm{stripe}_i \\), and \\( \mu \\) is drawn after the claims are fixed. The prover grinds before the batching challenge. WHIR then alternates folding sumchecks, commitments to the folded codeword at a lower rate, out-of-domain samples and queries into the previous codeword. Each query opens a Merkle path, and a round-0 query opens the same row of every stripe.
+[WHIR](https://eprint.iacr.org/2024/1586) is a multilinear polynomial commitment built on Reed-Solomon proximity testing. The stripes of all committed rounds (preprocessed, the global round if present, main) are batched into one virtual polynomial \\( F = \sum_i \mu^i \cdot \mathrm{stripe}_i \\), and \\( \mu \\) is drawn after the claims are fixed. The prover grinds before the batching challenge. WHIR then alternates folding sumchecks, commitments to the folded codeword at a lower rate, out-of-domain samples and queries into the previous codeword. Each query opens a Merkle path, and a round-0 query opens the same row of every stripe.
 
 The production schedule for a core shard (`core_whir_config` in `crates/pcs/src/whir/jagged.rs`) is:
 
@@ -95,8 +95,8 @@ The target applies to each component. A shard transcript has about two dozen com
 The verifier, `verify_shard` in `crates/pcs/src/shard_level/verifier.rs`:
 
 1. replays the prologue;
-2. checks the LogUp-GKR proof, using the public values for the endpoints of the `State` and global-memory control buses, and the global challenge for the shard's global lookups;
+2. checks the LogUp-GKR proof, using the public values for the endpoints of the `State` and global-memory control buses (a shard proof has no global lookups in its circuit; global proofs run the same check under the global challenge);
 3. checks the zerocheck sumcheck and recomputes every chip's batched constraint at \\( z^* \\) from the claimed column values;
-4. checks the jagged reduction and the WHIR proof against the preprocessed root in the verifying key and the shard's main commitment.
+4. checks the jagged reduction and the WHIR proof against the preprocessed root in the verifying key and the shard's global-round and main commitments.
 
 Checks between shards (the `pc` chain, shard numbers, memory address ranges, the global hash chain and the global sums) are not part of the shard argument. The recursion enforces them (see [Recursive STARK](./prover-architecture/recursive-stark.md)).
