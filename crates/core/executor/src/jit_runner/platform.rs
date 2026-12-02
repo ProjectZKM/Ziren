@@ -679,7 +679,7 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
 
     let _ = syscall_impl.num_extra_cycles();
 
-    if syscall == SyscallCode::HALT {
+    if matches!(syscall, SyscallCode::HALT | SyscallCode::SYS_EXT_GROUP) {
         ctx.exit_code = if precompile_exit_code == 0 { 0x8000_0000 } else { precompile_exit_code };
     }
 

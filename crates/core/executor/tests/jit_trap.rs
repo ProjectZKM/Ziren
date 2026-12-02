@@ -90,3 +90,69 @@ fn an_unknown_syscall_is_an_error_on_the_jit_path_as_on_the_interpreter() {
         "jit path: {res:?}"
     );
 }
+
+/// `exit_group` (Linux syscall 4246).
+const SYS_EXIT_GROUP: u32 = 4246;
+/// `HALT`.
+const SYS_HALT: u32 = 0;
+
+/// `syscall(v0 = code, a0 = arg)`.
+fn syscall(code: u32, arg: u32) -> [Instruction; 3] {
+    [
+        Instruction::new(Opcode::ADD, Register::V0 as u8, 0, code, false, true),
+        Instruction::new(Opcode::ADD, Register::A0 as u8, 0, arg, false, true),
+        Instruction::new(
+            Opcode::SYSCALL,
+            Register::V0 as u8,
+            Register::A0 as u32,
+            Register::A1 as u32,
+            false,
+            false,
+        ),
+    ]
+}
+
+/// `exit_group(exit_code)`, then `halt(7)` that must never run, then padding to the size
+/// the JIT takes a program at.
+fn exit_group_program(exit_code: u32) -> Program {
+    let mut instrs = Vec::new();
+    instrs.extend(syscall(SYS_EXIT_GROUP, exit_code));
+    instrs.extend(syscall(SYS_HALT, 7));
+    while instrs.len() < 600 {
+        instrs.push(Instruction::new(
+            Opcode::ADD,
+            Register::T1 as u8,
+            Register::T1 as u32,
+            1,
+            false,
+            true,
+        ));
+    }
+    Program::new(instrs, 0, 0)
+}
+
+/// `exit_group` ends the program on both engines, as `HALT` does: exit code 0 is a clean
+/// end, any other is `HaltWithNonZeroExitCode`. The JIT path used to run on past it.
+#[test]
+fn exit_group_halts_on_the_jit_path_as_on_the_interpreter() {
+    for (exit_code, expected) in [(0, Ok(())), (3, Err(3))] {
+        for disable_jit in [true, false] {
+            if disable_jit {
+                std::env::set_var("ZIREN_DISABLE_JIT", "1");
+            } else {
+                std::env::remove_var("ZIREN_DISABLE_JIT");
+            }
+            let engine = if disable_jit { "interpreter" } else { "jit path" };
+            let mut runtime = Executor::new(exit_group_program(exit_code), ZKMCoreOpts::default());
+            let res = runtime.run_fast();
+            match expected {
+                Ok(()) => assert!(res.is_ok(), "{engine}, exit_group({exit_code}): {res:?}"),
+                Err(code) => assert!(
+                    matches!(res, Err(ExecutionError::HaltWithNonZeroExitCode(c)) if c == code),
+                    "{engine}, exit_group({exit_code}): {res:?}"
+                ),
+            }
+        }
+    }
+    std::env::remove_var("ZIREN_DISABLE_JIT");
+}
