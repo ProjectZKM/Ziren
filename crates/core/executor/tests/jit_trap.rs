@@ -26,7 +26,7 @@ fn trapping_program() -> Program {
 }
 
 #[test]
-fn a_teq_trap_is_an_error_on_the_jit_path_as_on_the_interpreter() {
+fn jit_rejects_teq_trap() {
     std::env::remove_var("ZIREN_DISABLE_JIT"); // the JIT, where it exists (x86_64 linux)
     let mut jit = Executor::new(trapping_program(), ZKMCoreOpts::default());
     let err = jit.run_fast().unwrap_err();
@@ -71,7 +71,7 @@ fn unknown_syscall_program() -> Program {
 /// A syscall with no handler is `UnsupportedSyscall` on both engines. The JIT path used to
 /// take it for a normal halt and return `Ok`.
 #[test]
-fn an_unknown_syscall_is_an_error_on_the_jit_path_as_on_the_interpreter() {
+fn jit_rejects_unknown_syscall() {
     // interpreter
     std::env::set_var("ZIREN_DISABLE_JIT", "1");
     let mut interp = Executor::new(unknown_syscall_program(), ZKMCoreOpts::default());
@@ -134,7 +134,7 @@ fn exit_group_program(exit_code: u32) -> Program {
 /// `exit_group` ends the program on both engines, as `HALT` does: exit code 0 is a clean
 /// end, any other is `HaltWithNonZeroExitCode`. The JIT path used to run on past it.
 #[test]
-fn exit_group_halts_on_the_jit_path_as_on_the_interpreter() {
+fn jit_halts_at_exit_group() {
     for (exit_code, expected) in [(0, Ok(())), (3, Err(3))] {
         for disable_jit in [true, false] {
             if disable_jit {
@@ -186,7 +186,7 @@ fn syscall_in_unconstrained_program() -> Program {
 /// Inside an unconstrained block only `WRITE` and `EXIT_UNCONSTRAINED` are allowed: any
 /// other syscall is `InvalidSyscallUsage` on both engines. The JIT path used to run it.
 #[test]
-fn a_syscall_in_an_unconstrained_block_is_an_error_on_the_jit_path_as_on_the_interpreter() {
+fn jit_rejects_syscall_in_unconstrained_block() {
     for disable_jit in [true, false] {
         if disable_jit {
             std::env::set_var("ZIREN_DISABLE_JIT", "1");
