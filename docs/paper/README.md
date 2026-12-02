@@ -27,7 +27,7 @@ and a cost estimate before the measurements.
 | `06_iopp` | WHIR protocol, interleaved commitment, schedule, soundness, proof size |
 | `065_security` | security relation, soundness accounting, composition, zero knowledge, verifying-key binding and the security of the global challenge |
 | `075_verification` | trusted base, conformance, extracted determinism, defects |
-| `08_performance` | per-instruction cost, proving time on one to four GPUs, proof size |
+| `08_performance` | per-instruction cost and area, proving time of live blocks on two and four GPUs, proof size |
 | `09_conclusion` | conclusion |
 | appendices | `appendix_units` (frame and chips), `appendix_isa`, `appendix_prior` (results imported from prior work, by number) |
 
@@ -39,10 +39,6 @@ The report uses the current core and Johnson-bound root schedules, sums the
 floored component errors and counts the final-query term once. It reproduces
 the soundness table's stage bounds of 124.17 and 124.07 bits. The Fiat–Shamir query factor,
 the unquantified binding term and the per-block global-challenge term remain separate.
-
-The local evidence also includes the allowlist-enabled compressed-proof benchmark of
-the 106-bit configuration: 291,162 bytes and 17.7 ms median native verification over
-five warm runs.
 
 Authoring conventions: section content lives in `sections/`, only `ziren-mips32-gpu.tex`
 contains `\input{}`; natbib `\citep{}`; math macros (`\F`, `\EF`, `\KB`,
