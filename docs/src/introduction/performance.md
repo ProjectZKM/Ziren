@@ -20,7 +20,7 @@ The throughput workload is Ethereum mainnet blocks executed by MIPS32 builds of 
 
 ### Instruction efficiency
 
-Committed cells and bus interactions for one row of the most frequent chips. The frame (fetch, operand reads, register write and the `(pc, next_pc)` pair) is shared by every instruction chip:
+Committed cells and bus interactions for one row of the most frequent chips. The frame (fetch, operand reads, register write and the `(pc, next_pc)` pair) is shared by every instruction chip. The frame column here counts `pc` and `next_pc`, which the chip pages count among the chip's own columns:
 
 | Chip | cells: frame | cells: own | cells: row | interactions: row |
 |------|-------------:|-----------:|-----------:|------------------:|
@@ -37,7 +37,7 @@ Committed cells and bus interactions for one row of the most frequent chips. The
 | `Mul` | 28 | 42 | 70 | 38 |
 | `DivRem` | 28 | 131 | 159 | 60 |
 
-Against version 2.0, every register access has one column and one lookup fewer, a branch six lookups fewer, and the frame no longer holds the opcode, which the program fetch takes from the chip's selectors: a register row with three accesses is four cells and three interactions lighter. The row widths are those of `crates/core/executor/src/artifacts/mips_costs.json`, which a test checks against the chips.
+Against the chips of version 2.0, every register access has one column and one lookup fewer, the shard column is no longer range-checked, a branch has fewer lookups of its own, and the frame no longer holds the opcode, which the program fetch takes from the chip's selectors: a register row with three accesses is four cells and four interactions lighter, and a branch row at most seven interactions lighter. The row widths are those of `crates/core/executor/src/artifacts/mips_costs.json`, which a test checks against the chips.
 
 Over a whole block the cost per instruction is higher, mainly because of the per-shard memory-argument rows. Block 25,955,640 (495.6 million cycles), measured on the chips of version 2.0, commits 29.2 G cells and 12.8 G (row, interaction) pairs: 58.9 cells and 25.8 pairs per executed instruction. The cross-shard digest chip of that version holds 15% of the area (8.8 cells per instruction), because every word a shard touches costs two of its rows; the global challenge has since removed it. Memory instructions, which carry 25 to 26 interactions per row, account for 47% of all pairs. The figure depends on the workload: a block that uses more precompiles has more cells per cycle.
 

@@ -18,7 +18,7 @@ The load and store opcodes are split by width and direction so that each chip ca
 
 Each chip embeds the I-type instruction frame and a common block that constrains:
 
-1. The effective address \\( addr = op_b + op_c \\), computed inline with an addition gadget (value and carries).
+1. The effective address \\( addr = op_b + op_c \\), computed inline with an addition gadget (its value is the only column; the carries are expressions).
 2. That the address word is a canonical KoalaBear value with byte-checked limbs, and that \\( addr \ge 36 \\), so a memory instruction cannot touch a register.
 3. The two low address bits, and the memory access at the aligned address \\( addr - (addr \bmod 4) \\), at timestamp \\( clk + 0 \\).
 4. \\( next\\_next\\_pc = next\\_pc + 4 \\): memory instructions are sequential.

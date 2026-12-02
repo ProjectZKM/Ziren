@@ -416,7 +416,7 @@ import fs from 'node:fs'
 
 const vkey = fs.readFileSync('../binaries/eth_vk.bin');
 
-// Download the proof from https://ethproofs.org/blocks/23174100 > ZKM
+// The ZKM proof of block 23174100, downloaded from https://ethproofs.org
 const proof = fs.readFileSync('../binaries/23174100_ZKM_167157.txt');
 
 const startTime = performance.now();

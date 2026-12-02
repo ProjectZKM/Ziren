@@ -29,13 +29,13 @@ It also adds the inputs' global sums. Each input's verifying key must be in the 
 
 ## Scheduling
 
-The tree is keyed by shard range, not by depth (`crates/prover/src/compress_tree.rs`). When a proof completes, the scheduler looks for an adjacent range. Once a contiguous run reaches three proofs, it is dispatched to a compose program; a shorter run waits. Levels therefore overlap: a range is reduced as soon as its neighbours are ready. The compose program asserts continuity between its inputs, so every batch must be a contiguous run in order.
+The tree is keyed by shard range, not by depth (`crates/prover/src/compress_tree.rs`). When a proof completes, the scheduler looks for an adjacent range. Once a contiguous run reaches three proofs, it is dispatched to a compose program; a shorter run waits unless it is the last one and covers the whole execution. Levels therefore overlap: a range is reduced as soon as its neighbours are ready. The compose program asserts continuity between its inputs, so every batch must be a contiguous run in order.
 
-A leaf is never the root. An execution of one shard is closed by a compose of arity one.
+A leaf is never the root. The root is always a compose of arity one: a closing run of several proofs is first composed as usual, and its one proof is then verified by the root. Only the root proves under the compress schedule.
 
 ## Root
 
-The compose that covers the whole execution runs with `is_complete` set and checks that the proof describes a complete, successful run:
+The root runs with `is_complete` set and checks that the proof describes a complete, successful run:
 
 - the execution starts at shard 1 and contains an execution shard;
 - it ends with `next_pc = 0`;

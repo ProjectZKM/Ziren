@@ -246,14 +246,14 @@ Linux syscalls execute across two shards:
 - **Core shard**: `SyscallInstrs` decodes `SYSCALL`, writes `(shard, clk, syscall_id, arg1, arg2)` to `SyscallChip(Core)`.
 - **Precompile shard**: `SysLinuxChip` computes the result, receives the same tuple from `SyscallChip(Precompile)`.
 
-Both `SyscallChip` instances send **two global lookup messages**:
+`SyscallCore` sends and `SyscallPrecompile` receives **two global lookup messages**:
 
 ```
 Global #1 (Syscall kind):
   [shard, clk, syscall_id, arg1_lo, arg1_hi, arg2_lo, arg2_hi]
 
 Global #2 (SyscallResult kind):
-  [shard, clk, syscall_id, result_lo, result_hi, 0, 0]
+  [shard, clk, syscall_id, result_lo, result_hi]
 ```
 
 Both messages are global lookups, balanced across shards under the execution's global challenge (see [Memory Consistency Checking](../design/memory-checking.md#global-challenge)). This ensures:
@@ -271,9 +271,9 @@ Ziren supports two categories of syscalls, distinguished by the encoding of the 
 | **Syscall ID** | MIPS ABI numbers (4003, 4045, 4210, ...) | Ziren-defined codes (0x00000005, 0x01010006, ...) |
 | **ID encoding** | Byte 1 of V0 is non-zero | Byte 1 of V0 is zero |
 | **Proving chip** | `SysLinuxChip` | Dedicated chip per precompile (SHA256, Poseidon2, etc.) |
-| **Argument handling** | Full byte-level: `a0`/`a1` as `Word<T>` (4 x u8) | Reduced field element: `arg1 = reduce(op_b)` |
+| **Argument handling** | Full byte-level: `a0`/`a1` as `Word<T>` (4 x u8) | Half-word packed across shards; the precompile chip receives the reduced field element `arg1 = reduce(op_b)` |
 | **Result handling** | `result` as `Word<T>`, `A3` error code | Return value in `V0` (precompile-specific) |
-| **Global linkage** | Half-word packed args + result via two global lookups | Half-word packed args via one global lookup |
+| **Global linkage** | Half-word packed args + result via two global lookups | The same two global lookups |
 | **Local linkage** | `send_syscall_result_packed` with `is_linux` multiplicity | `send_syscall` / `receive_syscall` (reduced args only) |
 
 ### How detection works
@@ -289,7 +289,7 @@ This is enforced bidirectionally via an `IsZeroOperation`, preventing a maliciou
 
 ```
 SyscallInstrsChip (Core shard):
-  send_syscall(reduce(op_b), reduce(op_c))          -- reduced, for both types
+  send_syscall_halves(halves(op_b), halves(op_c))   -- half-word packed, for both types
   send_syscall_result(op_a_word, op_b_word, op_c_word) -- byte-level, linux only
 
 SyscallChip (bridge):
@@ -313,7 +313,7 @@ The key distinction: linux syscalls need **byte-level** argument constraints (e.
 
 The `SysLinuxChip` enforces these key properties (all proven bidirectionally):
 
-1. **Syscall routing**: Each Linux syscall ID maps to exactly one handler branch, and IDs outside the handled set take the NOP branch. Bidirectional `IsZeroOperation` decoders prevent misrouting (e.g., CLONE cannot be routed to NOP).
+1. **Syscall routing**: Each Linux syscall ID maps to exactly one handler branch; only the IDs of the known no-op set take the NOP branch, and any other ID has no satisfying row. Bidirectional `IsZeroOperation` decoders prevent misrouting (e.g., CLONE cannot be routed to NOP).
 
 2. **Argument decoding**: `a0 == 0/1/2` and `a1 == 1/3` flags are bidirectional: when the argument matches a known value, the flag MUST be set.
 

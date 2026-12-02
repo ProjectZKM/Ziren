@@ -183,7 +183,7 @@ The support instructions are as follows:
 |----------------------------------------|----------------------------------------------------|
 | SYSHINTLEN = 0x00_00_00F0,             | Return length of current input data.               |
 | SYSHINTREAD = 0x00_00_00F1,            | Read current input data.                           |
-| SYSVERIFY = 0x00_00_00F2,              | Verify pre-compile program.                        |
+| SYSVERIFY = 0x00_00_00F2,              | Verifies a Ziren proof (same handler as `VERIFY_ZKM_PROOF`). |
 | HALT = 0x00_00_0000,                   | Halts the program.                                 |
 | WRITE = 0x00_00_0002,                  | Write to the output buffer.                        |
 | ENTER_UNCONSTRAINED = 0x00_00_0003,    | Enter unconstrained block.                         |

@@ -53,11 +53,11 @@ The recursion compiler (`crates/recursion/compiler`) builds each program from th
 | shrink | `shrink_program` | the compressed proof |
 | wrap | `wrap_program` | the shrink proof, for the BN254 SNARK |
 
-The program is fixed by the shape of the proofs it verifies. A normalize program depends on the chip set of the shard and its height class. A compose program depends only on its arity, since every recursion proof has the same shape. The prover caches programs and their keys.
+The program is fixed by the shape of the proofs it verifies. A normalize program depends on the chip set of the shard and its height class. A recursion node commits in the smallest of three area classes (\\( 2^{25} \\), \\( 2^{26} \\) or \\( 2^{27} \\) cells) that holds it, so a compose program depends on its arity and on the class of each child. The root always uses the smallest class. The prover caches programs and their keys.
 
 ### Verifying-key set
 
-Programs are generated, not written by hand, so the set of valid recursion keys is enumerated in advance: the normalize programs for every shard shape, the global programs for every global-round family, size class and round count, the compose programs of every arity, and the deferred programs. Their hashes form a Merkle tree of height 19 (`VK_MERKLE_TREE_HEIGHT`) whose root, `vk_root`, is a public value of every recursion proof and a public input of the SNARK. The enumeration ships with the prover as `vk_map.bin`. The compose and deferred programs check a Merkle proof that the key of each proof they verify is in the set, and the shrink program checks it for the compressed proof. Without this check, a prover could verify a proof of an arbitrary program in place of a normalize proof.
+Programs are generated, not written by hand, so the set of valid recursion keys is enumerated in advance: the normalize programs for every shard shape, the global programs for every global-round family, size class and round count, the compose programs of every arity and tuple of child classes, and the deferred programs. Their hashes form a Merkle tree of height 19 (`VK_MERKLE_TREE_HEIGHT`) whose root, `vk_root`, is a public value of every recursion proof and a public input of the SNARK. The enumeration ships with the prover as `vk_map.bin`. The compose and deferred programs check a Merkle proof that the key of each proof they verify is in the set, and the shrink program checks it for the compressed proof. Without this check, a prover could verify a proof of an arbitrary program in place of a normalize proof.
 
 ### Compression
 

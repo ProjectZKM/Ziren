@@ -146,7 +146,7 @@ cargo run --release --bin evm -- --system <PROOF_TYPE>  // for EVM-compatible pr
 
 Within the project template, there are three types of proofs that can be generated. The host requires exactly one of `--execute`, `--core` or `--compressed`:
 
-- Core proof: one proof per shard.
+- Core proof: one proof per shard, followed by the global proofs of the cross-shard lookups.
 
 ```rust
 cargo run --release -- --core
