@@ -8,7 +8,7 @@ use super::*;
 use crate::events::SyscallEvent;
 use crate::program::MAX_MEMORY;
 use crate::syscalls::{SyscallCode, SyscallContext};
-use crate::{Executor, Program, Register};
+use crate::{ExecutionError, Executor, Program, Register};
 use std::collections::HashSet;
 use zkm_core_jit::backends::TranspilerBackend;
 use zkm_core_jit::driver::{drive_instructions_at, DriverError};
@@ -586,6 +586,17 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
     let arg1 = ctx.registers[Register::A1 as usize];
     let syscall = SyscallCode::from_u32(syscall_id);
 
+    // As in the interpreter: only `WRITE` and `EXIT_UNCONSTRAINED` may run inside an
+    // unconstrained block.
+    if executor.unconstrained
+        && syscall != SyscallCode::EXIT_UNCONSTRAINED
+        && syscall != SyscallCode::WRITE
+    {
+        ctx.exit_code = syscall_id | 0x8000_0000;
+        bridge_state.syscall_error = Some(ExecutionError::InvalidSyscallUsage(syscall_id as u64));
+        return 1;
+    }
+
     if executor.print_report {
         executor.report.syscall_counts[syscall] += 1;
     }
@@ -597,6 +608,7 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
         Some(s) => s,
         None => {
             ctx.exit_code = syscall_id | 0x8000_0000;
+            bridge_state.syscall_error = Some(ExecutionError::UnsupportedSyscall(syscall_id));
             return 1;
         }
     };
@@ -654,6 +666,9 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
                     ctx.memory = std::ptr::NonNull::new(cow_ptr);
                 }
                 Err(_) => {
+                    bridge_state.syscall_error = Some(ExecutionError::InvalidSyscallUsage(
+                        SyscallCode::ENTER_UNCONSTRAINED as u64,
+                    ));
                     ctx.exit_code = 0xdead_c01d;
                     return 1;
                 }
@@ -675,7 +690,7 @@ pub unsafe extern "C" fn jit_syscall_handler(ctx: *mut JitContext) -> u64 {
 
     let _ = syscall_impl.num_extra_cycles();
 
-    if syscall == SyscallCode::HALT {
+    if matches!(syscall, SyscallCode::HALT | SyscallCode::SYS_EXT_GROUP) {
         ctx.exit_code = if precompile_exit_code == 0 { 0x8000_0000 } else { precompile_exit_code };
     }
 
