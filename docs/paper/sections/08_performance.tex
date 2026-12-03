@@ -122,14 +122,14 @@ block & guest cycles & proving time (s) \\
 \subsection{Controlling proof size}
 \label{sec:perf-proofsize}
 
-The published object is the compressed proof at the root of the tree, whose size does not grow with the execution. The query openings of \WHIR{} are a large part of it, those of the first oracle above all, because each of its queries authenticates one coset row of every stripe; to first order the size of the opening is
+The published object is the compressed proof at the root of the tree, whose size is the same for every guest program and execution. The query openings of \WHIR{} are a large part of it, those of the first oracle above all, because each of its queries authenticates one coset row of every stripe; to first order the size of the opening is
 % Shares of the compressed proof (WHIR query openings, first oracle, LogUp proof), to be measured on a 128-bit proof.
 \[
   t_0 \cdot \big(\text{stripes} \cdot 2^{k_0} + \text{roots} \cdot \log_2(\text{leaves}) \cdot |\text{digest}|\big) + \textstyle\sum_{i \ge 1} t_i \cdot (\text{folded leaf} + \text{path}),
 \]
 with $t_i$ the queries of round $i$ and $k_0$ the first folding factor. A lower rate cuts every round's queries at a prover cost that grows as $1/\rho$; each bit of grinding removes about one bit's worth of queries at a doubling of the proof-of-work search; and a smaller $k_0$ narrows every first-round leaf. These parameters need to apply only to the published proof: the core shards and every recursion node below the root keep the schedule tuned for prover time, and the root alone, a compose of arity one whose committed area is the same for every tree (\S\ref{sec:argument-block}), proves under the compress schedule of Table~\ref{tab:whir-schedule}. That schedule opens $45 \cdot 2^{2}$ values per stripe in the first oracle against $256 \cdot 2^{3}$ for the core schedule, under a tenth, with every component of both at 128 bits or more (Table~\ref{tab:components}), for 14 to 27 bits of grinding on each of its challenges, paid once per proof.
 
-In the 128-bit configuration, with a Fibonacci guest, the compressed proof is 270\,477 bytes (264\,KiB), independent of the guest's execution length.
+In the 128-bit configuration the compressed proof is 270\,477 bytes (264\,KiB) for every guest program and execution length.
 % Native verification time of the current compressed proof, with the allowlist checks enabled, to be measured.
 
 \subsection{Threats to validity}
