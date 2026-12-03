@@ -6,7 +6,7 @@ We evaluate \emph{instruction efficiency}, the committed area and bus interactio
 \subsection{Experimental setup}
 \label{sec:perf-setup}
 
-\paragraph{Workload.} Ethereum mainnet blocks executed by a MIPS32 build of the Reth execution client; the guest hashes trie nodes, recomputes a Merkle root over state it does not hold and verifies signatures. The timings of \S\ref{sec:perf-live} are of live blocks proved with the Reth guest as they were produced.
+\paragraph{Workload.} Ethereum mainnet blocks executed by MIPS32 builds of two execution clients, Reth, written in Rust, and the block keeper of Geth, written in Go; each guest hashes trie nodes, recomputes a Merkle root over state it does not hold and verifies signatures. The timings of \S\ref{sec:perf-live} are of live blocks proved with the Reth guest as they were produced, those of \S\ref{sec:perf-clients} of consecutive blocks proved with the Geth guest.
 
 \paragraph{Hardware.} NVIDIA RTX~5090 GPUs (32\,GB) in a virtual machine with eight of them, 124 vCPUs of AMD EPYC 9355 and 925\,GB of memory, of which two or four GPUs are used, with 36 host CPUs for the four-GPU run and 32 for the two-GPU run. The GPU backend is a separate CUDA implementation of the same protocol.
 
@@ -85,7 +85,35 @@ proved within 12\,s & 100 & 71 \\
 
 % Cost of the global proofs per block to be measured on the current chips.
 
-% Proving time and cycles per shard of the Reth and Geth guests (table tab:clients) to be measured on the current chips.
+\paragraph{The Geth guest.}\label{sec:perf-eight}\label{sec:perf-clients} The Geth guest is the client's stateless block keeper compiled with Go for 32-bit MIPS, a build of the client's current upstream source in which the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's \texttt{MULMOD} and the modular exponentiation precompile run on the system calls of \S\ref{sec:ext-syscall}. Every such call keeps one operand of a modular product below the modulus and every field input below its prime, the precondition under which the chips of \S\ref{sec:ext-syscall} prove the call. Table~\ref{tab:geth} gives 14 consecutive mainnet blocks proved one at a time on four GPUs, two passes per block. The guest runs at 36.8\,M cycles per second of proving time, close to the Reth guest's 35\,M on its live blocks (Table~\ref{tab:live}), at a mean of 35.9\,s per block, because its blocks are larger: 1.32\,G cycles on average against 196\,M. The time is not proportional to the cycles: block 26\,541\,033, at 372\,M cycles, takes 16.5\,s, and block 26\,541\,034, at 1.70\,G, takes 39.4\,s. Against the earlier build of the same guest, which leaves more of this arithmetic in software, the 14 blocks take 17.95\,G cycles instead of 48.67\,G and the 12 blocks of Table~\ref{tab:geth} 431\,s of proving instead of 824\,s, a ratio of 0.52 on four GPUs.
+% Proving time of the Geth guest on two GPUs to be added to table tab:geth.
+
+\begin{table}[t]
+\centering
+\caption{Ethereum mainnet blocks 26\,541\,023--26\,541\,037 proved with the Geth guest on four GPUs in the 128-bit configuration, one block at a time; each time is the mean of two passes. Block 26\,541\,025 is left out because its witness fails the guest's own state check, and blocks 26\,541\,031 and 26\,541\,032 because one of their runs failed or followed a server restart (\S\ref{sec:perf-threats}); their cycles are still counted in the total. The first block of each pass includes building the recursion programs of shapes not yet seen.}
+\label{tab:geth}
+\begin{tabular}{@{}lrr@{}}
+\toprule
+block & guest cycles & proving time (s) \\
+\midrule
+26\,541\,023 & 1.25\,G & 72.2 \\
+26\,541\,024 & 1.55\,G & 37.2 \\
+26\,541\,026 & 1.20\,G & 30.5 \\
+26\,541\,027 & 1.96\,G & 44.2 \\
+26\,541\,028 & 1.87\,G & 39.9 \\
+26\,541\,029 & 1.31\,G & 30.5 \\
+26\,541\,030 & 1.30\,G & 33.2 \\
+26\,541\,033 & 0.37\,G & 16.5 \\
+26\,541\,034 & 1.70\,G & 39.4 \\
+26\,541\,035 & 0.96\,G & 26.9 \\
+26\,541\,036 & 0.92\,G & 25.3 \\
+26\,541\,037 & 1.50\,G & 35.3 \\
+\midrule
+12 blocks & 15.87\,G & 431.1 \\
+14 blocks, cycles only & 17.95\,G & \\
+\bottomrule
+\end{tabular}
+\end{table}
 
 \paragraph{The host.}\label{sec:perf-emu}\label{sec:perf-host} On one core of the host the executor runs block 25\,955\,640 at 198\,MHz when it compiles the guest and at 14.6\,MHz when it interprets it and records the events a trace needs. When one host feeds several GPUs, each shard is re-executed by the worker that proves it (\S\ref{sec:arch-execution}).
 
@@ -107,4 +135,4 @@ In the 128-bit configuration, with a Fibonacci guest, the compressed proof is 27
 \subsection{Threats to validity}
 \label{sec:perf-threats}
 
-\emph{Internal.} The two live runs prove different blocks with different host CPU counts, so the ratio of their means is not a scaling measurement. \emph{External.} The workload is Ethereum block execution, and other guests have different instruction mixes; one GPU model is used.
+\emph{Internal.} The two live runs prove different blocks with different host CPU counts, so the ratio of their means is not a scaling measurement. In the Geth runs a four-GPU prover needs about 390\,GB of host memory, more than the GPUs' NUMA node had free, so 41--59\% of it was on the other node in every pass, for both builds of the guest alike; and one of the 56 proofs of those runs failed in a leaf recursion node with an extension-field division by zero, a fault eight further proofs of the same block did not reproduce. \emph{External.} The workload is Ethereum block execution, and other guests have different instruction mixes; one GPU model is used.
