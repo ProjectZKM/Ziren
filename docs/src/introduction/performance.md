@@ -1,6 +1,6 @@
 # Performance
 
-Ziren 2.1 proves with at least 128 bits of soundness for every component of every proof stage (see [STARK Protocol](../design/stark.md)). It proved live Ethereum mainnet blocks with the Reth guest on 1 December 2026 in a mean of **5.61 s per block on four RTX 5090 GPUs** and **10.17 s on two**. Its compressed proof measures **270,477 bytes (264 KiB)**. The workloads and measurement conditions are detailed below.
+Ziren 2.1 proves with at least 128 bits of soundness for every component of every proof stage (see [STARK Protocol](../design/stark.md)). It proved live Ethereum mainnet blocks with the Reth guest on 3 December 2026 in a mean of **5.38 s per block on four RTX 5090 GPUs** and **8.76 s on two**, and Geth blocks of 1.32 G cycles in 35.9 s on four. Its compressed proof is **270,477 bytes (264 KiB)** for every program. The workloads and measurement conditions are detailed below.
 
 ## Metrics
 
@@ -45,25 +45,39 @@ Over a whole block the cost per instruction is higher, mainly because of the per
 
 #### Live blocks on two and four GPUs
 
-On 1 December 2026 the 128-bit configuration proved Ethereum mainnet blocks as they were produced, one block at a time, with a Reth guest built to call the 256-bit word syscalls. Every compressed proof was verified with its recursion keys checked against the key map. The table gives the first 100 proved blocks per GPU count, after three warm-up blocks; the two runs cover different blocks.
+On 3 December 2026 the 128-bit configuration proved Ethereum mainnet blocks as they were produced, one block at a time, with a Reth guest built to call the 256-bit word syscalls. Every compressed proof was verified with its recursion keys checked against the allowlist, and no GPU memory allocation was retried. The table gives the first 100 proved blocks per GPU count, after three warm-up blocks; the two runs proved at the same time on one host, each on GPUs of its own, sharing the host's CPUs and memory.
 
 | | 4 GPUs, 36 CPUs | 2 GPUs, 32 CPUs |
 |---|---:|---:|
-| Blocks | 26,531,751–26,531,850 | 26,532,174–26,532,278 |
-| Mean guest cycles | 196 M | 226 M |
-| Mean / median (s) | 5.61 / 5.47 | 10.17 / 10.11 |
-| 90th / 99th percentile / slowest (s) | 7.57 / 8.65 / 10.37 | 15.01 / 16.72 / 21.27 |
-| Proved within 12 s | 100 | 71 |
+| Blocks | 26,546,229–26,546,328 | 26,546,214–26,546,315 |
+| Mean guest cycles | 173 M | 173 M |
+| Mean / median (s) | 5.38 / 5.31 | 8.76 / 8.71 |
+| 90th / 99th percentile / slowest (s) | 6.60 / 8.63 / 9.32 | 11.26 / 16.08 / 17.97 |
+| Proved within 12 s | 100 | 91 |
 
-On two GPUs the time follows the block size: 5.87 s on average under 150 M cycles (22 blocks), 9.04 s from 150 M to 250 M (39), 13.41 s from 250 M to 400 M (36) and 17.57 s above 400 M (3).
-
-A recursion proof takes about 160 ms for a shard leaf and 142 ms for a compose node on two GPUs.
+On two GPUs the time follows the block size: 6.57 s on average under 150 M cycles (38 blocks), 9.49 s from 150 M to 250 M (53), 13.22 s from 250 M to 400 M (8) and 17.97 s above 400 M (1); on four GPUs 4.32 s (39), 5.77 s (53) and 7.94 s (8) in the first three ranges.
 
 #### Two execution clients
 
-Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Reth guest runs the EVM's 256-bit arithmetic through syscalls, so it closes its shards after fewer cycles than the Geth guest.
+Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Geth guest is built from the client's current upstream source, with the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's `MULMOD` and the modular exponentiation precompile running on the 256-bit word syscalls. The table gives 12 consecutive mainnet blocks, each the mean of two passes, proved one block at a time (26,541,025 fails its own state check, and 26,541,031 and 26,541,032 are left out because one of their four-GPU runs failed or followed a server restart).
 
-<!-- Table to be measured at 128 bits: 15 consecutive mainnet blocks, Reth and Geth, on two and four GPUs. Columns: client, summary (per-block range, total of 15), guest cycles, shards, proving time (s) and throughput (MHz) on 2 and 4 GPUs. -->
+| Block | Guest cycles | 4 GPUs (s) | 2 GPUs (s) |
+|---|---:|---:|---:|
+| 26,541,023 | 1.25 G | 72.2 | 83.2 |
+| 26,541,024 | 1.55 G | 37.2 | 53.4 |
+| 26,541,026 | 1.20 G | 30.5 | 41.0 |
+| 26,541,027 | 1.96 G | 44.2 | 63.5 |
+| 26,541,028 | 1.87 G | 39.9 | 63.5 |
+| 26,541,029 | 1.31 G | 30.5 | 45.1 |
+| 26,541,030 | 1.30 G | 33.2 | 46.6 |
+| 26,541,033 | 0.37 G | 16.5 | 17.4 |
+| 26,541,034 | 1.70 G | 39.4 | 56.9 |
+| 26,541,035 | 0.96 G | 26.9 | 36.2 |
+| 26,541,036 | 0.92 G | 25.3 | 34.5 |
+| 26,541,037 | 1.50 G | 35.3 | 51.1 |
+| 12 blocks | 15.87 G | 431.1 | 592.4 |
+
+On four GPUs that is a mean of 35.9 s per block at 36.8 M cycles per second; on two GPUs 49.4 s at 26.8 M. Against the earlier build of the same guest, which left more of this arithmetic in software, the 14 blocks take 17.95 G cycles instead of 48.67 G, and proving takes 0.52 of the time on four GPUs and 0.45 on two.
 
 ### Execution
 
@@ -80,4 +94,4 @@ With one GPU, execution does not limit proving. With several GPUs fed by one hos
 
 ### Proof size
 
-The compressed proof of a Fibonacci guest is 270,477 bytes (264 KiB); for a fixed root program and commitment shape it does not depend on the guest's execution length. The root proves under its own compress schedule: first rate \\( 2^{-5} \\), folds \\( [2, 4, 4, 4] \\) and Johnson-bound queries (45, 28, 20, then 16 final). At the first commits of this configuration, before its later changes, the compressed proofs of 35 Reth blocks were 284,396 bytes and verified natively in a median of 31 ms, both without the child-key allowlist checks. The query openings of the first WHIR oracle are a large part of the proof, since each query opens one row of every stripe. Groth16 and PLONK wrapping produce separate constant-size SNARKs for on-chain verification; the measurements above are for the native compressed proof.
+The compressed proof is 270,477 bytes (264 KiB) for every guest program and execution length: the root that produces it has the same shape for every proof tree. The root proves under its own compress schedule: first rate \\( 2^{-5} \\), folds \\( [2, 4, 4, 4] \\) and Johnson-bound queries (45, 28, 20, then 16 final). The query openings of the first WHIR oracle are a large part of the proof, since each query opens one row of every stripe. Groth16 and PLONK wrapping produce separate constant-size SNARKs for on-chain verification; the measurements above are for the native compressed proof.

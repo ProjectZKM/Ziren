@@ -22,14 +22,14 @@ Of these, 224 generated programs and 48 of the 49 Cannon programs were also prov
 
 \paragraph{Method.} The constraint description that the prover evaluates and the verifier checks is evaluated once with symbolic columns and lowered to a first-order statement in \Lean{}, one per chip or per opcode-selector specialisation of it, restricted to real rows. As in Picus~\citep{picus}, a propagation analysis derives every output column from the inputs as a sequence of steps (linear and inverse solving, bit and one-hot decoding, integer bounds, carry roots, and summaries of recurring sub-circuits such as a field operation with its carries or a byte comparison), with case splits on selector bits both witnesses share. The derivation is replayed in \Lean{} as a proof, one lemma per step, each lifted from $\F$ to the integers through the columns' ranges and closed by a decision procedure. The sub-circuit summaries are library lemmas proved once by hand, and a wide accelerator chip is proved as a chain of such lemmas.
 
-\paragraph{Coverage.} The statements cover every core chip of Appendix~\ref{sec:app-chips} except the three preprocessed tables, which carry no statement, and the two SHA-256 control chips, which are not yet modelled: \ndettotal{} theorems over 57 chips. All are proved and checked by the \Lean{} kernel, with no axiom beyond the three standard ones. A change to a chip's constraints requires its statement to be extracted and checked again, and the recursion machine is not covered. The memory-initialisation and finalisation chips were extracted again after their rows moved to address limbs (\S\ref{sec:air-memory}); their statements close with one further library lemma: two 16-bit limbs, the high one at most \texttt{0x7F00} and the low one zero at that bound, are fixed by the field element they spell. The global challenge (\S\ref{sec:air-global}) is such a change: the statements were extracted with the cross-shard digest chip, which it removes, and before it added the memory-image table and made the memory and system-call chips' cross-shard interactions global ones. The same holds for the frames, which later dropped their opcode column (\S\ref{sec:perf-changes}), and for the nine 256-bit word chips (\S\ref{sec:ext-syscall}), which the counts above do not include.
+\paragraph{Coverage.} The statements cover the core chips of Appendix~\ref{sec:app-chips} except the four preprocessed tables, which carry no statement, the two SHA-256 control chips, which are not yet modelled, and the nine 256-bit word chips (\S\ref{sec:ext-syscall}): \ndettotal{} theorems over 57 of the 72 chips, all checked by the \Lean{} kernel with no axiom beyond the three standard ones. The statements of the instruction frames, of the memory-image tables and of the chips that carry global interactions (\S\ref{sec:air-global}) predate the constraints this paper describes and must be extracted again. A change to a chip's constraints requires its statement to be extracted and checked again, and the recursion machine is not covered. The statements of the memory-initialisation and finalisation chips, whose rows hold the address as two limbs (\S\ref{sec:air-memory}), close with one further library lemma: two 16-bit limbs, the high one at most \texttt{0x7F00} and the low one zero at that bound, are fixed by the field element they spell.
 
-\paragraph{Findings.} A determinism statement is false when a row admits two satisfying witnesses with the same inputs and different outputs. For each statement the automation left open, we inspected the constraints for such a counterexample; Table~\ref{tab:det-findings} lists the outcome. Three were soundness gaps in the constraints, two exploitable and one latent, each closed by new constraints; the other three are prover freedom the protocol allows by design, which the statements now name as inputs. The two rows on the cross-shard digest chip concern the elliptic-curve multiset hash, which the global challenge has since removed.
+\paragraph{Findings.} A determinism statement is false when a row admits two satisfying witnesses with the same inputs and different outputs. For each statement the automation left open, we inspected the constraints for such a counterexample; Table~\ref{tab:det-findings} lists the outcome. The first is a soundness gap in the constraints, closed by new constraints; the other two are prover freedom the protocol allows by design, which the statements name as inputs.
 
 \begin{table}[t]
 \centering
 \small
-\caption{What the determinism statements exposed. Each row is a chip whose statement, as first extracted, did not hold. The first three are soundness gaps, closed by new constraints that change the verifying key; the last three are declared free values.}
+\caption{What the determinism statements exposed. Each row is a chip whose extracted statement did not hold of the constraints without the resolution given. The first is a soundness gap, closed by new constraints that change the verifying key; the last two are declared free values.}
 \label{tab:det-findings}
 \begin{tabular}{@{}>{\raggedright\arraybackslash}p{2.9cm}>{\raggedright\arraybackslash}p{7.3cm}>{\raggedright\arraybackslash}p{5.0cm}@{}}
 \toprule
@@ -38,18 +38,6 @@ Chip & What the statement exposed & Resolution \\
 Curve doubling (secp256k1, secp256r1, BN254, BLS12-381) &
   The slope $s$ satisfies $s \cdot 2y = 3x^2 + a$ with nothing proved about $2y$: for an input such as $(0,0)$ on a curve with $a = 0$, every slope is accepted and the written point $(s^2, -s^3)$ is the prover's choice. &
   A witnessed inverse proves $2y \neq 0$ on real rows, and execution rejects $y \equiv 0$. \\
-\addlinespace
-Cross-shard digest (flags) &
-  The send and receive flags choose the sign of the lifted point's $y$ and were neither boolean nor tied to the real-row flag: with both zero, $(x, y)$ and $(x, -y)$ satisfy the row and give different digests. Latent while every sender sets exactly one flag. &
-  Both flags are boolean and sum to the real-row flag. \\
-\addlinespace
-Keccak sponge control &
-  Only the first block of a multi-block sponge bound its input and output addresses to the call; later blocks' addresses were free, and nothing tied the number of blocks to the input length. &
-  Every block carries the addresses and the length; the first binds the length read from memory, and the final block, of index $b$, has $(b+1) \cdot 36 = \mathsf{len}$ (36 words being the 1152-bit rate). \\
-\midrule
-Cross-shard digest (lift) &
-  The lift offset is a byte the prover picks among those that lift the message to a curve point; the encoding stays injective because the top message limb is below $2^{16}$. &
-  The offset is an input. \\
 \addlinespace
 System-call instruction &
   The length of a hint read is chosen by the host; hints are untrusted input by definition. &

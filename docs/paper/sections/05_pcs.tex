@@ -69,7 +69,7 @@ Materialising $W$ would cost $\Theta(M)$ extension-field elements. Instead, the 
   \widetilde W(\bm z^{*}) = \sum_{k<K} w_k\, \widehat g(\bm z_{\mathrm{row}}, \bm z^{*}, t_k, t_{k+1}),
   \qquad g(a, b, c, d) = 1 \iff b < d \ \wedge\ b = a + c,
 \]
-where $g$ is computed by a width-four read-once branching program that reads one bit of each of $(a, b, c, d)$ at a time, least significant first, tracking the carry of $a + c$ and whether $b < d$~\citep[Claim~3.2.2]{jagged-pcs}. Its multilinear extension is evaluated by the dynamic program of Holmgren and Rothblum~\citep{hr18}, as in Hemo et al.~\citep[Lemma~4.2]{jagged-pcs}; the program takes points most-significant coordinate first while the sumcheck samples least-significant first, so its point is $\operatorname{rev}(\bm z^*)$. Evaluated directly, the indicator costs $O(m K)$~\citep[Prop.~3.2]{jagged-pcs}, too much for a recursion circuit at $K \approx 3.6 \cdot 10^4$.
+where $g$ is computed by a width-four read-once branching program that reads one bit of each of $(a, b, c, d)$ at a time, least significant first, tracking the carry of $a + c$ and whether $b < d$~\citep[Claim~3.2.2]{jagged-pcs}. Its multilinear extension is evaluated by the dynamic program of Holmgren and Rothblum~\citep{hr18}, as in Hemo et al.~\citep[Lemma~4.2]{jagged-pcs}; the program takes points most-significant coordinate first while the sumcheck samples least-significant first, so its point is $\operatorname{rev}(\bm z^*)$. Evaluated directly, the indicator costs one branching-program evaluation per column, about $48(m+1)K$ multiplications~\citep[Prop.~3.2]{jagged-pcs}, some $5\cdot10^7$ at the core shard's $m$ and $K \approx 3.6\cdot10^4$, too much for a recursion circuit.
 
 The \emph{jagged assist}~\citep[Thm.~1.5]{jagged-pcs} delegates it. With $u_k=\operatorname{bits}_{\mathrm{BE}}(t_k)\Vert\operatorname{bits}_{\mathrm{BE}}(t_{k+1})$ the $2(m+1)$ boundary bits of column $k$, the prover proves
 \begin{equation}
@@ -123,14 +123,14 @@ Round $r$ contains columns $\mathbf c_{r,0},\ldots,\mathbf c_{r,K_r-1}$ of real 
   \mathbf Q = \mathbf q_0\Vert\mathbf q_1\Vert\cdots\Vert\mathbf q_{R-1},
   \qquad A=\sum_{r<R}A_r.
 \]
-The reduction of \S\ref{sec:pcs-jagged} runs on this logical $\mathbf Q$, and the Merkle roots $C_0,\ldots,C_{R-1}$ authenticate the input rounds separately. Each gap $A_r-a_r$ is represented by explicit synthetic zero columns of zero claim and height at most $2^n$. Their number is fixed by the round's size class and their heights are the even split of the gap, the first $(A_r - a_r) \bmod k$ of $k$ columns one row taller than the rest; both verifiers check this split, so the heights are a function of the table heights and do not depend on the proof. The prefix sums thus describe every committed cell and only the suffix from $A$ to $M$ is implicit; on that suffix the indicator vanishes because $g$ requires $b<d$~\citep[fn.~4]{jagged-pcs}.
+The reduction of \S\ref{sec:pcs-jagged} runs on this logical $\mathbf Q$, and the Merkle roots $C_0,\ldots,C_{R-1}$ authenticate the input rounds separately. Each gap $A_r-a_r$ is represented by explicit synthetic zero columns of zero claim and height at most $2^n$. Their number $k_r$ is fixed by the round's size class and their heights are the even split of the gap, the first $(A_r - a_r) \bmod k_r$ of $k_r$ columns one row taller than the rest; both verifiers check this split, so the heights are a function of the table heights and do not depend on the proof. The prefix sums thus describe every committed cell and only the suffix from $A$ to $M$ is implicit; on that suffix the indicator vanishes because $g$ requires $b<d$~\citep[fn.~4]{jagged-pcs}.
 
-Each round is cut into $S_r=A_r/H$ stripes of $H$ consecutive entries under its own root. With $S=\sum_r S_r$ and $b=\lceil\log_2\max(S,1)\rceil$, the opening domain has $\ell+b$ variables, which equals $m$ for this layout. Its point is $(\bm z_{\mathrm{stack}},\bm z_{\mathrm{batch}})$: $\ell$ coordinates select a position inside a stripe and $b$ interpolate the ordered list of stripes across all rounds. Were the reduction point shorter than $\ell+b$ coordinates, further coordinates would be sampled after the assist, each contributing a factor $1-r_j$ (step~4 of Protocol~\ref{prot:jagged}); in this layout none are needed.
+Each round is cut into $S_r=A_r/H$ stripes of $H$ consecutive entries under its own root. With $S=\sum_r S_r$ and $\ell_S=\lceil\log_2\max(S,1)\rceil$, the opening domain has $\ell+\ell_S$ variables, which equals $m$ for this layout. Its point is $(\bm z_{\mathrm{stack}},\bm z_{\mathrm{batch}})$: $\ell$ coordinates select a position inside a stripe and $\ell_S$ interpolate the ordered list of stripes across all rounds.
 
 \subsection{One opening across all roots}
 \label{sec:pcs-multiround-open}
 
-For round $r$ and stripe $s$ let $e_{r,s}=\widetilde{\mathbf q_{r,s}}(\bm z_{\mathrm{stack}})$. The prover reports these in round-major, stripe-major order; the verifier zero-pads the list to $2^b$ and checks
+For round $r$ and stripe $s$ let $e_{r,s}=\widetilde{\mathbf q_{r,s}}(\bm z_{\mathrm{stack}})$. The prover reports these in round-major, stripe-major order; the verifier zero-pads the list to $2^{\ell_S}$ and checks
 \begin{equation}
 \label{eq:stacking-bind}
   v_Q
@@ -160,9 +160,8 @@ One stacked \WHIR{} proof then authenticates every $e_{r,s}$ against $C_0,\ldots
 1. & & $\xleftarrow{\ \bm z_c\ }$ & Sample $\bm z_c \in \EF^{\kappa}$ and set $T = \sum_{k} \eqf(k, \bm z_c)\, y_k$. \\\addlinespace[4pt]
 2. & Run the jagged sumcheck on $\langle \widetilde Q, \widetilde W\rangle = T$ ($m$ rounds, Theorem~\ref{thm:jagged}); send $v_Q = \widetilde Q(\bm z^*)$. & $\xrightarrow{\ \text{rounds},\ v_Q\ }$ & Check every round; obtain $\bm z^*$ and $T_{\mathrm{final}}$. \\\addlinespace[4pt]
 3. & Run the jagged assist at $\operatorname{rev}(\bm z^*)$ ($2(m+1)$ rounds, Theorem~\ref{thm:jagged-assist}). & $\xrightarrow{\ \text{rounds}\ }$ & Obtain $v_W = \widetilde W(\bm z^*)$; check \mbox{$T_{\mathrm{final}} = v_Q\, v_W$~\eqref{eq:jagged-closing}}. \\\addlinespace[4pt]
-4. & & $\xleftarrow{\ \bm z_{\mathrm{ext}}\ }$ & Sample the point-extension coordinates, if any. \\\addlinespace[4pt]
-5. & Send the stripe evaluations $(e_{r,s})_{r,s}$. & $\xrightarrow{\ (e_{r,s})\ }$ & Check \eqref{eq:stacking-bind}. \\\addlinespace[4pt]
-6. & Open every stripe at the common stack point in one batched stacked \WHIR{} proof. & $\xleftrightarrow{\ \text{opening}\ }$ & Accept if and only if the opening verifies against $C_0, \ldots, C_{R-1}$. \\
+4. & Send the stripe evaluations $(e_{r,s})_{r,s}$. & $\xrightarrow{\ (e_{r,s})\ }$ & Check \eqref{eq:stacking-bind}. \\\addlinespace[4pt]
+5. & Open every stripe at the common stack point in one batched stacked \WHIR{} proof. & $\xleftrightarrow{\ \text{opening}\ }$ & Accept if and only if the opening verifies against $C_0, \ldots, C_{R-1}$. \\
 \bottomrule
 \end{tabular}
 \end{protocol}
@@ -185,4 +184,4 @@ For a core round the gap is split into
 \]
 at least one: the number the widest gap of the bucket needs, so the count depends on the bucket alone, and a narrower gap leaves trailing columns short or empty. A round whose area is pinned, as in the recursion machine, uses a fixed number of columns instead, zero-height ones allowed, so the recursion program's column count does not depend on a child's row counts.
 
-Both rules make a shard's committed geometry, and hence the recursion program that verifies it and that program's key, a function of the chip set, the first-shard flag and the two buckets rather than of exact row counts. Without the quantisation every row profile would be a distinct verifier program; with it the key space is small enough to enumerate in advance, which lets a verifier hold a fixed allowlist covering every shard shape the declared clusters admit (Section~\ref{sec:argument-block}). The overhead is the padding inside a bucket, committed and opened like any other cell.
+Both rules make a shard's committed geometry, and hence the recursion program that verifies it and that program's key, a function of the chip set, the first-shard flag and the buckets of its preprocessed and main rounds rather than of exact row counts. Without the quantisation every row profile would be a distinct verifier program; with it the key space is small enough to enumerate in advance, which lets a verifier hold a fixed allowlist covering every shard shape the declared clusters admit (Section~\ref{sec:argument-block}). The overhead is the padding inside a bucket, committed and opened like any other cell.
