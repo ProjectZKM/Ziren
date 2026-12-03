@@ -1,6 +1,6 @@
 # Performance
 
-Ziren 2.1 proves with at least 128 bits of soundness for every component of every proof stage (see [STARK Protocol](../design/stark.md)). It proved live Ethereum mainnet blocks with the Reth guest on 3 December 2026 in a mean of **5.38 s per block on four RTX 5090 GPUs** and **8.76 s on two**, and Geth blocks of 1.32 G cycles in 35.9 s on four. Its compressed proof is **270,477 bytes (264 KiB)** for every program. The workloads and measurement conditions are detailed below.
+Ziren 2.1 proves with at least 128 bits of soundness for every component of every proof stage (see [STARK Protocol](../design/stark.md)). It proved live Ethereum mainnet blocks with the Reth guest on 3 December 2026 in a mean of **5.35 s per block on four RTX 5090 GPUs** and **8.76 s on two**, and Geth blocks of 1.32 G cycles in 35.9 s on four. Its compressed proof is **270,477 bytes (264 KiB)** for every program. The workloads and measurement conditions are detailed below.
 
 ## Metrics
 
@@ -45,17 +45,17 @@ Over a whole block the cost per instruction is higher, mainly because of the per
 
 #### Live blocks on two and four GPUs
 
-On 3 December 2026 the 128-bit configuration proved Ethereum mainnet blocks as they were produced, one block at a time, with a Reth guest built to call the 256-bit word syscalls. Every compressed proof was verified with its recursion keys checked against the allowlist, and no GPU memory allocation was retried. The table gives the first 100 proved blocks per GPU count, after three warm-up blocks; the two runs proved at the same time on one host, each on GPUs of its own, sharing the host's CPUs and memory.
+On 3 December 2026 the 128-bit configuration proved Ethereum mainnet blocks as they were produced, one block at a time, with a Reth guest built to call the 256-bit word syscalls. Every compressed proof was verified with its recursion keys checked against the allowlist, and no GPU memory allocation was retried. After three warm-up blocks, the table gives the 1,574 blocks the four-GPU run proved over five hours and the first 100 the two-GPU run proved earlier that day, while another prover used other GPUs of the same host. Blocks the source skipped are not counted.
 
 | | 4 GPUs, 36 CPUs | 2 GPUs, 32 CPUs |
 |---|---:|---:|
-| Blocks | 26,546,229–26,546,328 | 26,546,214–26,546,315 |
-| Mean guest cycles | 173 M | 173 M |
-| Mean / median (s) | 5.38 / 5.31 | 8.76 / 8.71 |
-| 90th / 99th percentile / slowest (s) | 6.60 / 8.63 / 9.32 | 11.26 / 16.08 / 17.97 |
-| Proved within 12 s | 100 | 91 |
+| Blocks | 26,546,536–26,548,109 | 26,546,214–26,546,315 |
+| Mean guest cycles | 195 M | 173 M |
+| Mean / median (s) | 5.35 / 5.16 | 8.76 / 8.71 |
+| 90th / 99th percentile / slowest (s) | 7.44 / 9.21 / 11.55 | 11.26 / 16.08 / 17.97 |
+| Proved within 12 s | 1,574 | 91 |
 
-On two GPUs the time follows the block size: 6.57 s on average under 150 M cycles (38 blocks), 9.49 s from 150 M to 250 M (53), 13.22 s from 250 M to 400 M (8) and 17.97 s above 400 M (1); on four GPUs 4.32 s (39), 5.77 s (53) and 7.94 s (8) in the first three ranges.
+The time follows the block size: on four GPUs 3.87 s on average under 150 M cycles (487 blocks), 5.34 s from 150 M to 250 M (750), 7.29 s from 250 M to 400 M (291) and 8.99 s above 400 M (46); on two GPUs 6.57 s (38), 9.49 s (53), 13.22 s (8) and 17.97 s (1).
 
 #### Two execution clients
 
