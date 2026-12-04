@@ -10,7 +10,6 @@ use alloc::{vec, vec::Vec};
 use p3_challenger::{CanObserve, CanSample, CanSampleBits, FieldChallenger, GrindingChallenger};
 use p3_commit::ExtensionMmcs;
 use p3_dft::Radix2DitParallel;
-use p3_field::extension::BinomialExtensionField;
 use p3_field::{BasedVectorSpace, PrimeCharacteristicRing, PrimeField32, PrimeField64};
 use p3_fri::{FriParameters, TwoAdicFriPcs};
 use p3_koala_bear::KoalaBear;
@@ -21,7 +20,7 @@ use serde::{Deserialize, Serialize};
 pub const DIGEST_BYTES: usize = 32;
 pub const DIGEST_FELTS: usize = 8;
 pub type Val = KoalaBear;
-pub type Challenge = BinomialExtensionField<Val, 4>;
+pub type Challenge = crate::InnerChallenge;
 pub type Digest = [u8; DIGEST_BYTES];
 pub type CompactCompress<S> = CompressionFunctionFromHasher<SuiteHasher<S>, 2, DIGEST_BYTES>;
 pub type CompactMmcs<S> =

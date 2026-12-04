@@ -5,7 +5,7 @@ use alloc::vec::Vec;
 use serde::{Deserialize, Serialize};
 
 use super::config::WhirConfig;
-use super::jagged::{bits_per_query_johnson, whir_config_for_fold_schedule};
+use super::jagged::{bits_per_query_johnson, fold_soundness_bits, whir_config_for_fold_schedule};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -14,7 +14,7 @@ pub struct CompactWhirParameters {
     /// Rates of the oracles actually queried, including the final query phase.
     pub queried_log_inv_rates: Vec<usize>,
     pub johnson_m: usize,
-    /// Query-only target for solving counts, not a complete PCS/quantum budget.
+    /// Target of every query round and every folding step, in bits.
     pub component_target_bits: f64,
     pub query_grinding_bits: usize,
     pub folding_grinding_bits: usize,
@@ -28,7 +28,7 @@ impl Default for CompactWhirParameters {
             folds: vec![1, 3, 4, 4, 4],
             queried_log_inv_rates: vec![4, 6, 8, 10, 12],
             johnson_m: 3,
-            component_target_bits: 106.0,
+            component_target_bits: 128.0,
             query_grinding_bits: 27,
             folding_grinding_bits: 27,
             batching_grinding_bits: 27,
@@ -38,9 +38,9 @@ impl Default for CompactWhirParameters {
 }
 
 impl CompactWhirParameters {
-    /// Validate geometry and solve query counts. This is not a complete
-    /// soundness validator: an approved schedule must also account for folding,
-    /// batching, OOD and the actual stripe count (see the Solidity package parameter model).
+    /// Validate geometry, solve query counts for the target and check that the
+    /// folding grind lifts every folding step to it. Batching and OOD sampling
+    /// are not checked here (see the Solidity package parameter model).
     pub fn resolve(&self, lsh: usize) -> Result<WhirConfig, String> {
         let fail = |message: &str| Err(message.to_owned());
         if self.folds.is_empty() || self.folds.len() != self.queried_log_inv_rates.len() {
@@ -52,8 +52,8 @@ impl CompactWhirParameters {
         if self.johnson_m == 0 || self.johnson_m > 64 || self.ood_samples < 2 {
             return fail("Johnson m must be 1..=64; retain at least two OOD samples");
         }
-        if !self.component_target_bits.is_finite() || self.component_target_bits < 106.0 {
-            return fail("compact component target must not be reduced below 106 bits");
+        if !self.component_target_bits.is_finite() || self.component_target_bits < 128.0 {
+            return fail("compact component target must not be reduced below 128 bits");
         }
         if [self.query_grinding_bits, self.folding_grinding_bits, self.batching_grinding_bits]
             .into_iter()
@@ -78,12 +78,22 @@ impl CompactWhirParameters {
         let mut cfg = whir_config_for_fold_schedule(lsh, &self.folds, remaining);
         cfg.starting_log_inv_rate = self.queried_log_inv_rates[0];
         cfg.batch_pow_bits = self.batching_grinding_bits;
+        let mut log_dim = lsh;
         for (i, round) in cfg.round_parameters.iter_mut().enumerate() {
             let queried_rate = self.queried_log_inv_rates[i];
             let bits = bits_per_query_johnson(queried_rate, self.johnson_m);
             if !bits.is_finite() || bits <= 0.0 {
                 return fail("Johnson agreement bound must be strictly below one");
             }
+            for step in 1..=round.folding_factor {
+                let step_bits = fold_soundness_bits(queried_rate, log_dim - step, self.johnson_m);
+                if step_bits.floor() + (self.folding_grinding_bits as f64)
+                    < self.component_target_bits
+                {
+                    return fail("folding grind leaves a folding step below the target");
+                }
+            }
+            log_dim -= round.folding_factor;
             round.num_queries = ((self.component_target_bits - self.query_grinding_bits as f64)
                 / bits)
                 .ceil() as usize;
@@ -126,10 +136,10 @@ mod tests {
             ..Default::default()
         };
         let cfg = p.resolve(21).unwrap();
-        assert_eq!(cfg.final_queries, 19);
+        assert_eq!(cfg.final_queries, 24);
         assert_eq!(
             cfg.round_parameters.iter().map(|r| r.num_queries).collect::<Vec<_>>(),
-            vec![58, 28, 19]
+            vec![74, 36, 24]
         );
     }
 
@@ -138,10 +148,10 @@ mod tests {
         let p = CompactWhirParameters::default();
         let cfg = p.resolve(21).unwrap();
         assert_eq!(cfg.final_poly_log_degree, 5);
-        assert_eq!(cfg.final_queries, 14);
+        assert_eq!(cfg.final_queries, 18);
         assert_eq!(
             cfg.round_parameters.iter().map(|r| r.num_queries).collect::<Vec<_>>(),
-            vec![45, 29, 21, 17, 14]
+            vec![57, 37, 27, 22, 18]
         );
         let mut bad = p;
         bad.queried_log_inv_rates[0] = 5;
@@ -152,7 +162,11 @@ mod tests {
     fn reject_malformed_and_query_target_downgrades() {
         let original = CompactWhirParameters::default();
         let mut p = original.clone();
-        p.component_target_bits = 100.0;
+        p.component_target_bits = 127.0;
+        assert!(p.resolve(21).is_err());
+        let mut p = original.clone();
+        p.folding_grinding_bits = 0;
+        p.johnson_m = 64;
         assert!(p.resolve(21).is_err());
         let mut p = original.clone();
         p.query_grinding_bits = 29;
