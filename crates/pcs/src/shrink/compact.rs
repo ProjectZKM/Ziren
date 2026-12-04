@@ -477,11 +477,6 @@ pub fn shrink_key_digest<S: HashSuite>(
         bytes.extend(root);
     }
     bytes.extend(vk.pc_start.as_canonical_u32().to_le_bytes());
-    for value in
-        vk.initial_global_cumulative_sum.0.x.0.iter().chain(&vk.initial_global_cumulative_sum.0.y.0)
-    {
-        bytes.extend(value.as_canonical_u32().to_le_bytes());
-    }
     integer(&mut bytes, vk.chip_information.len());
     for (chip, domain, (width, height)) in &vk.chip_information {
         name(&mut bytes, chip);
@@ -686,7 +681,6 @@ mod tests {
         let key = crate::StarkVerifyingKey::<KoalaBearKeccak> {
             commit: MerkleCap::new(vec![[7; 32]]),
             pc_start: Val::ONE,
-            initial_global_cumulative_sum: Default::default(),
             chip_information: vec![
                 ("A".into(), crate::machine::SerializableDomain::new(Val::ONE, 4), (16, 3)),
                 ("B".into(), crate::machine::SerializableDomain::new(Val::ONE, 5), (32, 2)),
@@ -708,11 +702,8 @@ mod tests {
         let mut changed = key.clone();
         changed.chip_information[0].2 .1 += 1;
         assert_ne!(id, terminal_key_digest(&changed));
-        let mut changed = key.clone();
-        changed.chip_ordering.insert("B".into(), 0);
-        assert_ne!(id, terminal_key_digest(&changed));
         let mut changed = key;
-        changed.initial_global_cumulative_sum.0.x.0[0] += Val::ONE;
+        changed.chip_ordering.insert("B".into(), 0);
         assert_ne!(id, terminal_key_digest(&changed));
     }
 

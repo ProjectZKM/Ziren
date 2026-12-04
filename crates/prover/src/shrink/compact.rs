@@ -55,7 +55,7 @@ impl<S: HashSuite> ShrinkStrategy for CompactShrink<S> {
             zkm_recursion_circuit::machine::programs::build_wrap_program_with_digest(
                 prover.root_prover.machine(),
                 &input,
-                ZKMProver::<C>::pcs_max_log_row_count(),
+                prover.root_prover.machine().max_log_row_count(),
                 prover.vk_verification,
                 PublicValuesOutputDigest::ReduceToRoot,
             ),
@@ -120,7 +120,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let mut challenger = prover.machine().config().challenger();
         prover.machine().verify(
             trusted.vk(),
-            &MachineProof { shard_proofs: vec![proof.proof.clone()] },
+            &MachineProof::from_shards(vec![proof.proof.clone()]),
             &mut challenger,
         )?;
         // The shrink AIR constrains only `pv.digest`. The compact shrink commits

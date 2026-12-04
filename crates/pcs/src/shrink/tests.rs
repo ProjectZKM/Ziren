@@ -27,7 +27,6 @@ fn key<S: HashSuite>() -> crate::StarkVerifyingKey<CompactShrink<S>> {
     crate::StarkVerifyingKey {
         commit: p3_symmetric::MerkleCap::new(vec![[7; 32]]),
         pc_start: Val::ONE,
-        initial_global_cumulative_sum: Default::default(),
         chip_information: vec![],
         chip_ordering: Default::default(),
     }
