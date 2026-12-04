@@ -740,8 +740,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let claims = |traces: &[(alloc::string::String, RowMajorMatrix<JaggedVal>)]| {
-            let z_row_rev: Vec<JaggedChallenge> = z_row.iter().rev().copied().collect();
-            let eq = crate::zerocheck_prover::eq_mle_table::<JaggedChallenge>(&z_row_rev);
+            let eq =
+                crate::shard_level::univariate_skip::skip_row_eq_table::<JaggedChallenge>(&z_row);
             traces
                 .iter()
                 .map(|(_, t)| {
