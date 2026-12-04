@@ -130,6 +130,17 @@ pub struct ShrinkRequestPayload {
     pub reduced_proof: ZKMReduceProof<CompressedSC>,
 }
 
+/// The payload for a compact shrink: [zkm_prover::ZKMProver::shrink_with] with
+/// `CompactShrink<S>`, where `suite` is the `HashSuite::ID` of `S` (for example
+/// `keccak256-v1`).
+///
+/// This object is used to serialize and deserialize the payloads for the GPU server.
+#[derive(Serialize, Deserialize)]
+pub struct CompactShrinkRequestPayload {
+    pub reduced_proof: ZKMReduceProof<CompressedSC>,
+    pub suite: String,
+}
+
 /// The payload for the [zkm_prover::ZKMProver::wrap_bn254] method.
 ///
 /// This object is used to serialize and deserialize the payloads for the GPU server.
@@ -513,6 +524,25 @@ impl ZKMCudaProver {
         let proof: ZKMReduceProof<OuterSC> = bincode::deserialize(&response.result)
             .map_err(|e| rec_codec("wrap_bn254", "decode the response", e))?;
         Ok(proof)
+    }
+}
+
+#[cfg(feature = "compact-shrink")]
+impl ZKMCudaProver {
+    /// Executes [zkm_prover::ZKMProver::shrink_with] with `CompactShrink<S>` inside the
+    /// container. The output is terminal: it is not accepted by [Self::wrap_bn254].
+    pub fn compact_shrink<S: zkm_prover::HashSuite>(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+    ) -> Result<ZKMReduceProof<zkm_prover::CompactShrink<S>>, ZKMRecursionProverError> {
+        let payload = CompactShrinkRequestPayload { reduced_proof, suite: S::ID.to_string() };
+        let data = bincode::serialize(&payload)
+            .map_err(|e| rec_codec("compact_shrink", "encode the request", e))?;
+        let request = crate::api::CompactShrinkRequest { data };
+        let response = block_on(async { self.client.compact_shrink(request).await })
+            .map_err(|e| rec_transport("compact_shrink", e))?;
+        bincode::deserialize(&response.result)
+            .map_err(|e| rec_codec("compact_shrink", "decode the response", e))
     }
 }
 

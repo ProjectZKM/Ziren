@@ -28,3 +28,4 @@ zkm-core-machine = { path = "../core/machine" }
 
 [features]
 default = []
+compact-shrink = ["zkm-prover/compact-shrink"]
