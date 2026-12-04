@@ -132,7 +132,9 @@ pub struct ShrinkRequestPayload {
 
 /// The payload for a compact shrink: [zkm_prover::ZKMProver::shrink_with] with
 /// `CompactShrink<S>`, where `suite` is the `HashSuite::ID` of `S` (for example
-/// `keccak256-v1`).
+/// `keccak256-v1`). The server proves it only with recursion-key admission on
+/// (`VERIFY_VK`, the default); a payload that does not decode or names an
+/// unknown suite is refused as an invalid argument.
 ///
 /// This object is used to serialize and deserialize the payloads for the GPU server.
 #[derive(Serialize, Deserialize)]
@@ -493,7 +495,9 @@ impl ZKMCudaProver {
     /// Executes [zkm_prover::ZKMProver::shrink_with] inside the container. The
     /// strategy picks the server call: [NativeShrink] the native shrink, and
     /// `CompactShrink<S>` (feature `compact-shrink`) a compact byte-hash shrink,
-    /// whose output is terminal and not accepted by [Self::wrap_bn254].
+    /// whose output is terminal and not accepted by [Self::wrap_bn254]. A compact
+    /// shrink is proved on the server's host and needs recursion-key admission
+    /// (`VERIFY_VK`, the default) on the server.
     pub fn shrink_with<T: CudaShrinkStrategy>(
         &self,
         reduced_proof: ZKMReduceProof<CompressedSC>,
@@ -546,8 +550,17 @@ impl ZKMCudaProver {
     }
 }
 
+mod sealed {
+    pub trait Sealed {}
+    impl Sealed for zkm_prover::NativeShrink {}
+    #[cfg(feature = "compact-shrink")]
+    impl<S: zkm_prover::HashSuite> Sealed for zkm_prover::CompactShrink<S> {}
+}
+
 /// A shrink strategy the GPU server proves: which server call carries it.
-pub trait CudaShrinkStrategy: ShrinkStrategy {
+/// Implemented for [NativeShrink] and, with the `compact-shrink` feature, for
+/// `CompactShrink<S>`; other crates cannot implement it.
+pub trait CudaShrinkStrategy: ShrinkStrategy + sealed::Sealed {
     fn shrink_on_server(
         prover: &ZKMCudaProver,
         reduced_proof: ZKMReduceProof<CompressedSC>,
