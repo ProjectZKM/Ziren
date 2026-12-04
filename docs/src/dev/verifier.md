@@ -234,24 +234,6 @@ forge script script/ZKMVerifierGroth16.s.sol:ZKMVerifierGroth16Script \
 
 Then deploy the application contract with the verifier's address and the program verifying key hash. Anyone can then call `verifyProof` (directly or through the application contract) with a proof; the call reverts if the proof is invalid.
 
-### Compact shrink Solidity verifiers
-
-[ProjectZKM/OPSuccinct](https://github.com/ProjectZKM/OPSuccinct) maintains the experimental
-Solidity verifiers for `CompactShrink<Keccak256Suite>`, including the reference
-verifier, generated deployment modules, tests, calldata codec and deployment
-tools. Ziren provides the shared Rust shrinker and native verification APIs.
-See the [current implementation and verifier documentation](https://github.com/ProjectZKM/OPSuccinct/pull/1).
-
-The Solidity backend currently supports the Keccak256 suite. Deployments must
-use an independently approved verifying key/profile and bind the application's
-expected public values. The shrink AIR constrains only the Poseidon2 digest of
-its public values, so the verifier must recompute it. The compact shrink is
-terminal and commits the root digest (as the Groth16/PLONK wrap does): Poseidon2
-over the application key, committed-value digest, exit code and recursion root,
-which `verify_shrink_with` recomputes. The reference verifier is for conformance; generated
-modules require their own deployment-size and transaction-gas checks. The saved
-Fibonacci fixture does not establish production Metis costs.
-
 ## Off-chain verification
 
 Off-chain verification checks compressed STARK, Groth16 and PLONK proofs without a chain, and so without gas. Compressed proofs can be verified directly, without the STARK-to-SNARK wrapping. The result is only known to whoever runs the check.
