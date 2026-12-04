@@ -10,6 +10,8 @@ service ProverService {
     rpc Compress(CompressRequest) returns (CompressResponse) {}
     rpc Shrink(ShrinkRequest) returns (ShrinkResponse) {}
     rpc Wrap(WrapRequest) returns (WrapResponse) {}
+    // Shrink into a compact byte-hash proof (CompactShrinkRequestPayload).
+    rpc CompactShrink(CompactShrinkRequest) returns (CompactShrinkResponse) {}
 }
 
 message ReadyRequest {}
@@ -63,5 +65,13 @@ message WrapRequest {
 }
 
 message WrapResponse {
+    bytes result = 1;
+}
+
+message CompactShrinkRequest {
+    bytes data = 1;
+}
+
+message CompactShrinkResponse {
     bytes result = 1;
 }

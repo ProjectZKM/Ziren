@@ -25,6 +25,10 @@ twirp-build = { package = "twirp-build-rs", version = "0.13.0-succinct" }
 
 [dev-dependencies]
 zkm-core-machine = { path = "../core/machine" }
+zkm-pcs = { workspace = true, features = ["compact-shrink"] }
+zkm-primitives = { workspace = true }
+test-artifacts = { workspace = true }
 
 [features]
 default = []
+compact-shrink = ["zkm-prover/compact-shrink"]
