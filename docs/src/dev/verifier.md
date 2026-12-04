@@ -22,9 +22,9 @@ Within a host, `client.verify(&proof, &vk)` verifies any proof kind. The rest of
 
 ## On-chain verification
 
-A verifier smart contract lets anyone check a proof on an EVM chain. The proof is generated off-chain; the chain only pays for verification, whose cost does not depend on the size of the proved computation.
+A verifier smart contract lets anyone check a proof on an EVM chain. The proof is generated off-chain; the chain pays for verification. For the release Groth16 and PLONK wrappers, verification cost does not depend on the size of the proved computation.
 
-STARK proofs are too large to verify economically on Ethereum, so Ziren wraps them into Groth16 or PLONK proofs over BN254. A Groth16 proof is 260 bytes and a PLONK proof about 868 bytes, and both are checked with a constant number of BN254 precompile calls. Every on-chain proof has three public inputs:
+Ziren's release EVM path wraps STARK proofs into Groth16 or PLONK proofs over BN254. A Groth16 proof is 260 bytes and a PLONK proof about 868 bytes, and both are checked with a constant number of BN254 precompile calls. Both wrapped proof formats have three public inputs:
 
 1. the program verifying key hash (`vk.bytes32()`);
 2. the digest of the public values: SHA-256 of the committed bytes, masked to 253 bits so it fits in a BN254 field element;

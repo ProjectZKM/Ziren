@@ -154,7 +154,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
 
     /// Wrap a reduce proof into a STARK proven over a SNARK-friendly field.
     #[instrument(name = "shrink", level = "info", skip_all)]
-    pub fn shrink(
+    pub(crate) fn shrink_native(
         &self,
         reduced_proof: ZKMReduceProof<CompressedSC>,
         opts: ZKMProverOpts,

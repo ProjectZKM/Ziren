@@ -133,6 +133,14 @@ pub type CompressedSC = KoalaBearPoseidon2Compress;
 /// The configuration for the outer prover, the wrap over BN254 Merkle trees.
 pub type OuterSC = KoalaBearPoseidon2Outer;
 
+/// Configurable compact shrinker over KoalaBear.
+#[cfg(feature = "compact-shrink")]
+pub use zkm_pcs::shrink::{Blake3Suite, CompactShrink, Keccak256Suite, Sha256Suite};
+pub mod shrink;
+#[cfg(feature = "compact-shrink")]
+pub use shrink::{compact_shrink_prover, CompactShrinkStrategy};
+pub use shrink::{NativeShrink, ShrinkStrategy};
+
 pub type DeviceProvingKey<C> = <<C as ZKMProverComponents>::CoreProver as MachineProver<
     KoalaBearPoseidon2,
     MipsAir<KoalaBear>,
