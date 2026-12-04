@@ -23,8 +23,8 @@ use twirp::{
 };
 use zkm_core_machine::{io::ZKMStdin, reduce::ZKMReduceProof, utils::ZKMCoreProverError};
 use zkm_prover::{
-    CompressedSC, OuterSC, ShrinkSC, ZKMCoreProof, ZKMProvingKey, ZKMRecursionProverError,
-    ZKMVerifyingKey,
+    CompressedSC, NativeShrink, OuterSC, ShrinkSC, ShrinkStrategy, ZKMCoreProof, ZKMProvingKey,
+    ZKMRecursionProverError, ZKMVerifyingKey,
 };
 
 use crate::api::{ProverServiceClient, ReadyRequest};
@@ -490,14 +490,33 @@ impl ZKMCudaProver {
         Ok(proof)
     }
 
-    /// Executes the [zkm_prover::ZKMProver::shrink] method inside the container.
+    /// Executes [zkm_prover::ZKMProver::shrink_with] inside the container. The
+    /// strategy picks the server call: [NativeShrink] the native shrink, and
+    /// `CompactShrink<S>` (feature `compact-shrink`) a compact byte-hash shrink,
+    /// whose output is terminal and not accepted by [Self::wrap_bn254].
+    pub fn shrink_with<T: CudaShrinkStrategy>(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+    ) -> Result<ZKMReduceProof<T::Config>, ZKMRecursionProverError> {
+        T::shrink_on_server(self, reduced_proof)
+    }
+
+    /// Executes the [zkm_prover::ZKMProver::shrink] method inside the container:
+    /// [Self::shrink_with] with [NativeShrink].
     ///
     /// You will need at least 24GB of VRAM to run this method.
     pub fn shrink(
         &self,
         reduced_proof: ZKMReduceProof<CompressedSC>,
     ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
-        let payload = ShrinkRequestPayload { reduced_proof: reduced_proof.clone() };
+        self.shrink_with::<NativeShrink>(reduced_proof)
+    }
+
+    fn native_shrink(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+    ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
+        let payload = ShrinkRequestPayload { reduced_proof };
         let data = bincode::serialize(&payload)
             .map_err(|e| rec_codec("shrink", "encode the request", e))?;
         let request = crate::api::ShrinkRequest { data };
@@ -527,19 +546,34 @@ impl ZKMCudaProver {
     }
 }
 
-#[cfg(feature = "compact-shrink")]
-impl ZKMCudaProver {
-    /// Executes [zkm_prover::ZKMProver::shrink_with] with `CompactShrink<S>` inside the
-    /// container. The output is terminal: it is not accepted by [Self::wrap_bn254].
-    pub fn compact_shrink<S: zkm_prover::HashSuite>(
-        &self,
+/// A shrink strategy the GPU server proves: which server call carries it.
+pub trait CudaShrinkStrategy: ShrinkStrategy {
+    fn shrink_on_server(
+        prover: &ZKMCudaProver,
         reduced_proof: ZKMReduceProof<CompressedSC>,
-    ) -> Result<ZKMReduceProof<zkm_prover::CompactShrink<S>>, ZKMRecursionProverError> {
+    ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError>;
+}
+
+impl CudaShrinkStrategy for NativeShrink {
+    fn shrink_on_server(
+        prover: &ZKMCudaProver,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+    ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
+        prover.native_shrink(reduced_proof)
+    }
+}
+
+#[cfg(feature = "compact-shrink")]
+impl<S: zkm_prover::HashSuite> CudaShrinkStrategy for zkm_prover::CompactShrink<S> {
+    fn shrink_on_server(
+        prover: &ZKMCudaProver,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+    ) -> Result<ZKMReduceProof<Self>, ZKMRecursionProverError> {
         let payload = CompactShrinkRequestPayload { reduced_proof, suite: S::ID.to_string() };
         let data = bincode::serialize(&payload)
             .map_err(|e| rec_codec("compact_shrink", "encode the request", e))?;
         let request = crate::api::CompactShrinkRequest { data };
-        let response = block_on(async { self.client.compact_shrink(request).await })
+        let response = block_on(async { prover.client.compact_shrink(request).await })
             .map_err(|e| rec_transport("compact_shrink", e))?;
         bincode::deserialize(&response.result)
             .map_err(|e| rec_codec("compact_shrink", "decode the response", e))
