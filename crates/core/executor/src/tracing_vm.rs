@@ -1443,9 +1443,10 @@ mod tests {
     }
 
     /// A checkpoint that falls due on the cycle that leaves an unconstrained
-    /// block holds the registers the block started from: every spacing up to
-    /// 400 cycles puts one on the block's last cycle, and the pieces of every
-    /// chunk give the record the whole replay gives.
+    /// block holds the registers the block started from. Spacings from 1 to
+    /// 400 cycles are replayed; a 1-cycle spacing puts a checkpoint on every
+    /// cycle, the block's last one included. The pieces of every chunk give
+    /// the record the whole replay gives.
     #[test]
     fn split_replay_checkpoint_at_unconstrained_exit() {
         use crate::minimal_trace::MinimalTrace;
