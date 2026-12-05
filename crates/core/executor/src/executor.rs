@@ -3683,11 +3683,16 @@ impl<'a> Executor<'a> {
     /// cutting pass already recorded.
     #[inline]
     fn ramp_split_due(&self) -> bool {
-        if self.state.current_shard > self.ramp_shards {
-            return false;
-        }
-        let area = self.split_acct.trace_area((self.state.clk / 5) as u64);
-        area >= (self.split_acct.element_threshold() >> ramp_area_shift(self.state.current_shard))
+        self.ramp_area_threshold().is_some_and(|threshold| {
+            self.split_acct.trace_area((self.state.clk / 5) as u64) >= threshold
+        })
+    }
+
+    /// The area a ramp shard closes at, or `None` past the ramp.
+    pub(crate) fn ramp_area_threshold(&self) -> Option<u64> {
+        (self.state.current_shard <= self.ramp_shards).then(|| {
+            self.split_acct.element_threshold() >> ramp_area_shift(self.state.current_shard)
+        })
     }
 
     pub(crate) fn inc_shard_if_need(&mut self) -> bool {
