@@ -71,6 +71,11 @@ struct Bridge<'a> {
     error: Option<ExecutionError>,
     done: bool,
     shard_limit: bool,
+    /// How far a ramp shard's area threshold is below the full one. The
+    /// native area budget is lowered by this much, so the native code exits
+    /// where the interpreter's ramp split closes the shard; `sync_in` adds it
+    /// back.
+    area_cut: i64,
 }
 
 /// Bring the native state back into the executor. Idempotent: calling it
@@ -95,7 +100,7 @@ fn sync_in(exec: &mut Executor<'_>, ctx: &JitContext, br: &mut Bridge<'_>) {
     exec.state.global_clk += executed;
     if !exec.unconstrained {
         exec.report.opcode_counts[Opcode::ADD] += executed;
-        exec.split_acct.import_budgets(ctx.area_left, &ctx.height_left, ctx.touched);
+        exec.split_acct.import_budgets(ctx.area_left + br.area_cut, &ctx.height_left, ctx.touched);
     }
     let len = (ctx.oracle_tail as usize - br.oracle_base as usize) / ORACLE_ENTRY;
     debug_assert!(len <= exec.recording_chunk_mem_reads.capacity());
@@ -141,9 +146,14 @@ fn sync_out(exec: &mut Executor<'_>, ctx: &mut JitContext, br: &mut Bridge<'_>) 
         ctx.clk_limit = u32::MAX;
         ctx.area_left = i64::MAX / 2;
         ctx.height_left.fill(i64::MAX / 2);
+        br.area_cut = 0;
     } else {
         ctx.clk_limit = clk_limit(exec).min(exec.replay_checkpoint_clk().saturating_add(3));
         exec.split_acct.export_budgets(&mut ctx.area_left, &mut ctx.height_left, &mut ctx.touched);
+        br.area_cut = exec
+            .ramp_area_threshold()
+            .map_or(0, |threshold| (exec.split_acct.element_threshold() - threshold) as i64);
+        ctx.area_left -= br.area_cut;
     }
     let flat = exec.flat_mem.as_deref_mut().expect("producer runs on the flat memory");
     ctx.memory = NonNull::new(flat.as_ptr().cast::<u8>());
@@ -205,6 +215,7 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
         return 0;
     }
     let was_unconstrained = exec.unconstrained;
+    let mut checkpoint_due = false;
     match exec.execute_cycle() {
         Err(e) => {
             br.error = Some(e);
@@ -221,7 +232,7 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
                     br.shard_limit = true;
                     ctx.exit_code = JIT_EXIT_HOST;
                 } else {
-                    exec.take_replay_checkpoint_if_due();
+                    checkpoint_due = true;
                 }
             }
         }
@@ -235,6 +246,9 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
                 }
             }
         }
+    }
+    if checkpoint_due {
+        exec.take_replay_checkpoint_if_due();
     }
     sync_out(exec, ctx, br);
     if !was_unconstrained && exec.unconstrained {
@@ -517,6 +531,7 @@ pub(crate) fn run(
         error: None,
         done: false,
         shard_limit: false,
+        area_cut: 0,
     };
     ctx.user_data = std::ptr::from_mut(&mut br).cast();
     sync_out(exec, &mut ctx, &mut br);

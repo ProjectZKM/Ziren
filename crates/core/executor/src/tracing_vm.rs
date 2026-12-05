@@ -1226,20 +1226,23 @@ mod tests {
         Program::new(insns, pc_base, pc_base)
     }
 
+    fn small_shards() -> ZKMCoreOpts {
+        ZKMCoreOpts { shard_size: 1 << 12, shard_batch_size: 2, ..Default::default() }
+    }
+
     fn producer_chunks_match_the_interpreter_on(program: Program, sha3_stdin: bool) {
-        producer_chunks_match_the_interpreter_with(program, sha3_stdin, 0);
+        producer_chunks_match_the_interpreter_with(program, sha3_stdin, 0, small_shards());
     }
 
     fn producer_chunks_match_the_interpreter_with(
         program: Program,
         sha3_stdin: bool,
         replay_piece_cycles: u32,
+        opts: ZKMCoreOpts,
     ) {
         use crate::minimal_trace::MinimalTrace;
         use crate::Executor;
         use std::sync::atomic::Ordering;
-
-        let opts = ZKMCoreOpts { shard_size: 1 << 12, shard_batch_size: 2, ..Default::default() };
 
         let run = |force_interpreter: bool| {
             let mut exec = Executor::new(program.clone(), opts);
@@ -1291,6 +1294,25 @@ mod tests {
         }
     }
 
+    /// A ramp shard closes at a fraction of the area budget. The native
+    /// producer exits at that area too, so it closes each ramp shard at the
+    /// instruction the interpreter closes it at.
+    #[test]
+    fn producer_closes_ramp_shards_where_the_interpreter_does() {
+        let opts = ZKMCoreOpts {
+            shard_size: 1 << 22,
+            shard_batch_size: 2,
+            element_threshold: 1 << 20,
+            ..Default::default()
+        };
+        producer_chunks_match_the_interpreter_with(
+            crate::programs::tests::sha3_chain_program(),
+            true,
+            0,
+            opts,
+        );
+    }
+
     /// The native producer takes its replay checkpoints at the same
     /// instructions as the interpreter, with the same state.
     #[test]
@@ -1300,16 +1322,19 @@ mod tests {
                 crate::programs::tests::sha3_chain_program(),
                 true,
                 cycles,
+                small_shards(),
             );
             producer_chunks_match_the_interpreter_with(
                 crate::programs::tests::secp256r1_add_program(),
                 false,
                 cycles,
+                small_shards(),
             );
             producer_chunks_match_the_interpreter_with(
                 crate::programs::tests::unconstrained_program(),
                 false,
                 cycles,
+                small_shards(),
             );
         }
     }
@@ -1439,6 +1464,51 @@ mod tests {
                 super::MERGED_ACROSS_PIECES[i].load(std::sync::atomic::Ordering::Relaxed) > 0,
                 "never exercised: {what}"
             );
+        }
+    }
+
+    /// A checkpoint that falls due on the cycle that leaves an unconstrained
+    /// block holds the registers the block started from. Spacings from 1 to
+    /// 400 cycles are replayed; a 1-cycle spacing puts a checkpoint on every
+    /// cycle, the block's last one included. The pieces of every chunk give
+    /// the record the whole replay gives.
+    #[test]
+    fn split_replay_checkpoint_at_unconstrained_exit() {
+        use crate::minimal_trace::MinimalTrace;
+        use crate::Executor;
+
+        let program = crate::programs::tests::unconstrained_program();
+        let program_arc = Arc::new(program.clone());
+        let opts = ZKMCoreOpts { shard_size: 1 << 12, shard_batch_size: 2, ..Default::default() };
+        for cycles in 1..=400 {
+            let mut exec = Executor::new(program.clone(), opts);
+            exec.replay_piece_cycles = cycles;
+            exec.minimal_trace_collector = Some(MinimalTrace::default());
+            let mut chunks = Vec::new();
+            loop {
+                let done = exec.execute_minimal().expect("execute_minimal");
+                if done {
+                    exec.seal_minimal_trace_final_memory();
+                }
+                chunks.append(&mut exec.drain_sealed_chunks());
+                if done {
+                    break;
+                }
+            }
+            for chunk in &chunks {
+                let whole = trace_chunk(program_arc.clone(), opts, chunk).expect("whole");
+                let pieces = trace_chunk_pieces(program_arc.clone(), opts, chunk).expect("pieces");
+                for ((name, a), (_, b)) in
+                    record_fields(&whole).iter().zip(record_fields(&pieces).iter())
+                {
+                    assert!(
+                        a == b,
+                        "chunk {} ({} checkpoints, every {cycles} cycles): {name} differs",
+                        chunk.shard_index,
+                        chunk.pieces.len()
+                    );
+                }
+            }
         }
     }
 
