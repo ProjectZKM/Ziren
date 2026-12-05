@@ -205,6 +205,7 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
         return 0;
     }
     let was_unconstrained = exec.unconstrained;
+    let mut checkpoint_due = false;
     match exec.execute_cycle() {
         Err(e) => {
             br.error = Some(e);
@@ -221,7 +222,7 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
                     br.shard_limit = true;
                     ctx.exit_code = JIT_EXIT_HOST;
                 } else {
-                    exec.take_replay_checkpoint_if_due();
+                    checkpoint_due = true;
                 }
             }
         }
@@ -235,6 +236,9 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
                 }
             }
         }
+    }
+    if checkpoint_due {
+        exec.take_replay_checkpoint_if_due();
     }
     sync_out(exec, ctx, br);
     if !was_unconstrained && exec.unconstrained {
