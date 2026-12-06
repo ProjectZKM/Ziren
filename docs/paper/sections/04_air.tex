@@ -25,7 +25,7 @@ Both sides are integers in $[0, p)$ that agree modulo $p$, so they are equal; un
 
 This is Cairo's instruction-decoding theorem~\citep[Thm.~1]{cairo} in general form, and every word-level constraint of the machine must meet its hypothesis. Two 16-bit half-words checked only against their sum in $\F$ do not, which is why the syscall bus carries the half-words themselves (\S\ref{sec:ext}).
 
-\paragraph{Padding.} Row counts are rounded up to a multiple of 32, not to a power of two, and the jagged commitment of Section~\ref{sec:pcs} commits each chip at that height. Padding rows clear the gating column of Definition~\ref{def:chip}, so every constraint and interaction multiplicity is vacuous on them.
+\paragraph{Padding.} Row counts are rounded up to a multiple of 32, not to a power of two, and the jagged commitment of \S\ref{sec:pcs} commits each chip at that height. Padding rows clear the gating column of Definition~\ref{def:chip}, so every constraint and interaction multiplicity is vacuous on them.
 
 \subsection{Preprocessed tables}
 \label{sec:air-tables}
@@ -61,7 +61,7 @@ The frame comes in R-type (two register reads), I-type (a word immediate, used b
 Take a taken \texttt{beq} at address $\mathtt{0x100}$ whose target is $\mathtt{0x200}$, with an \texttt{addiu} in its delay slot at $\mathtt{0x104}$, in shard $s$ at clock $\mathsf{clk}$. The \texttt{beq} row receives $(s, \mathsf{clk}, \mathtt{0x100}, \mathtt{0x104})$ and sends $(s, \mathsf{clk}+5, \mathtt{0x104}, \mathtt{0x200})$: it does not change its own successor but sets the one after it. The \texttt{addiu} row receives that tuple and sends $(s, \mathsf{clk}+10, \mathtt{0x200}, \mathtt{0x204})$ by the constraint every sequential row obeys, and the row at the target receives it. Not taken, the branch would have sent $(\mathtt{0x104}, \mathtt{0x108})$ and nothing else would change.
 \end{example}
 
-\paragraph{Relation to other designs.} The frame fills for MIPS32 the role of SP1's state columns and register readers~\citep{sp1} and of OpenVM's adapters~\citep{openvm}. It differs from both in carrying the delay slot in the state. It also realises vRAM's regrouping of a trace by instruction~\citep{vram}, which Ceno gives in multiset form~\citep[\S6.2]{ceno}: the chips are the groups, their heights are the instruction counts and enter the transcript before any challenge, and the state bus is the permutation check, by Lemma~\ref{lem:chain}. The trace shape therefore depends on which counts are non-zero, so the key of the program that verifies a shard is a function of its chip set, and Section~\ref{sec:argument-block} enumerates those sets.
+\paragraph{Relation to other designs.} Unlike SP1's state columns and OpenVM's adapters (\S\ref{sec:related}), the frame carries the delay slot in the state. The trace is regrouped by instruction as in vRAM~\citep{vram}: the chips are the groups, their heights are the instruction counts and enter the transcript before any challenge, and the state bus is the permutation check, by Lemma~\ref{lem:chain}. The trace shape therefore depends on which counts are non-zero, so the key of the program that verifies a shard is a function of its chip set, and \S\ref{sec:argument-block} enumerates those sets.
 
 \begin{figure}[!tbp]
 \centering
@@ -127,7 +127,7 @@ Because a shard proof needs nothing from other shards, a shard is proved as soon
 \subsection{The bus argument}
 \label{sec:air-logup}
 
-One \LogUp{} instance, the bus argument, proves all interactions of a shard: those on the program, state, memory, byte, range, syscall and syscall-result buses, the precompile-chain, memory-ordering and memory-image buses, and its global interactions. After the trace is committed, the verifier samples $\alpha$ and the fingerprint seed in $\EF$ for the shard's own interactions; its global interactions use the global challenge $(\alpha_g, \beta_g)$ of \S\ref{sec:air-global}. The fraction of each interaction (\S\ref{sec:prelim-lookups}) is a leaf of a layered GKR circuit whose transitions sumcheck proves from the root down; the final layer leaves evaluation claims on the participating columns. A shard of the block workload has on the order of $10^8$ leaves, one per (row, interaction) pair, so the number of interactions per row is a cost separate from the number of columns (\S\ref{sec:perf-estimate}). Its error is $\deg/|\EF|$ per sumcheck round, the form of~\citep[Thm.~4.2.1]{swirl} for the fractional-sum circuit of Papini and Hab\"ock~\citep{logup-gkr}, plus the probability that the fraction identity holds for an unbalanced bus, which grows with the number of leaves (\S\ref{sec:iopp-soundness}); the schedule of Table~\ref{tab:whir-schedule} grinds the \LogUp{} challenge by 22 bits.
+One \LogUp{} instance, the bus argument, proves every interaction of a shard except its global ones: those on the program, state, memory, byte, range, syscall and syscall-result buses, and on the precompile-chain, memory-ordering and memory-image buses. After the trace is committed, the verifier samples $\alpha$ and the fingerprint seed in $\EF$; the global interactions are proved by the global proofs under $(\alpha_g, \beta_g)$ (\S\ref{sec:air-global}). The fraction of each interaction (\S\ref{sec:prelim-lookups}) is a leaf of a layered GKR circuit whose transitions sumcheck proves from the root down; the final layer leaves evaluation claims on the participating columns. A shard of the block workload has on the order of $10^8$ leaves, one per (row, interaction) pair, so the number of interactions per row is a cost separate from the number of columns (\S\ref{sec:perf-estimate}). Its error is $\deg/|\EF|$ per sumcheck round, the form of~\citep[Thm.~4.2.1]{swirl} for the fractional-sum circuit of Papini and Hab\"ock~\citep{logup-gkr}, plus the probability that the fraction identity holds for an unbalanced bus, which grows with the number of leaves (\S\ref{sec:iopp-soundness}); the schedule of Table~\ref{tab:whir-schedule} grinds the \LogUp{} challenge by 22 bits.
 
 \subsection{The constraint argument}
 \label{sec:air-zerocheck}
@@ -204,7 +204,7 @@ which is zero below the boundary block, $\rho_c(Z)$ on it and one above it, and 
       \eqf(\bm z_{\mathrm{hi}},r\mathbin{\gg}4)
       L_{r\bmod16}(r_0).
 \end{equation}
-The jagged reduction must use these weights, since four copies of $r_0$ are not an ordinary multilinear point; Section~\ref{sec:pcs-skip} gives the corresponding change to the indicator and its branching program.
+The jagged reduction must use these weights, since four copies of $r_0$ are not an ordinary multilinear point; \S\ref{sec:pcs-skip} gives the corresponding change to the indicator and its branching program.
 
 \paragraph{Round error.}
 A fixed incorrect skip polynomial of degree at most 60 agrees with the intended polynomial at a uniform $r_0$ with probability at most $60/|\EF|$, the degree over the field size, as for the skip round of~\citep[Thm.~4.1.1]{swirl}; the technique is Gruen's~\citep{gruen-zerocheck}. The remaining binary rounds contribute $4(n-4)/|\EF|$, giving the sumcheck term

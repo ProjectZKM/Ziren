@@ -19,7 +19,7 @@
 \label{sec:argument-components}
 \label{sec:argument-shard}
 
-Chips, with one row per executed instruction, and buses arithmetise a shard (Section~\ref{sec:air}). A bus argument $\mathsf{BA}$ (\LogUp{}, \S\ref{sec:air-logup}) and a constraint argument $\mathsf{CA}$ (a zerocheck, \S\ref{sec:air-zerocheck}) reduce every claim to column evaluations at one point; a jagged commitment $\mathsf{JC}$ reduces those to one evaluation of one dense polynomial (\S\ref{sec:pcs}), which one \WHIR{} opening authenticates (\S\ref{sec:iopp}). Each step ends with evaluation claims on committed columns, so the steps compose without the verifier reading a column.
+Chips, with one row per executed instruction, and buses arithmetise a shard (\S\ref{sec:air}). A bus argument $\mathsf{BA}$ (\LogUp{}, \S\ref{sec:air-logup}) and a constraint argument $\mathsf{CA}$ (a zerocheck, \S\ref{sec:air-zerocheck}) reduce every claim to column evaluations at one point; a jagged commitment $\mathsf{JC}$ reduces those to one evaluation of one dense polynomial (\S\ref{sec:pcs}), which one \WHIR{} opening authenticates (\S\ref{sec:iopp}). Each step ends with evaluation claims on committed columns, so the steps compose without the verifier reading a column.
 
 \begin{protocol}[Shard argument]
 \label{prot:shard}
@@ -31,29 +31,29 @@ preprocessed tables, and the public values of one shard.\\
   places the columns of each commitment round into one dense vector and
   commits to it. Round order is fixed and the per-chip dimensions enter the
   transcript, so the geometry is public before any challenge is drawn
-  (Section~\ref{sec:pcs}). The round of the chips with cross-shard
+  (\S\ref{sec:pcs}). The round of the chips with cross-shard
   interactions, the \emph{global round}, is committed by every shard of a
   block before the global challenge is fixed.
   \item \textbf{Buses.} The verifier draws the bus challenges. The prover runs
   the bus argument, which reduces every send and receive of every chip to
-  column evaluations at one point (Section~\ref{sec:air-logup}). The
+  column evaluations at one point (\S\ref{sec:air-logup}). The
   cross-shard interactions are not among them: the shard's global proof
   sums them under the global challenge (\S\ref{sec:air-global}).
   \item \textbf{Constraints.} The verifier draws the constraint challenges. The
   prover runs the constraint argument on the same point, so each column is
-  opened once for both arguments (Section~\ref{sec:air-zerocheck}). In its
+  opened once for both arguments (\S\ref{sec:air-zerocheck}). In its
   univariate-skip form the first four rounds are one round over a sixteen-point
   domain, and the two steps below use the corresponding row weights
   (\S\S\ref{sec:air-skip} and~\ref{sec:pcs-skip}).
   \item \textbf{Jagged reduction.} The column claims of the two previous steps,
   together with explicit zero claims for the gaps in the committed geometry,
   are batched and reduced to one evaluation of the dense polynomial
-  (Section~\ref{sec:pcs-jagged}).
+  (\S\ref{sec:pcs-jagged}).
   \item \textbf{Jagged assist.} The verifier does not materialise the indicator table
   the previous step reduced against: a second sumcheck over the public column
-  boundaries certifies its evaluation (Section~\ref{sec:pcs-jagged-assist}).
+  boundaries certifies its evaluation (\S\ref{sec:pcs-jagged-assist}).
   \item \textbf{Opening.} One batched opening authenticates that evaluation
-  against every commitment of step~1 (Section~\ref{sec:iopp}).
+  against every commitment of step~1 (\S\ref{sec:iopp}).
 \end{enumerate}
 \textbf{Output:} a shard proof for the public values $\mathsf{pv}$ of
 Definition~\ref{def:shard} other than the global sum $S$, which the shard's
@@ -83,7 +83,7 @@ A recursion tree composes the shard proofs and the global proofs into one proof 
   \item \textbf{Execute and shard.} Execute $P$ on $(\mathit{in}, \mathit{hint})$ and cut the run into shards $T_0, \dots, T_{N-1}$ at the limits of \S\ref{sec:isa-record}, shard $T_i$ having index $i+1$ and the public values $\mathsf{pv}_i$ of Definition~\ref{def:shard}.
   \item \textbf{Prove the shards.} Prove each shard with the shard argument (Protocol~\ref{prot:shard}), giving $\pi_i$, which commits the shard's global round.
   \item \textbf{Global proofs.} Extend, for each shard with a global round, the head of one of the eight lanes of the global hash chain by that round's commitment, the prover choosing the lane; digest the final heads of all lanes and derive the global challenge from that digest and a proof-of-work witness. Prove the global rounds under that challenge in grouped global proofs $\gamma_j$, each of which opens consecutive rounds of one lane and one shape (\S\ref{sec:air-global}).
-  \item \textbf{Leaves.} Quantise each shard's geometry into its class $\sigma_i = (\text{cluster}, \mathit{first}, b_{\mathrm p}, b_{\mathrm m}, \mathsf{pad}(b_{\mathrm m}))$. The leaf program of that class verifies $\pi_i$ against $\mathsf{vk}$, extends the head of the shard's lane by the shard's global round and outputs the compose tuple of the range; the first shard's leaf also requires $\mathsf{entry}_0 = \mathsf{start}(\mathsf{vk})$, starting cursors of zero and every lane head at the chain start the key fixes. A global leaf verifies one global proof $\gamma_j$, whose rounds hold fewer than $2^{30}$ committed cells in all; it checks the proof of work, extends the lane over the rounds the proof opens and outputs their sum (\S\ref{sec:security-binding}).
+  \item \textbf{Leaves.} Quantise each shard's geometry into its class $\sigma_i = (\text{cluster}, \mathit{first}, b_{\mathrm p}, b_{\mathrm m}, \mathsf{pad}(b_{\mathrm m}))$. The leaf program of that class verifies $\pi_i$ against $\mathsf{vk}$, extends the shard's lane of the global chain and outputs the compose tuple of the range. A global leaf verifies one global proof $\gamma_j$ and outputs its sum (\S\ref{sec:security-binding}).
   \item \textbf{Compose.} As soon as contiguous ranges are complete, merge up to three of them with a compose node, which performs the checks of Algorithm~\ref{alg:compose}.
   \item \textbf{Root.} Once one node covers the global leaves and $T_0, \dots, T_{N-1}$, a final compose node of arity one verifies that node's proof, performs the root checks of Algorithm~\ref{alg:compose} and sets $\mathsf{complete}$; this node is proved under the compress schedule. Its proof, with the recursion key $\mathsf{vk}^{\mathrm{rec}}$ that verifies it, is the compressed proof $\pi$.
 \end{enumerate}
