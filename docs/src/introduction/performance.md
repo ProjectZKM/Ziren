@@ -59,25 +59,31 @@ On two GPUs the time follows the block size: 6.57 s on average under 150 M cycle
 
 #### Two execution clients
 
-Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Geth guest is built from the client's current upstream source, with the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's `MULMOD` and the modular exponentiation precompile running on the 256-bit word syscalls. The table gives 12 consecutive mainnet blocks, each the mean of two passes, proved one block at a time (26,541,025 fails its own state check, and 26,541,031 and 26,541,032 are left out because one of their four-GPU runs failed or followed a server restart).
+Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Geth guest is built from the client's current upstream source, with the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's `MULMOD` and the modular exponentiation precompile running on the 256-bit word syscalls. The table gives 18 consecutive mainnet blocks, each the mean of two passes, proved one block at a time; every block passes the guest's own state check and every proof verifies. The first block of each pass also carries the server's warm-up.
 
 | Block | Guest cycles | 4 GPUs (s) | 2 GPUs (s) |
 |---|---:|---:|---:|
-| 26,541,023 | 1.25 G | 72.2 | 83.2 |
-| 26,541,024 | 1.55 G | 37.2 | 53.4 |
-| 26,541,026 | 1.20 G | 30.5 | 41.0 |
-| 26,541,027 | 1.96 G | 44.2 | 63.5 |
-| 26,541,028 | 1.87 G | 39.9 | 63.5 |
-| 26,541,029 | 1.31 G | 30.5 | 45.1 |
-| 26,541,030 | 1.30 G | 33.2 | 46.6 |
-| 26,541,033 | 0.37 G | 16.5 | 17.4 |
-| 26,541,034 | 1.70 G | 39.4 | 56.9 |
-| 26,541,035 | 0.96 G | 26.9 | 36.2 |
-| 26,541,036 | 0.92 G | 25.3 | 34.5 |
-| 26,541,037 | 1.50 G | 35.3 | 51.1 |
-| 12 blocks | 15.87 G | 431.1 | 592.4 |
+| 26,568,561 | 0.79 G | 30.7 | 32.8 |
+| 26,568,562 | 2.24 G | 30.4 | 58.1 |
+| 26,568,563 | 1.84 G | 24.3 | 47.5 |
+| 26,568,564 | 1.14 G | 15.3 | 28.7 |
+| 26,568,565 | 1.36 G | 19.6 | 36.1 |
+| 26,568,566 | 0.20 G | 4.4 | 7.5 |
+| 26,568,567 | 2.11 G | 27.2 | 52.0 |
+| 26,568,568 | 1.11 G | 15.0 | 28.1 |
+| 26,568,569 | 1.41 G | 19.2 | 35.8 |
+| 26,568,570 | 1.12 G | 15.3 | 29.1 |
+| 26,568,571 | 1.10 G | 15.0 | 28.8 |
+| 26,568,572 | 1.08 G | 14.7 | 27.4 |
+| 26,568,573 | 0.77 G | 10.8 | 20.3 |
+| 26,568,574 | 2.23 G | 28.4 | 54.8 |
+| 26,568,575 | 2.04 G | 27.0 | 51.7 |
+| 26,568,576 | 1.23 G | 16.6 | 31.1 |
+| 26,568,577 | 1.59 G | 20.2 | 38.3 |
+| 26,568,578 | 1.16 G | 15.5 | 29.9 |
+| 18 blocks | 24.55 G | 349.3 | 638.0 |
 
-On four GPUs that is a mean of 35.9 s per block at 36.8 M cycles per second; on two GPUs 49.4 s at 26.8 M. Against the earlier build of the same guest, which left more of this arithmetic in software, the 14 blocks take 17.95 G cycles instead of 48.67 G, and proving takes 0.52 of the time on four GPUs and 0.45 on two.
+On four GPUs that is a mean of 19.4 s per block at 70.3 M cycles per second; on two GPUs 35.4 s at 38.5 M. Against the earlier build of the same guest, which left more of this arithmetic in software, the 18 blocks take 24.55 G cycles instead of 48.38 G, and proving takes 0.57 of the time on four GPUs and 0.55 on two.
 
 ### Execution
 
