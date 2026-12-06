@@ -8,7 +8,8 @@ import (
 	"unsafe"
 )
 
-// Sha256 computes the SHA-256 hash of data using zkVM precompiles.
+// Sha256 computes the SHA-256 hash of data using zkVM precompiles. It pads a
+// copy of data, so it never writes to the caller's array.
 func Sha256(data []byte) [32]byte {
 	// SHA-256 initial hash values
 	state := [8]uint32{
@@ -21,7 +22,7 @@ func Sha256(data []byte) [32]byte {
 	bitLen := uint64(msgLen) * 8
 
 	// Append 0x80 byte
-	data = append(data, 0x80)
+	data = append(data[:msgLen:msgLen], 0x80)
 	// Pad to 56 mod 64
 	for len(data)%64 != 56 {
 		data = append(data, 0x00)
