@@ -17,9 +17,6 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PYTHONDONTWRITEBYTECODE: '1'
-      # The zkm toolchain puts its own MIPS `clang` first on the path; bindgen
-      # would take its headers for the gnark bindings.
-      CLANG_PATH: /usr/bin/clang
       GOPROXY: https://proxy.golang.org,https://goproxy.cn,direct
     steps:
       - uses: actions/checkout@v5
@@ -36,8 +33,17 @@ jobs:
       - run: 'cargo test --locked -p zkm-pcs --features zk --lib sumcheck_poly::'
       - run: 'cargo test --locked -p zkm-pcs --features zk --lib zk_budget::'
       # The prover's tests depend on `test-artifacts`, whose build script
-      # compiles the guests with the zkm toolchain.
-      - run: curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/ProjectZKM/toolchain/refs/heads/main/setup.sh | sh
-      - run: 'source ~/.zkm-toolchain/env && cargo test --locked -p zkm-prover --features zk --lib shrink::zk::tests::'
+      # compiles the guests with the rustup toolchain `zkm` and the MIPS gcc.
+      # The toolchain is linked under that name and its directory goes last
+      # on the path, not first as its `env` file puts it: the gnark build
+      # script hands bindgen the include directory of whichever `rustc` comes
+      # first, and the zkm toolchain's holds MIPS C headers.
+      - run: |
+          curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/ProjectZKM/toolchain/refs/heads/main/setup.sh | sh
+          bin=$(. ~/.zkm-toolchain/env && dirname "$(command -v mipsel-zkm-zkvm-elf-gcc)")
+          rustup toolchain link zkm "$(dirname "$bin")"
+          echo "ZKM_TOOLCHAIN_BIN=$bin" >> "$GITHUB_ENV"
+          echo "ZIREN_ZKM_CC=mipsel-zkm-zkvm-elf-gcc" >> "$GITHUB_ENV"
+      - run: 'PATH="$PATH:$ZKM_TOOLCHAIN_BIN" cargo test --locked -p zkm-prover --features zk --lib shrink::zk::tests::'
       - run: cargo check --locked -p zkm-prover --lib
-      - run: source ~/.zkm-toolchain/env && cargo check --locked -p zkm-prover --features zk --lib --tests
+      - run: PATH="$PATH:$ZKM_TOOLCHAIN_BIN" cargo check --locked -p zkm-prover --features zk --lib --tests
