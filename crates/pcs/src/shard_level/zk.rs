@@ -72,6 +72,13 @@ pub fn ring_has_random_rows<SC: crate::WhirRing>() -> bool {
     false
 }
 
+/// `log2` of the interaction axis of a shard's LogUp-GKR, as the first
+/// layer sizes it: the chips' interactions rounded up to a power of two.
+pub fn num_interaction_variables<F: Field, A: MachineAir<F>>(chips: &[&Chip<F, A>]) -> usize {
+    let total: usize = chips.iter().map(|chip| chip.sends().len() + chip.receives().len()).sum();
+    total.max(1).next_power_of_two().trailing_zeros() as usize
+}
+
 /// The committed height of a zk chip with `real` real rows: a chip with
 /// main columns pads its real rows with zero rows to a multiple of the
 /// zerocheck's 16-row skip block and commits [`ZK_RANDOM_ROWS`] random rows
