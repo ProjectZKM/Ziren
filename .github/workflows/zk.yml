@@ -17,6 +17,9 @@ jobs:
     runs-on: ubuntu-latest
     env:
       PYTHONDONTWRITEBYTECODE: '1'
+      # The zkm toolchain puts its own MIPS `clang` first on the path; bindgen
+      # would take its headers for the gnark bindings.
+      CLANG_PATH: /usr/bin/clang
       GOPROXY: https://proxy.golang.org,https://goproxy.cn,direct
     steps:
       - uses: actions/checkout@v5
@@ -33,11 +36,8 @@ jobs:
       - run: 'cargo test --locked -p zkm-pcs --features zk --lib sumcheck_poly::'
       - run: 'cargo test --locked -p zkm-pcs --features zk --lib zk_budget::'
       # The prover's tests depend on `test-artifacts`, whose build script
-      # compiles the guests with the zkm toolchain.  The guests are built
-      # in a step of their own, as in the clippy job: with the toolchain's
-      # environment loaded, the gnark bindings do not compile.
+      # compiles the guests with the zkm toolchain.
       - run: curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/ProjectZKM/toolchain/refs/heads/main/setup.sh | sh
-      - run: source ~/.zkm-toolchain/env && cd crates/test-artifacts && cargo build --locked
-      - run: 'cargo test --locked -p zkm-prover --features zk --lib shrink::zk::tests::'
+      - run: 'source ~/.zkm-toolchain/env && cargo test --locked -p zkm-prover --features zk --lib shrink::zk::tests::'
       - run: cargo check --locked -p zkm-prover --lib
-      - run: cargo check --locked -p zkm-prover --features zk --lib --tests
+      - run: source ~/.zkm-toolchain/env && cargo check --locked -p zkm-prover --features zk --lib --tests
