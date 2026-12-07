@@ -69,7 +69,8 @@
 \node[lab, anchor=west, align=left] at (6.9,-1.65)
   {claim $k$: $\sum_o w_{k,o}\, c[o] = \text{value}_k$, folded in with $\mu^{k+1}$};
 \node[side, anchor=north west] at (0.2,-2.55)
-  {$\displaystyle \big\langle \bm w, G \big\rangle \;=\; v + \eqf(\bm{bp}, j_L) \sum_k \mu^{k+1}\, \text{value}_k$, \quad
-   $\bm w = \big(\eqf(\bm{sp}, \cdot) \,\big|\, \textstyle\sum_k \mu^{k+1} w_{k,\cdot}\ \text{on the cells}\big)$:\\[2pt]
-   $G$ carries the cells scaled by $\eqf(\bm{bp}, j_L)$, so the claims cost one sparse block of the first weight vector.};
+  {$\displaystyle \big\langle \bm w, G \big\rangle \;=\; c + \ell \sum_k \mu^{k+1}\, \text{value}_k$, \quad
+   $\bm w = \big(w(\bm z^\star)\,\eqf(\bm{sp}, \cdot) \,\big|\, \textstyle \rho\, \ell^{-1} w_{g,\cdot} + \sum_k \mu^{k+1} w_{k,\cdot}\ \text{on the cells}\big)$, \quad $\ell = \eqf(\bm{bp}, j_L)$:\\[2pt]
+   $c = q(\bm z^\star)\, w(\bm z^\star) + \rho\, g(\bm z^\star)$ is the jagged reduction's final claim and $w_g$ its mask's weights at $\bm z^\star$, so $q(\bm z^\star)$ is not sent.\\
+   $G$ carries the cells scaled by $\ell$, so the claims cost one sparse block of the first weight vector.};
 \end{tikzpicture}

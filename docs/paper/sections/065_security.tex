@@ -98,7 +98,7 @@ Figures~\ref{fig:zk-opening}--\ref{fig:zk-masks} draw the four additions.
 \begin{figure}[t]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/zk_opening}}
-\caption{The hiding opening. (a) Every row starts with $T$ seed coefficients, one more than the oracle's queries: zero in a preprocessed stripe, uniform in a main one; the main round's last stripe also carries $G$'s mask coordinates and the mask region. (b) The first oracle is $G = \sum_j \eqf(\bm{bp}, j)\, S_j$, which evaluates to the jagged claim; every stage sends its mask sum, draws $\varepsilon$ and folds $U + \varepsilon\langle \bm w, \bm f\rangle$. (c) Each folded oracle re-encodes the fold under fresh seeds, masks and an out-of-domain pad; the last one carries a mask row $g$, and the prover discloses $g + \gamma_\star \bar{\bm f}$.}
+\caption{The hiding opening. (a) Every row starts with $T$ seed coefficients, one more than the oracle's queries: zero in a preprocessed stripe, uniform in a main one; the main round's last stripe also carries $G$'s mask coordinates and the mask region. (b) The first oracle is $G = \sum_j \eqf(\bm{bp}, j)\, S_j$, which evaluates to the dense polynomial's value $q(\bm z^\star)$; every stage sends its mask sum, draws $\varepsilon$ and folds $U + \varepsilon\langle \bm w, \bm f\rangle$. (c) Each folded oracle re-encodes the fold under fresh seeds, masks and an out-of-domain pad; the last one carries a mask row $g$, and the prover discloses $g + \gamma_\star \bar{\bm f}$.}
 \label{fig:zk-opening}
 \end{figure}
 
@@ -112,7 +112,7 @@ Figures~\ref{fig:zk-opening}--\ref{fig:zk-masks} draw the four additions.
 \begin{figure}[t]
 \centering
 \resizebox{\textwidth}{!}{\input{figures/zk_masks}}
-\caption{Masks. (a) A sumcheck on $P + \rho g$ with a committed Libra mask $g$: every message is the true message plus a uniform polynomial, and the residue at the end is one linear claim on the mask's cells. (b) The \LogUp{} output is extended by a virtual slice of cancelling fractions and merged twice, so the verifier sees two uniform fractions; each layer's children carry an offset that vanishes on the cube. (c) The cell claims are linear constraints on $G$'s auxiliary block, batched into the first claim with the powers of $\mu$.}
+\caption{Masks. (a) A sumcheck on $P + \rho g$ with a committed Libra mask $g$: every message is the true message plus a uniform polynomial, and the residue at the end is one linear claim on the mask's cells. (b) The \LogUp{} output is extended by a virtual slice of cancelling fractions and merged twice, so the verifier sees two uniform fractions; each layer's children carry an offset that vanishes on the cube. (c) The cell claims are linear constraints on $G$'s auxiliary block, batched with the powers of $\mu$ into the first claim, whose main term is the jagged reduction's closing identity with final claim $c$.}
 \label{fig:zk-masks}
 \end{figure}
 
