@@ -28,6 +28,7 @@ zkm-core-machine = { path = "../core/machine" }
 zkm-pcs = { workspace = true, features = ["compact-shrink"] }
 zkm-primitives = { workspace = true }
 test-artifacts = { workspace = true }
+tempfile = "3.10.1"
 
 [features]
 default = []

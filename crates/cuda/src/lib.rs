@@ -1,6 +1,7 @@
 use std::{
     collections::HashMap,
     error::Error as StdError,
+    ffi::{OsStr, OsString},
     future::Future,
     process::{Command, Stdio},
     sync::LazyLock,
@@ -57,10 +58,23 @@ pub struct ZKMCudaProver {
 }
 
 pub struct CudaProverContainer {
+    /// The Docker client program that started the container.
+    docker: OsString,
     /// The name of the container.
     name: String,
     /// A flag to indicate whether the container has already been cleaned up.
     cleaned_up: Arc<AtomicBool>,
+}
+
+impl CudaProverContainer {
+    /// Whether Docker reports the container as running. The container is started with
+    /// `--rm`, so after it stops Docker no longer knows it.
+    fn is_running(&self) -> bool {
+        Command::new(&self.docker)
+            .args(["inspect", "--format", "{{.State.Running}}", &self.name])
+            .output()
+            .is_ok_and(|out| out.status.success() && out.stdout.trim_ascii() == b"true")
+    }
 }
 
 /// The payload for the [zkm_prover::ZKMProver::setup] method.
@@ -247,18 +261,40 @@ impl ZKMCudaProver {
             }
         };
 
-        let timeout = Duration::from_secs(300);
+        prover.wait_until_ready(Duration::from_secs(300))?;
+
+        Ok(prover)
+    }
+
+    /// Polls the server's `Ready` call until it answers yes.
+    ///
+    /// For a server this client started, every poll first checks that the container is still
+    /// running: once it is not, nothing listening on its port is the server that was started,
+    /// and waiting on is pointless.
+    fn wait_until_ready(&self, timeout: Duration) -> Result<(), Box<dyn StdError>> {
         let start_time = Instant::now();
 
         block_on(async {
             tracing::info!("waiting for proving server to be ready");
             loop {
                 if start_time.elapsed() > timeout {
-                    return Err("Timeout: proving server did not become ready within 300 seconds. Please check your Docker container and network settings.".to_string());
+                    return Err(format!(
+                        "Timeout: proving server did not become ready within {} seconds. Please check your Docker container and network settings.",
+                        timeout.as_secs()
+                    ));
+                }
+                if let Some(container) = &self.managed_container {
+                    if !container.is_running() {
+                        return Err(format!(
+                            "the GPU server container `{}` stopped before it was ready; see its \
+                             log above",
+                            container.name
+                        ));
+                    }
                 }
 
                 let request = ReadyRequest {};
-                match prover.client.ready(request).await {
+                match self.client.ready(request).await {
                     Ok(response) if response.ready => {
                         tracing::info!("proving server is ready");
                         break;
@@ -275,14 +311,7 @@ impl ZKMCudaProver {
             Ok(())
         })?;
 
-        Ok(prover)
-    }
-
-    fn check_docker_availability() -> Result<bool, Box<dyn std::error::Error>> {
-        match Command::new("docker").arg("version").output() {
-            Ok(output) => Ok(output.status.success()),
-            Err(_) => Ok(false),
-        }
+        Ok(())
     }
 
     fn start_gpu_server(
@@ -311,16 +340,40 @@ impl ZKMCudaProver {
             );
         }
 
-        let cleaned_up = Arc::new(AtomicBool::new(false));
-        let port = port.unwrap_or(3000);
         let gpus = visible_device_index.map(|i| format!("device={i}")).unwrap_or("all".to_string());
+        Self::start_container(
+            "docker".into(),
+            reqwest_middlewares,
+            &image_name,
+            &gpus,
+            port.unwrap_or(3000),
+            container_name,
+        )
+    }
 
-        if !Self::check_docker_availability()? {
+    /// Starts the server container with the Docker client `docker` and returns a client for
+    /// it.
+    ///
+    /// The server has no authentication and receives the private input, so its port is
+    /// published on the loopback interface only. `docker run -d` returns once the container
+    /// has started with that port bound, and fails when the port or the container name is
+    /// taken; this function then fails too, so the client never talks to another process
+    /// that happens to listen on the port.
+    fn start_container(
+        docker: OsString,
+        reqwest_middlewares: Vec<Box<dyn Middleware>>,
+        image_name: &str,
+        gpus: &str,
+        port: u64,
+        container_name: String,
+    ) -> Result<ZKMCudaProver, Box<dyn StdError>> {
+        let available = Command::new(&docker).arg("version").output();
+        if !available.is_ok_and(|output| output.status.success()) {
             return Err("Docker is not available or you don't have the necessary permissions. Please ensure Docker is installed and you are part of the docker group.".into());
         }
 
-        let pull = Command::new("docker")
-            .args(["pull", &image_name])
+        let pull = Command::new(&docker)
+            .args(["pull", image_name])
             .output()
             .map_err(|e| format!("Failed to run `docker pull`: {e}. Please check your Docker installation and permissions."))?;
         if !pull.status.success() {
@@ -334,26 +387,46 @@ impl ZKMCudaProver {
         }
 
         let rust_log_level = std::env::var("RUST_LOG").unwrap_or_else(|_| "none".to_string());
-        Command::new("docker")
+        let run = Command::new(&docker)
             .args([
                 "run",
+                "-d",
                 "-e",
                 &format!("RUST_LOG={rust_log_level}"),
                 "-p",
-                &format!("{port}:3000"),
+                &format!("127.0.0.1:{port}:3000"),
                 "--rm",
                 "--gpus",
-                &gpus,
+                gpus,
                 "--name",
                 &container_name,
-                &image_name,
+                image_name,
             ])
+            .output()
+            .map_err(|e| format!("Failed to start Docker container: {e}. Please check your Docker installation and permissions."))?;
+        if !run.status.success() {
+            return Err(format!(
+                "the GPU server container `{container_name}` did not start ({}): {}. Not \
+                 connecting to port {port}: whatever listens there is not the server this \
+                 client asked for.",
+                run.status,
+                String::from_utf8_lossy(&run.stderr).trim(),
+            )
+            .into());
+        }
+
+        let cleaned_up = Arc::new(AtomicBool::new(false));
+        let container = CudaProverContainer { docker, name: container_name.clone(), cleaned_up };
+        GPU_CONTAINERS.lock()?.insert(container_name.clone(), container.cleaned_up.clone());
+
+        if let Err(e) = Command::new(&container.docker)
+            .args(["logs", "-f", &container_name])
             .stdout(Stdio::inherit())
             .stderr(Stdio::inherit())
             .spawn()
-            .map_err(|e| format!("Failed to start Docker container: {e}. Please check your Docker installation and permissions."))?;
-
-        GPU_CONTAINERS.lock()?.insert(container_name.clone(), cleaned_up.clone());
+        {
+            tracing::warn!("could not follow the log of container `{container_name}`: {e}");
+        }
 
         let _ = ctrlc::set_handler(move || {
             tracing::info!("received Ctrl+C, cleaning up...");
@@ -361,23 +434,21 @@ impl ZKMCudaProver {
             let containers = GPU_CONTAINERS.lock().unwrap_or_else(|poisoned| poisoned.into_inner());
             for (container_name, cleanup_flag) in containers.iter() {
                 if !cleanup_flag.load(Ordering::SeqCst) {
-                    cleanup_container(container_name);
+                    cleanup_container("docker".as_ref(), container_name);
                     cleanup_flag.store(true, Ordering::SeqCst);
                 }
             }
             std::process::exit(0);
         });
 
-        std::thread::sleep(Duration::from_secs(2));
-
-        let endpoint = format!("http://localhost:{port}/twirp/");
+        let endpoint = format!("http://127.0.0.1:{port}/twirp/");
         let url = Url::parse(&endpoint).map_err(|e| format!("`{endpoint}` is not a URL: {e}"))?;
         let client = Client::new(url, reqwest::Client::new(), reqwest_middlewares)
             .map_err(|e| format!("could not create the CUDA RPC client: {e}"))?;
 
         Ok(ZKMCudaProver {
             client,
-            managed_container: Some(CudaProverContainer { name: container_name, cleaned_up }),
+            managed_container: Some(container),
             server_prove_ms: AtomicU64::new(0),
         })
     }
@@ -604,7 +675,7 @@ impl Drop for ZKMCudaProver {
         if let Some(container) = &self.managed_container {
             if !container.cleaned_up.load(Ordering::SeqCst) {
                 tracing::debug!("Dropping ZKMCudaProver, cleaning up...");
-                cleanup_container(&container.name);
+                cleanup_container(&container.docker, &container.name);
                 container.cleaned_up.store(true, Ordering::SeqCst);
             }
         }
@@ -612,8 +683,8 @@ impl Drop for ZKMCudaProver {
 }
 
 /// Cleans up a Docker container with the given name.
-fn cleanup_container(container_name: &str) {
-    if let Err(e) = Command::new("docker").args(["rm", "-f", container_name]).output() {
+fn cleanup_container(docker: &OsStr, container_name: &str) {
+    if let Err(e) = Command::new(docker).args(["rm", "-f", container_name]).output() {
         tracing::warn!(
             "Failed to remove container: {e}. You may need to manually remove it using 'docker rm -f {container_name}'"
         );
@@ -718,6 +789,121 @@ mod tests {
         if let Some(v) = allow {
             std::env::set_var("ZKM_ALLOW_MUTABLE_GPU_IMAGE", v);
         }
+    }
+
+    /// A stand-in for the Docker client: a script that appends each invocation's arguments
+    /// to `calls` beside it, runs `on_run` for `docker run` and prints `running` for
+    /// `docker inspect`.
+    ///
+    /// A script written while another test thread forks cannot be executed until that
+    /// child has exec'd (`ETXTBSY`), so this returns once the script runs.
+    #[cfg(unix)]
+    fn stub_docker(dir: &std::path::Path, on_run: &str, running: &str) -> OsString {
+        use std::os::unix::fs::PermissionsExt;
+        let path = dir.join("docker");
+        let script = format!(
+            "#!/bin/sh\necho \"$@\" >> \"{}\"\ncase \"$1\" in\nrun) {on_run} ;;\ninspect) echo {running} ;;\nesac\n",
+            dir.join("calls").display()
+        );
+        std::fs::write(&path, script).expect("write the stub");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+        let runs = |path: &std::path::Path| Command::new(path).arg("version").status().is_ok();
+        for _ in 0..200 {
+            if runs(&path) {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        path.into_os_string()
+    }
+
+    /// A process on a loopback port that answers every request as a server reporting
+    /// ready, and the port it listens on.
+    #[cfg(unix)]
+    fn ready_listener() -> u64 {
+        use prost::Message;
+        use std::io::{Read, Write};
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind");
+        let port = listener.local_addr().expect("addr").port();
+        std::thread::spawn(move || {
+            let body = crate::api::ReadyResponse { ready: true }.encode_to_vec();
+            for mut stream in listener.incoming().flatten() {
+                let mut request = Vec::new();
+                let mut chunk = [0u8; 1024];
+                while !request.windows(4).any(|w| w == b"\r\n\r\n") {
+                    match stream.read(&mut chunk) {
+                        Ok(n) if n > 0 => request.extend_from_slice(&chunk[..n]),
+                        _ => break,
+                    }
+                }
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\ncontent-type: application/protobuf\r\ncontent-length: {}\r\nconnection: close\r\n\r\n",
+                    body.len()
+                );
+                let _ = stream.write_all(head.as_bytes()).and_then(|()| stream.write_all(&body));
+            }
+        });
+        port.into()
+    }
+
+    /// `docker run` fails when the port is taken. The process holding the port answers
+    /// `Ready`, and the client must not take it for the server it asked for.
+    #[cfg(unix)]
+    #[test]
+    fn a_port_held_by_another_process_is_not_taken_for_the_server() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let port = ready_listener();
+        let docker = stub_docker(
+            dir.path(),
+            "echo 'Bind for 127.0.0.1 failed: port is already allocated' >&2; exit 125",
+            "false",
+        );
+
+        let started =
+            ZKMCudaProver::start_container(docker, Vec::new(), "image", "all", port, "c".into());
+
+        let Err(err) = started else { panic!("a container that did not start must be an error") };
+        let msg = format!("{err}");
+        assert!(msg.contains("did not start") && msg.contains("already allocated"), "got: {msg}");
+    }
+
+    /// A container that started is reached on the loopback port it was published on, and
+    /// is removed with the same Docker client when the prover is dropped.
+    #[cfg(unix)]
+    #[test]
+    fn a_started_container_is_published_on_loopback_and_reached_there() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let port = ready_listener();
+        let docker = stub_docker(dir.path(), "echo 0123abcd", "true");
+
+        let prover =
+            ZKMCudaProver::start_container(docker, Vec::new(), "image", "all", port, "c".into())
+                .expect("the container starts");
+        prover.wait_until_ready(Duration::from_secs(30)).expect("the server is ready");
+        drop(prover);
+
+        let calls = std::fs::read_to_string(dir.path().join("calls")).expect("calls");
+        let run = calls.lines().find(|l| l.starts_with("run ")).expect("docker run was called");
+        assert!(run.contains(&format!("-p 127.0.0.1:{port}:3000 ")), "got: {run}");
+        assert!(calls.lines().any(|l| l == "rm -f c"), "got: {calls}");
+    }
+
+    /// Once the container has stopped, a process answering `Ready` on its port is not the
+    /// server: the wait ends with an error instead of accepting it.
+    #[cfg(unix)]
+    #[test]
+    fn a_container_that_stopped_is_not_waited_for() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let port = ready_listener();
+        let docker = stub_docker(dir.path(), "echo 0123abcd", "false");
+
+        let prover =
+            ZKMCudaProver::start_container(docker, Vec::new(), "image", "all", port, "c".into())
+                .expect("the container starts");
+        let Err(err) = prover.wait_until_ready(Duration::from_secs(300)) else {
+            panic!("a stopped container must end the wait with an error")
+        };
+        assert!(format!("{err}").contains("stopped before it was ready"), "got: {err}");
     }
 
     #[test]
