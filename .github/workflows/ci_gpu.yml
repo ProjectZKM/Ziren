@@ -6,6 +6,10 @@ on:
       - main
   workflow_dispatch:
 
+# Least privilege by default: nothing in this workflow writes to the repo.
+permissions:
+  contents: read
+
 env:
   CARGO_TERM_COLOR: always
   # github.com/consensys/gnark-ignition-verifier (imported by gnark-ffi's
@@ -25,10 +29,12 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: export PATH=~/.cargo/bin:$PATH
+      # The ref name reaches the shell as data in the environment, never as
+      # script text: a branch may be named `x;command`.
       - run: |
-          BRANCH_NAME=${{ github.ref_name }}
           echo "branch: $BRANCH_NAME"
           cd /data/ziren-gpu-ci/ziren-gpu
-          sh ci.sh $BRANCH_NAME
+          sh ci.sh "$BRANCH_NAME"
         env:
+          BRANCH_NAME: ${{ github.ref_name }}
           RUSTFLAGS: "-C target-cpu=native"
