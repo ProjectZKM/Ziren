@@ -97,6 +97,7 @@ where
         challenger,
         shared_trace_mles,
         false,
+        None,
     )
 }
 
@@ -105,6 +106,11 @@ where
 /// blocks below its random rows, with the padded-row correction taken at its
 /// real height ([`crate::shard_level::zk::skip_constraint_tables`]).  The
 /// transcript shape is unchanged.
+///
+/// `mask`: the zk shard's zerocheck mask ([`crate::zk_mask::ZerocheckMask`]),
+/// committed in the main round; its challenge `ρ` is drawn right after `λ`,
+/// the skip message carries `ρ·2^m·g_0(Z)` and the rounds the rest.  `None`
+/// on a plain shard.
 #[allow(clippy::too_many_arguments)]
 pub fn prove_shard_zerocheck_with_rows<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
@@ -117,14 +123,18 @@ pub fn prove_shard_zerocheck_with_rows<SC, A>(
     challenger: &mut SC::Challenger,
     shared_trace_mles: &[crate::multilinear::PaddedMle<Val<SC>>],
     zk_rows: bool,
+    mask: Option<&crate::zk_mask::ZerocheckMask<Challenge<SC>>>,
 ) -> (PartialSumcheckProof<Challenge<SC>>, std::collections::BTreeMap<String, Vec<Challenge<SC>>>)
 where
     SC: StarkGenericConfig,
     A: super::constraint_folder::ShardProvableAir<SC>,
 {
     let n_chips = chips.len();
+    assert_eq!(zk_rows, mask.is_some(), "a zk shard masks its zerocheck, a plain one does not");
 
     let lambda: Challenge<SC> = challenger.sample_algebra_element::<Challenge<SC>>();
+    let rho: Option<Challenge<SC>> =
+        mask.map(|_| challenger.sample_algebra_element::<Challenge<SC>>());
 
     let zeta: Vec<Challenge<SC>> = logup_evaluations.point.clone();
     let num_variables = max_log_row_count as u32;
@@ -273,6 +283,15 @@ where
             *acc = *acc * lambda + *c;
         }
     }
+    if let Some((g, rho)) = mask.zip(rho) {
+        let masking = g.skip_message(num_variables as usize - SKIP_BITS);
+        if skip_msg.len() < masking.len() {
+            skip_msg.resize(masking.len(), Challenge::<SC>::ZERO);
+        }
+        for (acc, c) in skip_msg.iter_mut().zip(masking) {
+            *acc += rho * c;
+        }
+    }
     for c in &skip_msg {
         for b in c.as_basis_coefficients_slice() {
             challenger.observe(*b);
@@ -343,12 +362,19 @@ where
         .collect();
 
     let (mut sumcheck_proof, component_poly_evals) =
-        crate::shard_level::sumcheck_poly::reduce_sumcheck_to_evaluation::<
+        crate::shard_level::sumcheck_poly::reduce_sumcheck_to_evaluation_masked::<
             Val<SC>,
             Challenge<SC>,
             _,
             SC::Challenger,
-        >(zerocheck_polys, challenger, post_claims, 1, lambda);
+        >(
+            zerocheck_polys,
+            challenger,
+            post_claims,
+            1,
+            lambda,
+            mask.zip(rho).map(|(g, rho)| (g.rounds(), rho, g.skip_at(r0))),
+        );
     sumcheck_proof
         .univariate_polys
         .insert(0, crate::shard_level::types::UnivariatePolynomial { coefficients: skip_msg });
