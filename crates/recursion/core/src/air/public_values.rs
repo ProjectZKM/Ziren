@@ -162,6 +162,27 @@ impl<F: Copy> RecursionPublicValues<F> {
             ret
         }
     }
+
+    /// The public values of the root statement alone: the slots the root
+    /// digest covers (the application key digest, the committed-value
+    /// digest, the exit code and the key root), the digest and the two
+    /// completeness flags are kept, and every other slot is `zero`.  The
+    /// other slots say how the execution ran (its shard counts, its
+    /// highest addresses, its global-lookup count, the cross-shard
+    /// challenge, which hashes the trace commitments), so a proof that
+    /// must hide the witness publishes them as constants.
+    pub fn root_statement(&self, zero: F) -> Self {
+        let mut slots = [zero; RECURSIVE_PROOF_NUM_PV_ELTS];
+        let statement: &mut RecursionPublicValues<F> = slots.as_mut_slice().borrow_mut();
+        statement.committed_value_digest = self.committed_value_digest;
+        statement.zkm_vk_digest = self.zkm_vk_digest;
+        statement.vk_root = self.vk_root;
+        statement.exit_code = self.exit_code;
+        statement.is_complete = self.is_complete;
+        statement.contains_execution_shard = self.contains_execution_shard;
+        statement.digest = self.digest;
+        *statement
+    }
 }
 
 impl<T: Copy> IntoIterator for RecursionPublicValues<T> {

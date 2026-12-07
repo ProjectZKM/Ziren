@@ -413,6 +413,15 @@ pub fn verify_wrap_jagged_core<C, SC, A>(
             }
             inner.digest = root_public_values_digest::<C, SC>(builder, &inner);
         }
+        PublicValuesOutputDigest::ReduceToRootStatement => {
+            let expected = recursion_public_values_digest::<C, SC>(builder, &inner);
+            for (value, recomputed) in inner.digest.iter().copied().zip(expected) {
+                builder.assert_felt_eq(value, recomputed);
+            }
+            inner.digest = root_public_values_digest::<C, SC>(builder, &inner);
+            let zero: Felt<C::F> = builder.eval(C::F::ZERO);
+            inner = inner.root_statement(zero);
+        }
         PublicValuesOutputDigest::Reduce => {
             let expected = recursion_public_values_digest::<C, SC>(builder, &inner);
             for (value, recomputed) in inner.digest.iter().copied().zip(expected) {

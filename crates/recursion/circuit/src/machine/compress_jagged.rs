@@ -679,13 +679,18 @@ pub fn verify_compress_jagged<C, SC, A>(
             )
         }
         super::compress::PublicValuesOutputDigest::Root
-        | super::compress::PublicValuesOutputDigest::ReduceToRoot => {
+        | super::compress::PublicValuesOutputDigest::ReduceToRoot
+        | super::compress::PublicValuesOutputDigest::ReduceToRootStatement => {
             crate::machine::root_public_values_digest::<C, SC>(builder, _compress_public_values)
         }
     };
 
     crate::machine::assert_complete(builder, _compress_public_values, is_complete);
 
+    if matches!(kind, super::compress::PublicValuesOutputDigest::ReduceToRootStatement) {
+        let zero: Felt<C::F> = builder.eval(C::F::ZERO);
+        *_compress_public_values = _compress_public_values.root_statement(zero);
+    }
     SC::commit_recursion_public_values(builder, *_compress_public_values);
 }
 

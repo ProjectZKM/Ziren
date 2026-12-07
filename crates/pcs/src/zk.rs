@@ -4,7 +4,7 @@
 //! shrink machine and verified natively; its statement is the application
 //! key, the committed-value digest, the exit code and the recursion root
 //! (the root digest, see
-//! `zkm_recursion_circuit::machine::PublicValuesOutputDigest::ReduceToRoot`).
+//! `zkm_recursion_circuit::machine::PublicValuesOutputDigest::ReduceToRootStatement`).
 //!
 //! The ring is the inner ring at its own profile index,
 //! [`WHIR_PROFILE_ZK_SHRINK`], so that a zk-shrink proof and key are a
