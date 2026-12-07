@@ -86,7 +86,7 @@ where
     SC: StarkGenericConfig,
     A: super::constraint_folder::ShardProvableAir<SC>,
 {
-    prove_shard_zerocheck_with_rows::<SC, A>(
+    let (proof, trace_at_z, _) = prove_shard_zerocheck_with_rows::<SC, A>(
         chips,
         preprocessed_traces,
         public_values,
@@ -98,7 +98,8 @@ where
         shared_trace_mles,
         false,
         None,
-    )
+    );
+    (proof, trace_at_z)
 }
 
 /// [`prove_shard_zerocheck`] over a shard that carries the zk random rows
@@ -109,8 +110,8 @@ where
 ///
 /// `mask`: the zk shard's zerocheck mask ([`crate::zk_mask::ZerocheckMask`]),
 /// committed in the main round; its challenge `ρ` is drawn right after `λ`,
-/// the skip message carries `ρ·2^m·g_0(Z)` and the rounds the rest.  `None`
-/// on a plain shard.
+/// the skip message carries `ρ·2^m·g_0(Z)` and the rounds the rest; `ρ` is
+/// returned.  `None` on a plain shard.
 #[allow(clippy::too_many_arguments)]
 pub fn prove_shard_zerocheck_with_rows<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
@@ -124,7 +125,11 @@ pub fn prove_shard_zerocheck_with_rows<SC, A>(
     shared_trace_mles: &[crate::multilinear::PaddedMle<Val<SC>>],
     zk_rows: bool,
     mask: Option<&crate::zk_mask::ZerocheckMask<Challenge<SC>>>,
-) -> (PartialSumcheckProof<Challenge<SC>>, std::collections::BTreeMap<String, Vec<Challenge<SC>>>)
+) -> (
+    PartialSumcheckProof<Challenge<SC>>,
+    std::collections::BTreeMap<String, Vec<Challenge<SC>>>,
+    Option<Challenge<SC>>,
+)
 where
     SC: StarkGenericConfig,
     A: super::constraint_folder::ShardProvableAir<SC>,
@@ -387,7 +392,7 @@ where
         let name = chips[chip_idx].name().to_string();
         trace_at_z.insert(name, component_poly_evals[k].clone());
     }
-    (sumcheck_proof, trace_at_z)
+    (sumcheck_proof, trace_at_z, rho)
 }
 
 /// Max log_degree across a shard's main traces; equals the
