@@ -59,8 +59,10 @@ pub fn zk_shrink_prover() -> CpuProver<ZkShrinkSC, ShrinkAir<KoalaBear>> {
 
 impl ZkShrink {
     /// The zk shrink program over the compress root of `input`: the wrap
-    /// program committing the root digest.  Its key depends only on the
-    /// root's shape and the prover's key-admission mode.
+    /// program committing the root digest and no public value outside the
+    /// root statement, so the proof does not publish the root's shard
+    /// counts, address ranges or cross-shard challenge.  Its key depends
+    /// only on the root's shape and the prover's key-admission mode.
     pub fn program<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,
         input: &ZKMWrapWitnessValues<CompressedSC>,
@@ -70,7 +72,7 @@ impl ZkShrink {
             input,
             prover.root_prover.machine().max_log_row_count(),
             prover.vk_verification,
-            PublicValuesOutputDigest::ReduceToRoot,
+            PublicValuesOutputDigest::ReduceToRootStatement,
         ))
     }
 
@@ -175,6 +177,11 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         )?;
         let root: &RootPublicValues<_> = proof.proof.public_values.as_slice().borrow();
         let pv: &RecursionPublicValues<_> = proof.proof.public_values.as_slice().borrow();
+        if proof.proof.public_values.as_slice() != pv.root_statement(KoalaBear::ZERO).as_array() {
+            return Err(MachineVerificationError::InvalidPublicValues(
+                "zk shrink public values outside the root statement",
+            ));
+        }
         if !is_root_public_values_valid(self.compress_prover.machine().config(), root)
             || pv.vk_root != self.recursion_vk_root
             || pv.zkm_vk_digest != application_vk.hash_koalabear()
@@ -298,7 +305,10 @@ mod tests {
     /// Two witnesses of one statement: Fibonacci inputs 10 and 10 + 7918
     /// (the period of the pair `(a, b)` modulo 7919) commit the same values,
     /// so their compress roots prove the same zk-shrink statement from
-    /// different traces.  A scalar of the proof that is equal across two
+    /// different traces, and with short shards from different numbers of
+    /// shards.  The three proofs publish the same values: the zk shrink
+    /// keeps the root statement and no other public value of the root.
+    /// A scalar of the proof that is equal across two
     /// proofs of one witness but differs across the witnesses would
     /// distinguish them; there is none.  Scalars below `2^20` (shape
     /// counts, indices, bytes) are left out of the comparison, which a
@@ -306,19 +316,17 @@ mod tests {
     /// are the authentication paths of the preprocessed tree: that tree is
     /// public and the same in every proof, and which of its sibling digests
     /// a proof carries at a query slot depends on the query index alone.
-    /// The compress root's cross-shard challenge fields (chain start and end,
-    /// `h*`, its proof-of-work witness, the global sum) and the digest over
-    /// all public values are public values that depend on the trace
-    /// commitments: the zk shrink publishes them, so they are left out too.
     #[test]
     #[ignore]
     fn test_e2e_zk_shrink_hides_the_witness() -> Result<()> {
         setup_logger();
         let elf = test_artifacts::FIBONACCI_ELF;
-        let opts = ZKMProverOpts::default();
+        let mut opts = ZKMProverOpts::default();
+        opts.core_opts.shard_size = 1 << 14;
         let prover = ZKMProver::<DefaultProverComponents>::new();
         let (_, pk_d, program, vk) = prover.setup(elf);
         let mut proofs = Vec::new();
+        let mut shard_counts = Vec::new();
         for n in [10u32, 10 + 7918, 10] {
             let core_proof = prover.prove_core(
                 &pk_d,
@@ -328,14 +336,17 @@ mod tests {
                 ZKMContext::default(),
             )?;
             let public_values = core_proof.public_values.clone();
+            shard_counts.push(core_proof.proof.0.len());
             let compressed = prover.compress(&vk, core_proof, vec![], opts)?;
             let zk = prover.shrink_with::<ZkShrink>(compressed, opts)?;
             proofs.push((zk, public_values));
         }
+        assert_ne!(shard_counts[0], shard_counts[1], "the witnesses differ in shard count");
         let (first, public_values) = &proofs[0];
         for (zk, pv) in &proofs {
             assert_eq!(pv.hash(), public_values.hash(), "one statement");
             assert_eq!(zk.vk.hash_koalabear(), first.vk.hash_koalabear(), "one key");
+            assert_eq!(zk.proof.public_values, first.proof.public_values, "one statement");
             prover.verify_zk_shrink(zk, &vk, &first.vk, public_values)?;
         }
         let values: Vec<Vec<(String, String)>> = proofs
@@ -349,18 +360,6 @@ mod tests {
         assert_eq!(values[0].len(), values[1].len());
         assert_eq!(values[0].len(), values[2].len());
         let large = |s: &str| s.parse::<u64>().is_ok_and(|v| v >= 1 << 20);
-        type Pv = RecursionPublicValues<u8>;
-        let global_fields = core::mem::offset_of!(Pv, global_chain_start)
-            ..core::mem::offset_of!(Pv, global_lookup_units);
-        let digest = core::mem::offset_of!(Pv, digest)..core::mem::size_of::<Pv>();
-        let published_global = |path: &str| -> bool {
-            ["proof.public_values[", "proof.jagged_shard_proof.public_values["]
-                .iter()
-                .find_map(|prefix| path.strip_prefix(prefix))
-                .and_then(|rest| rest.strip_suffix(']'))
-                .and_then(|index| index.parse::<usize>().ok())
-                .is_some_and(|i| global_fields.contains(&i) || digest.contains(&i))
-        };
         let preprocessed_path = |path: &str| -> bool {
             let Some(rest) = path.split("round_query_openings[0].leaves[").nth(1) else {
                 return false;
@@ -370,12 +369,7 @@ mod tests {
         };
         let equal_at = |a: &[(String, String)], b: &[(String, String)]| -> Vec<usize> {
             (0..a.len())
-                .filter(|&i| {
-                    a[i].1 == b[i].1
-                        && large(&a[i].1)
-                        && !preprocessed_path(&a[i].0)
-                        && !published_global(&a[i].0)
-                })
+                .filter(|&i| a[i].1 == b[i].1 && large(&a[i].1) && !preprocessed_path(&a[i].0))
                 .collect()
         };
         let same_witness = equal_at(&values[0], &values[2]);
