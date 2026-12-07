@@ -6092,11 +6092,14 @@ dependencies = [
  "prost 0.13.5",
  "prost-build 0.13.5",
  "serde",
+ "test-artifacts",
  "tokio",
  "tracing",
  "twirp-build-rs",
  "twirp-rs",
  "zkm-core-machine",
+ "zkm-pcs",
+ "zkm-primitives",
  "zkm-prover",
 ]
 
