@@ -32,6 +32,9 @@ jobs:
       - run: 'cargo test --locked -p zkm-pcs --features zk --lib zk_mask::'
       - run: 'cargo test --locked -p zkm-pcs --features zk --lib sumcheck_poly::'
       - run: 'cargo test --locked -p zkm-pcs --features zk --lib zk_budget::'
-      - run: 'cargo test --locked -p zkm-prover --features zk --lib shrink::zk::tests::'
+      # The prover's tests depend on `test-artifacts`, whose build script
+      # compiles the guests with the zkm toolchain.
+      - run: curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/ProjectZKM/toolchain/refs/heads/main/setup.sh | sh
+      - run: 'source ~/.zkm-toolchain/env && cargo test --locked -p zkm-prover --features zk --lib shrink::zk::tests::'
       - run: cargo check --locked -p zkm-prover --lib
-      - run: cargo check --locked -p zkm-prover --features zk --lib --tests
+      - run: source ~/.zkm-toolchain/env && cargo check --locked -p zkm-prover --features zk --lib --tests
