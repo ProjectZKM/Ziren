@@ -56,10 +56,12 @@ use crate::air::MachineAir;
 use crate::lookup::Lookup;
 use crate::Chip;
 
-/// Random rows appended to every main trace of a zk shard: five pairs,
-/// two free scalars each, the ten base-field coordinates of a column's two
-/// openings in the degree-5 extension.  They fit in one skip block.
-pub const ZK_RANDOM_ROWS: usize = 10;
+/// Random rows appended to every main trace of a zk shard: one per
+/// base-field coordinate of a column's two openings, so twice the
+/// extension's degree.  In the degree-5 extension that is ten rows, five
+/// pairs of two free scalars each.  They fit in one skip block.
+pub const ZK_RANDOM_ROWS: usize =
+    2 * <crate::InnerChallenge as BasedVectorSpace<crate::InnerVal>>::DIMENSION;
 const _: () = assert!(ZK_RANDOM_ROWS <= crate::shard_level::univariate_skip::SKIP_SIZE);
 
 /// Does a ring's shard carry the random rows?  The zk shrink ring's does;
