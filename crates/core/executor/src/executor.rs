@@ -2602,12 +2602,12 @@ impl<'a> Executor<'a> {
         let addr = rs_raw.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
-        let mem = self.mr_cpu(aligned_addr);
-        let rs = addr;
-
         if aligned_addr + 3 > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
         }
+
+        let mem = self.mr_cpu(aligned_addr);
+        let rs = addr;
 
         let val = match instruction.opcode {
             Opcode::LH => {
@@ -2683,6 +2683,10 @@ impl<'a> Executor<'a> {
         let addr = rs.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
+        if aligned_addr + 3 > MAX_MEMORY as u32 {
+            return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
+        }
+
         let mem = match self.peek_replay_word() {
             Some(mem) => mem,
             None => self.word(aligned_addr),
@@ -2738,10 +2742,6 @@ impl<'a> Executor<'a> {
             }
             _ => unreachable!("unexpected store opcode: {:?}", instruction.opcode),
         };
-
-        if aligned_addr + 3 > MAX_MEMORY as u32 {
-            return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
-        }
 
         self.mw_cpu(aligned_addr, val);
         if instruction.opcode == Opcode::SC {
@@ -3246,11 +3246,13 @@ impl<'a> Executor<'a> {
     pub fn run_very_fast(&mut self) -> Result<(), ExecutionError> {
         self.executor_mode = ExecutorMode::Simple;
         self.print_report = false;
-        while !self.execute()? {}
-        Ok(())
+        self.run_without_events()
     }
 
-    /// Executes the program in the interpreter without tracing and without emitting events.
+    /// Executes the program without tracing and without emitting events.
+    ///
+    /// On Linux x86_64 a fresh executor with no cycle limit runs on the native minimal-trace
+    /// producer (see [`crate::jit_producer`]); every other case runs in the interpreter.
     ///
     /// # Errors
     ///
@@ -3258,8 +3260,56 @@ impl<'a> Executor<'a> {
     pub fn run_fast(&mut self) -> Result<(), ExecutionError> {
         self.executor_mode = ExecutorMode::Simple;
         self.print_report = true;
-        while !self.execute()? {}
+        self.run_without_events()
+    }
+
+    /// Runs the program to its end in [`ExecutorMode::Simple`]: on the native producer when
+    /// it takes the program, in the interpreter otherwise.
+    fn run_without_events(&mut self) -> Result<(), ExecutionError> {
+        if !self.run_on_producer()? {
+            while !self.execute()? {}
+        }
         Ok(())
+    }
+
+    /// Runs the whole program on the native minimal-trace producer and drops the chunks it
+    /// emits, returning `false` (with the executor untouched) when the producer does not
+    /// take the program. The producer needs the minimal-trace configuration, so a collector
+    /// and the flat memory are installed for the run; the flat memory stays, as after
+    /// [`Self::execute_minimal`].
+    fn run_on_producer(&mut self) -> Result<bool, ExecutionError> {
+        if self.state.global_clk != 0
+            || self.minimal_trace_collector.is_some()
+            || self.flat_mem.is_some()
+        {
+            return Ok(false);
+        }
+        let Ok(flat) = crate::flat_mem::FlatMem::new() else {
+            return Ok(false);
+        };
+        self.flat_mem = Some(Box::new(flat));
+        self.minimal_trace_collector = Some(crate::minimal_trace::MinimalTrace::default());
+        if !crate::jit_producer::available(self) {
+            self.flat_mem = None;
+            self.minimal_trace_collector = None;
+            return Ok(false);
+        }
+        let emit_global_memory_events = self.emit_global_memory_events;
+        let result = loop {
+            match self.execute_minimal() {
+                Ok(done) => {
+                    drop(self.drain_sealed_chunks());
+                    if done {
+                        break Ok(true);
+                    }
+                }
+                Err(e) => break Err(e),
+            }
+        };
+        self.minimal_trace_collector = None;
+        self.recording_chunk_mem_reads = Vec::new();
+        self.emit_global_memory_events = emit_global_memory_events;
+        result
     }
 
     /// Runs the whole program with [`Self::run_fast`] and returns the header of a
