@@ -6,7 +6,7 @@ The `zkm_sdk` crate provides the tools for proof generation. Its `ProverClient` 
 - generate proofs with `prove()`;
 - verify proofs with `verify()`.
 
-When generating Groth16 or PLONK proofs, the `ProverClient` downloads the circuit artifacts of the current release (the proving key from the trusted setup, the verifying key and the Solidity verifier) on first use with `try_install_circuit_artifacts()`, and caches them in `~/.zkm/circuits/{groth16,plonk}/<version>` (for example `v2.1.0`).
+When generating Groth16 or PLONK proofs, the `ProverClient` downloads the circuit artifacts of the current release (the proving key from the trusted setup, the verifying key and the Solidity verifier) on first use with `try_install_circuit_artifacts()`, and caches them in `~/.zkm/circuits/{groth16,plonk}/<version>` (for example `v2.1.0`). An installed directory is used only when its verifying key is byte for byte the key in the source tree ([`crates/verifier/bn254-vk`](https://github.com/ProjectZKM/Ziren/tree/main/crates/verifier/bn254-vk)); any other key is refused.
 
 ## Example: [Fibonacci](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci/host/src/main.rs)
 
