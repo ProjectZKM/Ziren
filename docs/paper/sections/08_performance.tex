@@ -10,9 +10,9 @@ We evaluate \emph{instruction efficiency}, the committed area and bus interactio
 
 \paragraph{Hardware.} NVIDIA RTX~5090 GPUs (32\,GB) in a virtual machine with eight of them, 124 vCPUs of AMD EPYC 9355 and 925\,GB of memory, of which two or four GPUs are used, with 36 host CPUs for the four-GPU run and 32 for the two-GPU run. The GPU backend is a separate CUDA implementation of the same protocol.
 
-\paragraph{Configuration.}\label{sec:perf-revision} Every timing and proof size of this section is of the configuration Sections~\ref{sec:architecture}--\ref{sec:security} describe: the degree-five extension, the schedules of \S\ref{sec:iopp-commit}, solved for at least 128 bits per component, and the levels of \S\ref{sec:iopp-soundness}, the global challenge with its eight-lane chain and grouped global proofs (\S\ref{sec:air-global}), the memory argument of \S\ref{sec:air-memory}, the $2^{20}$ row cube of the recursion and shrink machines (\S\ref{sec:pcs-geometry}) and the 256-bit word chips (\S\ref{sec:ext-syscall}).
+\paragraph{Configuration.}\label{sec:perf-revision} Every timing and proof size of this section is of \Ziren{}~2.1, the configuration \S\S\ref{sec:architecture}--\ref{sec:security} describe: the degree-five extension, the schedules of \S\ref{sec:iopp-commit}, solved for at least 128 bits per component, and the levels of \S\ref{sec:iopp-soundness}, the global challenge with its eight-lane chain and grouped global proofs (\S\ref{sec:air-global}), the memory argument of \S\ref{sec:air-memory}, the $2^{20}$ row cube of the recursion and shrink machines (\S\ref{sec:pcs-geometry}) and the 256-bit word chips (\S\ref{sec:ext-syscall}). No other configuration is measured, so the tables do not repeat it.
 
-\paragraph{Metrics and protocol.} \emph{Trace area} (\S\ref{sec:prelim-chips}) is counted when a shard closes. \emph{Proving time} runs from the prove request to the compressed proof, over shard proving and recursion, and excludes the client's execution and verification. Blocks are proved one at a time, and every compressed proof was checked by a native verifier with its recursion keys checked against the allowlist.
+\paragraph{Metrics and protocol.} \emph{Trace area} (\S\ref{sec:prelim-chips}) is counted when a shard closes. \emph{Proving time} runs from the request to prove a block to its compressed proof, covering shard proving and recursion, and excludes the host's native execution of the block and the verification of the proof. Blocks are proved one at a time, and every compressed proof was checked by a native verifier with its recursion keys checked against the allowlist.
 
 \subsection{Instruction efficiency}
 \label{sec:perf-estimate}
@@ -51,7 +51,7 @@ Division & 28 & 131 & 159 & 16 & 44 & 60 \\
 \paragraph{Per block.}\label{sec:perf-profile} A block costs more per instruction than its rows' single-row costs, because of the per-shard memory-argument rows: every word a shard touches costs an entry of the shard-boundary chip in that shard.
 % Committed cells and (row, interaction) pairs of a block, in all and per executed instruction, to be measured on the current chips.
 
-\paragraph{Where the columns go.}\label{sec:perf-changes} Two quantities set the cost of a row: trace cells, for the commitment and the constraint argument, and (row, interaction) pairs, for the bus argument. A store takes the word it writes from the register access of the same row, and a taken branch or jump proves its target addition on the word it sends on the state bus, constraining only the carries. A register access witnesses no limb of its timestamp difference: the register shadow-read chip keeps the difference below $2^{16}$ (\S\ref{sec:air-memory}), so the access is five columns and one lookup. The program fetch sends the chip's own selector expression in place of an opcode column, which the chip already constrains. The memory-instruction and branch chips omit the frame's byte check of the destination word, which a load copies from memory bytes and a branch or store does not write, so their frame carries 11 interactions. An addition row is thus 32 cells and 16 interactions, a word store 45 and 20, and a branch 49 and at most 18 (Table~\ref{tab:estimate}).
+\paragraph{Narrowing the common rows.}\label{sec:perf-changes} Two quantities set the cost of a row: trace cells, for the commitment and the constraint argument, and (row, interaction) pairs, for the bus argument. A store takes the word it writes from the register access of the same row, and a taken branch or jump proves its target addition on the word it sends on the state bus, constraining only the carries. A register access witnesses no limb of its timestamp difference: the register shadow-read chip keeps the difference below $2^{16}$ (\S\ref{sec:air-memory}), so the access is five columns and one lookup. The program fetch sends the chip's own selector expression in place of an opcode column, which the chip already constrains. The memory-instruction and branch chips omit the frame's byte check of the destination word, which a load copies from memory bytes and a branch or store does not write, so their frame carries 11 interactions. An addition row is thus 32 cells and 16 interactions, a word store 45 and 20, and a branch 49 and at most 18 (Table~\ref{tab:estimate}).
 
 \subsection{Proving efficiency}
 \label{sec:perf-prover}
@@ -64,59 +64,37 @@ Division & 28 & 131 & 159 & 16 & 44 & 60 \\
 % Layer order of the lookup circuit, shard size and the univariate skip to be measured on the current chips.
 % Scaling across devices (sec:perf-scaling): table tab:cards and figure fig:scaling, to be measured at 128 bits on two and four GPUs.
 
-\paragraph{Live blocks.}\label{sec:perf-live} On 3 December 2026 the 128-bit configuration proved Ethereum mainnet blocks as they were produced, one block at a time, every compressed proof verified with allowlist membership checked and no GPU memory allocation retried. The run uses the 256-bit word chips (nineteen system calls on 32-byte words, proved by nine core chips) and a Reth guest that calls them. Table~\ref{tab:live} gives the first 100 proved blocks per GPU count (blocks the source skipped are not counted), after three warm-up blocks; the two runs proved at the same time on one host, on GPUs of their own. On two GPUs the time follows the block size: 6.57\,s on average under 150\,M cycles (38 blocks), 9.49\,s from 150\,M to 250\,M (53), 13.22\,s from 250\,M to 400\,M (8) and 17.97\,s above 400\,M (1); on four GPUs 4.32\,s (39), 5.77\,s (53) and 7.94\,s (8) in the first three ranges.
+\paragraph{Live blocks.}\label{sec:perf-live} \Ziren{} proved Ethereum mainnet blocks as they were produced, one block at a time, every compressed proof verified with allowlist membership checked, and no GPU memory allocation was retried. The Reth guest calls the nineteen system calls on 32-byte words, which nine core chips prove (\S\ref{sec:ext-syscall}). Table~\ref{tab:live} gives, in its Reth columns, the first 100 proved blocks per GPU count (blocks that the block source did not deliver are not counted), after three warm-up blocks; the two runs proved at the same time on one host, on GPUs of their own. On two GPUs the time follows the block size: 6.57\,s on average under 150\,M cycles (38 blocks), 9.49\,s from 150\,M to 250\,M (53), 13.22\,s from 250\,M to 400\,M (8) and 17.97\,s above 400\,M (1); on four GPUs 4.32\,s (39), 5.77\,s (53) and 7.94\,s (8) in the first three ranges.
 
 \begin{table}[t]
 \centering
-\caption{Live Ethereum mainnet blocks in the 128-bit configuration with the 256-bit word chips, the first 100 proved blocks per GPU count, 3 December 2026. Proving time in seconds.}
+\small
+\caption{Ethereum mainnet blocks proved one at a time with the two guests; times in seconds. Reth: the first 100 live blocks proved per GPU count (26\,546\,214--26\,546\,315 on two GPUs, 26\,546\,229--26\,546\,328 on four). Geth: blocks 26\,568\,561--26\,568\,578 in two trials, each proving the 18 blocks in order; a time is the per-block mean of the two trials. The first block of each Geth trial includes building the recursion programs of shapes not yet seen, and is the slowest block on four and on eight GPUs. Eighteen blocks give no tail percentiles.}
 \label{tab:live}
-\begin{tabular}{lrr}
+\begin{tabular}{@{}lrrrrr@{}}
 \toprule
- & 4 GPUs, 36 CPUs & 2 GPUs, 32 CPUs \\
+ & \multicolumn{2}{c}{Reth, live} & \multicolumn{3}{c}{Geth} \\
+\cmidrule(lr){2-3}\cmidrule(l){4-6}
+ & 2 GPUs & 4 GPUs & 2 GPUs & 4 GPUs & 8 GPUs \\
 \midrule
-blocks & 26\,546\,229--26\,546\,328 & 26\,546\,214--26\,546\,315 \\
-mean guest cycles & 173\,M & 173\,M \\
-mean / median & 5.38 / 5.31 & 8.76 / 8.71 \\
-p90 / p99 / max & 6.60 / 8.63 / 9.32 & 11.26 / 16.08 / 17.97 \\
-proved within 12\,s & 100 & 91 \\
+blocks & 100 & 100 & 18 & 18 & 18 \\
+host CPUs & 32 & 36 & 18 & 36 & 72 \\
+guest cycles per block (mean) & 173\,M & 173\,M & 1.20\,G & 1.20\,G & 1.20\,G \\
+proving time, mean & 8.76 & 5.38 & 32.8 & 18.6 & 11.7 \\
+proving time, median & 8.71 & 5.31 & 31.5 & 17.1 & 10.3 \\
+proving time, p90 / p99 & 11.26 / 16.08 & 6.60 / 8.63 & & & \\
+proving time, slowest & 17.97 & 9.32 & 53.2 & 29.5 & 27.8 \\
+cycles per second & 19.7\,M & 32.2\,M & 36.6\,M & 64.6\,M & 103.0\,M \\
+proved within 12\,s & 91\,\% & 100\,\% & 5.6\,\% & 11.1\,\% & 66.7\,\% \\
 \bottomrule
 \end{tabular}
 \end{table}
 
 % Cost of the global proofs per block to be measured on the current chips.
 
-\paragraph{The Geth guest.}\label{sec:perf-eight}\label{sec:perf-clients} The Geth guest is the client's stateless block keeper compiled with Go for 32-bit MIPS, a build of the client's current upstream source in which the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's \texttt{MULMOD} and the modular exponentiation precompile run on the system calls of \S\ref{sec:ext-syscall}. Every such call keeps one operand of a modular product below the modulus and every field input below its prime, the precondition under which the chips of \S\ref{sec:ext-syscall} prove the call. Table~\ref{tab:geth} gives 14 consecutive mainnet blocks proved one at a time on four and on two GPUs, two passes per block. On four GPUs the guest runs at 36.8\,M cycles per second of proving time, against the Reth guest's 32.2\,M on its live blocks (Table~\ref{tab:live}), at a mean of 35.9\,s per block, because its blocks are larger: 1.32\,G cycles on average against 173\,M. The time is not proportional to the cycles: block 26\,541\,033, at 372\,M cycles, takes 16.5\,s, and block 26\,541\,034, at 1.70\,G, takes 39.4\,s. Against the earlier build of the same guest, which leaves more of this arithmetic in software, the 14 blocks take 17.95\,G cycles instead of 48.67\,G and the 12 blocks of Table~\ref{tab:geth} 431\,s of proving instead of 824\,s, a ratio of 0.52 on four GPUs. On two GPUs the 12 blocks take 592\,s, a mean of 49.4\,s per block at 26.8\,M cycles per second, against 1\,319\,s with the earlier build, a ratio of 0.45: with fewer GPUs a larger share of a block's time follows its cycles.
+\paragraph{The Geth guest.}\label{sec:perf-eight}\label{sec:perf-clients} The Geth guest is the client's stateless block keeper compiled with Go for 32-bit MIPS from a fork of the client's current source, in which the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's \texttt{MULMOD} and the modular exponentiation precompile run on the system calls of \S\ref{sec:ext-syscall}, and the keeper decodes the witness in place and each trie node in one pass, and recovers transaction senders with the curve system calls. Every such call keeps one operand of a modular product below the modulus and every field input below its prime, the precondition under which the chips of \S\ref{sec:ext-syscall} prove the call. The Geth columns of Table~\ref{tab:live} summarise 18 consecutive mainnet blocks proved one at a time on two, four and eight GPUs in two trials, each proving the 18 blocks in order; every block passes the guest's own state check and every proof verifies. On four GPUs the guest runs at 64.6\,M cycles per second of proving time, against the Reth guest's 32.2\,M on its live blocks, at a mean of 18.6\,s per block, because its blocks are larger: 1.20\,G cycles on average against 173\,M. Past the first block of a trial, which also builds recursion programs, the time follows the cycles: a block above 0.9\,G cycles takes 24.9 to 28.6\,s per G cycles on two GPUs, 13.6 to 15.7\,s on four and 7.6 to 10.1\,s on eight. Doubling the GPUs takes 0.57 of the time from two to four and 0.63 from four to eight. Eight GPUs prove 67\,\% of the blocks within a 12\,s slot, at a mean of 11.7\,s per block, but every block above 1.6\,G cycles takes 13.9 to 16.2\,s, so the Geth guest is not yet proved in real time. Against the earlier build of the same guest, which leaves this arithmetic in software and decodes with the client's own routines, the blocks take 21.65\,G cycles instead of 48.38\,G, and proving takes 0.53 of the time on four GPUs and 0.49 on two (the earlier build, proved by the same prover in alternating trials, takes a mean of 35.4\,s and 67.6\,s per block; it was not run on eight GPUs); the system calls account for the cut to 24.55\,G and the keeper's decoding and sender recovery for the remaining 11.8\,\%. The earlier build proves more cycles per second, 76.0\,M against 64.6\,M on four GPUs: a system call is one cycle however much chip work it starts, and the current build makes more of them.
 
-\begin{table}[t]
-\centering
-\caption{Ethereum mainnet blocks 26\,541\,023--26\,541\,037 proved with the Geth guest on four and on two GPUs in the 128-bit configuration, one block at a time; each time is the mean of two passes. Block 26\,541\,025 is left out because its witness fails the guest's own state check, and blocks 26\,541\,031 and 26\,541\,032 because one of their four-GPU runs failed or followed a server restart (\S\ref{sec:perf-threats}); their cycles are still counted in the total. The first block of each pass includes building the recursion programs of shapes not yet seen.}
-\label{tab:geth}
-\begin{tabular}{@{}lrrr@{}}
-\toprule
- & & \multicolumn{2}{c}{proving time (s)} \\
-\cmidrule(l){3-4}
-block & guest cycles & 4 GPUs & 2 GPUs \\
-\midrule
-26\,541\,023 & 1.25\,G & 72.2 & 83.2 \\
-26\,541\,024 & 1.55\,G & 37.2 & 53.4 \\
-26\,541\,026 & 1.20\,G & 30.5 & 41.0 \\
-26\,541\,027 & 1.96\,G & 44.2 & 63.5 \\
-26\,541\,028 & 1.87\,G & 39.9 & 63.5 \\
-26\,541\,029 & 1.31\,G & 30.5 & 45.1 \\
-26\,541\,030 & 1.30\,G & 33.2 & 46.6 \\
-26\,541\,033 & 0.37\,G & 16.5 & 17.4 \\
-26\,541\,034 & 1.70\,G & 39.4 & 56.9 \\
-26\,541\,035 & 0.96\,G & 26.9 & 36.2 \\
-26\,541\,036 & 0.92\,G & 25.3 & 34.5 \\
-26\,541\,037 & 1.50\,G & 35.3 & 51.1 \\
-\midrule
-12 blocks & 15.87\,G & 431.1 & 592.4 \\
-14 blocks, cycles only & 17.95\,G & & \\
-\bottomrule
-\end{tabular}
-\end{table}
-
-\paragraph{The host.}\label{sec:perf-emu}\label{sec:perf-host} On one core of the host the executor runs block 25\,955\,640 at 198\,MHz when it compiles the guest and at 14.6\,MHz when it interprets it and records the events a trace needs. When one host feeds several GPUs, each shard is re-executed by the worker that proves it (\S\ref{sec:arch-execution}).
+\paragraph{The host.}\label{sec:perf-emu}\label{sec:perf-host} On one core of the host the executor runs block 25\,955\,640 at 198\,MHz when it compiles the guest and at 14.6\,MHz when it interprets it and records the events a trace needs. When one host serves several GPUs, each shard is re-executed for the GPU that proves it (\S\ref{sec:arch-execution}).
 
 % Prover cost of the soundness target, grinding against queries, to be measured on the current chips.
 
@@ -128,12 +106,12 @@ The published object is the compressed proof at the root of the tree, whose size
 \[
   t_0 \cdot \big(\text{stripes} \cdot 2^{k_0} + \text{roots} \cdot \log_2(\text{leaves}) \cdot |\text{digest}|\big) + \textstyle\sum_{i \ge 1} t_i \cdot (\text{folded leaf} + \text{path}),
 \]
-with $t_i$ the queries of round $i$ and $k_0$ the first folding factor. A lower rate cuts every round's queries at a prover cost that grows as $1/\rho$; each bit of grinding removes about one bit's worth of queries at a doubling of the proof-of-work search; and a smaller $k_0$ narrows every first-round leaf. These parameters need to apply only to the published proof: the core shards and every recursion node below the root keep the schedule tuned for prover time, and the root alone, a compose of arity one whose committed area is the same for every tree (\S\ref{sec:argument-block}), proves under the compress schedule of Table~\ref{tab:whir-schedule}. That schedule opens $45 \cdot 2^{2}$ values per stripe in the first oracle against $256 \cdot 2^{3}$ for the core schedule, under a tenth, with every component of both at 128 bits or more (Table~\ref{tab:components}), for 14 to 27 bits of grinding on each of its challenges, paid once per proof.
+with $t_i$ the queries of round $i$ and $k_0$ the first folding factor. A lower rate cuts every round's queries at a prover cost that grows as $1/\rho$; each bit of grinding removes about one bit's worth of queries at a doubling of the proof-of-work search; and a smaller $k_0$ narrows every first-round leaf. These parameters need to apply only to the published proof, so only the root, a compose node of arity one whose committed area is the same for every tree (\S\ref{sec:argument-block}), proves under the compress schedule of Table~\ref{tab:whir-schedule}; the core shards and the recursion nodes below it keep the core schedule (\S\ref{sec:iopp-commit}). That schedule opens $45 \cdot 2^{2}$ values per stripe in the first oracle against $256 \cdot 2^{3}$ for the core schedule, under a tenth, with every component of both at 128 bits or more (Table~\ref{tab:components}), for 14 to 27 bits of grinding on each of its challenges, paid once per proof.
 
-In the 128-bit configuration the compressed proof is 270\,477 bytes (264\,KiB) for every guest program and execution length.
+The compressed proof is 270\,477 bytes (264\,KiB).
 % Native verification time of the current compressed proof, with the allowlist checks enabled, to be measured.
 
 \subsection{Threats to validity}
 \label{sec:perf-threats}
 
-\emph{Internal.} The two live runs proved at the same time on one host, sharing its CPUs and memory, with different host CPU counts and partly different blocks, so the ratio of their means is not a scaling measurement, and each may be slower than it would be alone. In the Geth runs a four-GPU prover needs about 390\,GB of host memory, more than the GPUs' NUMA node had free, so 41--59\% of it was on the other node in every pass, for both builds of the guest alike; and one of the 56 proofs of those runs failed in a leaf recursion node with an extension-field division by zero, a fault eight further proofs of the same block did not reproduce. \emph{External.} The workload is Ethereum block execution, and other guests have different instruction mixes; one GPU model is used.
+\emph{Internal.} The two live runs proved at the same time on one host, sharing its CPUs and memory, with different host CPU counts and partly different blocks, so the ratio of their means is not a scaling measurement, and each may be slower than it would be alone. In the Geth runs 39--56\% of a prover's host memory was on the other NUMA node in every trial, for both builds of the guest alike. \emph{External.} The workload is Ethereum block execution, and other guests have different instruction mixes; one GPU model is used.
