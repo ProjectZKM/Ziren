@@ -345,6 +345,12 @@ fn cached_producer(exec: &mut Executor<'_>) -> Option<(Arc<JitFunction>, Arc<[u3
     }
 }
 
+/// Whether [`run`] takes the executor's program from its current state: the
+/// configuration is the producer's and the program has a producer.
+pub(crate) fn available(exec: &mut Executor<'_>) -> bool {
+    eligible(exec) && cached_producer(exec).is_some()
+}
+
 fn build(exec: &Executor<'_>) -> Built {
     const _: () = assert!(
         <MipsAirId as enum_map::Enum>::LENGTH <= PRODUCER_HEIGHT_SLOTS,

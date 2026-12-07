@@ -1,7 +1,18 @@
 //! The errors `run_fast` reports for a guest that traps, calls an unknown syscall, exits
-//! with a code, or makes a syscall inside an unconstrained block.
+//! with a code, or makes a syscall inside an unconstrained block: the same on the native
+//! producer and in the interpreter.
 use zkm_core_executor::{ExecutionError, Executor, Instruction, Opcode, Program, Register};
 use zkm_pcs::ZKMCoreOpts;
+
+/// `run_fast` on the engine it picks (the native producer where there is one) and in the
+/// interpreter.
+fn on_both_engines(program: &Program) -> [(&'static str, Result<(), ExecutionError>); 2] {
+    [("default engine", false), ("interpreter", true)].map(|(engine, interpreter)| {
+        let mut runtime = Executor::new(program.clone(), ZKMCoreOpts::default());
+        runtime.force_interpreter = interpreter;
+        (engine, runtime.run_fast())
+    })
+}
 
 /// `t0 = 7; teq t0, t0` (what Go's `UNDEF` is: `teq $0, $0`), then instructions that must
 /// never run.
@@ -25,9 +36,9 @@ fn trapping_program() -> Program {
 
 #[test]
 fn teq_trap_is_an_error() {
-    let mut runtime = Executor::new(trapping_program(), ZKMCoreOpts::default());
-    let err = runtime.run_fast().unwrap_err();
-    assert!(matches!(err, ExecutionError::ExceptionOrTrap()), "{err:?}");
+    for (engine, res) in on_both_engines(&trapping_program()) {
+        assert!(matches!(res, Err(ExecutionError::ExceptionOrTrap())), "{engine}: {res:?}");
+    }
 }
 
 /// A syscall code no handler serves.
@@ -62,9 +73,12 @@ fn unknown_syscall_program() -> Program {
 /// A syscall with no handler is `UnsupportedSyscall`.
 #[test]
 fn unknown_syscall_is_an_error() {
-    let mut runtime = Executor::new(unknown_syscall_program(), ZKMCoreOpts::default());
-    let res = runtime.run_fast();
-    assert!(matches!(res, Err(ExecutionError::UnsupportedSyscall(UNKNOWN_SYSCALL))), "{res:?}");
+    for (engine, res) in on_both_engines(&unknown_syscall_program()) {
+        assert!(
+            matches!(res, Err(ExecutionError::UnsupportedSyscall(UNKNOWN_SYSCALL))),
+            "{engine}: {res:?}"
+        );
+    }
 }
 
 /// `exit_group` (Linux syscall 4246).
@@ -111,14 +125,14 @@ fn exit_group_program(exit_code: u32) -> Program {
 #[test]
 fn exit_group_halts() {
     for (exit_code, expected) in [(0, Ok(())), (3, Err(3))] {
-        let mut runtime = Executor::new(exit_group_program(exit_code), ZKMCoreOpts::default());
-        let res = runtime.run_fast();
-        match expected {
-            Ok(()) => assert!(res.is_ok(), "exit_group({exit_code}): {res:?}"),
-            Err(code) => assert!(
-                matches!(res, Err(ExecutionError::HaltWithNonZeroExitCode(c)) if c == code),
-                "exit_group({exit_code}): {res:?}"
-            ),
+        for (engine, res) in on_both_engines(&exit_group_program(exit_code)) {
+            match expected {
+                Ok(()) => assert!(res.is_ok(), "{engine}, exit_group({exit_code}): {res:?}"),
+                Err(code) => assert!(
+                    matches!(res, Err(ExecutionError::HaltWithNonZeroExitCode(c)) if c == code),
+                    "{engine}, exit_group({exit_code}): {res:?}"
+                ),
+            }
         }
     }
 }
@@ -153,10 +167,10 @@ fn syscall_in_unconstrained_program() -> Program {
 /// other syscall is `InvalidSyscallUsage`.
 #[test]
 fn syscall_in_unconstrained_block_is_an_error() {
-    let mut runtime = Executor::new(syscall_in_unconstrained_program(), ZKMCoreOpts::default());
-    let res = runtime.run_fast();
-    assert!(
-        matches!(res, Err(ExecutionError::InvalidSyscallUsage(c)) if c == SYS_HALT as u64),
-        "{res:?}"
-    );
+    for (engine, res) in on_both_engines(&syscall_in_unconstrained_program()) {
+        assert!(
+            matches!(res, Err(ExecutionError::InvalidSyscallUsage(c)) if c == SYS_HALT as u64),
+            "{engine}: {res:?}"
+        );
+    }
 }

@@ -31,7 +31,9 @@
 //! The chunks the producer emits are byte-identical to the interpreter's
 //! (`tests::producer_matches_interpreter_*`); the parent's `execute_minimal`
 //! uses it whenever the executor is in the plain minimal-trace configuration
-//! (see `platform::eligible`), with no switch.
+//! (see `platform::eligible`), with no switch. [`crate::Executor::run_fast`] puts a
+//! fresh executor into that configuration and drops the chunks, so an
+//! execute-only run takes the same native path, bound checks included.
 //!
 //! Known, deliberate divergences from the interpreter (none reachable by a
 //! well-formed guest): a taken branch to pc 0
@@ -63,7 +65,13 @@ pub static PRODUCER_BAILS: std::sync::atomic::AtomicUsize = std::sync::atomic::A
 mod platform;
 
 #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-pub(crate) use platform::run;
+pub(crate) use platform::{available, run};
+
+/// No native producer on this platform.
+#[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
+pub(crate) fn available(_exec: &mut Executor<'_>) -> bool {
+    false
+}
 
 /// No native producer on this platform: the interpreter runs everything.
 #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]

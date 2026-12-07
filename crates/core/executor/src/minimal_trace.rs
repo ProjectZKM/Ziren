@@ -23,9 +23,9 @@
 //! This module defines [`MinimalTrace`] and [`TraceChunk`], shaped for the
 //! MIPS register width and the Ziren executor's state layout.
 //!
-//! The checkpoint pass (`run_fast_capture_whole_program_chunk`) runs in the
-//! interpreter and the consumer reconstructs full `ExecutionRecord`s
-//! byte-identically via `trace_checkpoint`.
+//! The checkpoint pass (`run_fast_capture_whole_program_chunk`) runs the
+//! program once without events and the consumer reconstructs full
+//! `ExecutionRecord`s byte-identically via `trace_checkpoint`.
 //!
 //! TraceChunk layout notes:
 //! - MIPS has 32 GPRs plus HI / LO / BRK / HEAP (36 slots in
