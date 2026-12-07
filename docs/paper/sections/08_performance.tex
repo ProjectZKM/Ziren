@@ -85,11 +85,11 @@ proved within 12\,s & 100\,\% & 91\,\% \\
 
 % Cost of the global proofs per block to be measured on the current chips.
 
-\paragraph{The Geth guest.}\label{sec:perf-eight}\label{sec:perf-clients} The Geth guest is the client's stateless block keeper compiled with Go for 32-bit MIPS from the client's current source, in which the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's \texttt{MULMOD} and the modular exponentiation precompile run on the system calls of \S\ref{sec:ext-syscall}. Every such call keeps one operand of a modular product below the modulus and every field input below its prime, the precondition under which the chips of \S\ref{sec:ext-syscall} prove the call. Table~\ref{tab:geth} summarises 18 consecutive mainnet blocks proved one at a time on two, four and eight GPUs in two trials, each proving the 18 blocks in order; every block passes the guest's own state check and every proof verifies. On four GPUs the guest runs at 70.3\,M cycles per second of proving time, against the Reth guest's 32.2\,M on its live blocks (Table~\ref{tab:live}), at a mean of 19.4\,s per block, because its blocks are larger: 1.36\,G cycles on average against 173\,M. Past the first block of a trial, which also builds recursion programs, the time follows the cycles: a block above 0.7\,G cycles takes 24.0 to 26.5\,s per G cycles on two GPUs, 12.6 to 14.4\,s on four and 7.3 to 9.6\,s on eight. Doubling the GPUs takes 0.55 of the time from two to four and 0.65 from four to eight. Eight GPUs prove 61\,\% of the blocks within a 12\,s slot, at a mean of 12.5\,s per block, but every block above 1.8\,G cycles takes 14.9 to 18.6\,s, so the Geth guest is not yet proved in real time. Against the earlier build of the same guest, which leaves more of this arithmetic in software, the blocks take 24.55\,G cycles instead of 48.38\,G, and proving takes 0.57 of the time on four GPUs and 0.55 on two. The earlier build proves more cycles per second, 78.8\,M against 70.3\,M on four GPUs: a system call is one cycle however much chip work it starts, and the current build makes more of them.
+\paragraph{The Geth guest.}\label{sec:perf-eight}\label{sec:perf-clients} The Geth guest is the client's stateless block keeper compiled with Go for 32-bit MIPS from a fork of the client's current source, in which the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's \texttt{MULMOD} and the modular exponentiation precompile run on the system calls of \S\ref{sec:ext-syscall}, and the keeper decodes the witness in place and each trie node in one pass, and recovers transaction senders with the curve system calls. Every such call keeps one operand of a modular product below the modulus and every field input below its prime, the precondition under which the chips of \S\ref{sec:ext-syscall} prove the call. Table~\ref{tab:geth} summarises 18 consecutive mainnet blocks proved one at a time on two, four and eight GPUs in two trials, each proving the 18 blocks in order; every block passes the guest's own state check and every proof verifies. On four GPUs the guest runs at 64.6\,M cycles per second of proving time, against the Reth guest's 32.2\,M on its live blocks (Table~\ref{tab:live}), at a mean of 18.6\,s per block, because its blocks are larger: 1.20\,G cycles on average against 173\,M. Past the first block of a trial, which also builds recursion programs, the time follows the cycles: a block above 0.9\,G cycles takes 24.9 to 28.6\,s per G cycles on two GPUs, 13.6 to 15.7\,s on four and 7.6 to 10.1\,s on eight. Doubling the GPUs takes 0.57 of the time from two to four and 0.63 from four to eight. Eight GPUs prove 67\,\% of the blocks within a 12\,s slot, at a mean of 11.7\,s per block, but every block above 1.6\,G cycles takes 13.9 to 16.2\,s, so the Geth guest is not yet proved in real time. Against the earlier build of the same guest, which leaves this arithmetic in software and decodes with the client's own routines, the blocks take 21.65\,G cycles instead of 48.38\,G, and proving takes 0.53 of the time on four GPUs and 0.49 on two; the system calls account for the cut to 24.55\,G and the keeper's decoding and sender recovery for the remaining 11.8\,\%. The earlier build proves more cycles per second, 76.0\,M against 64.6\,M on four GPUs: a system call is one cycle however much chip work it starts, and the current build makes more of them.
 
 \begin{table}[t]
 \centering
-\caption{The Geth guest on Ethereum mainnet blocks 26\,568\,561--26\,568\,578, proved one block at a time, in two trials, each proving the blocks in order; times are of the per-block mean of the two trials. The earlier build is the same guest with more of its arithmetic in software; it was not run on eight GPUs. The first block of each trial includes building the recursion programs of shapes not yet seen, and is the slowest block on four and on eight GPUs.}
+\caption{The Geth guest on Ethereum mainnet blocks 26\,568\,561--26\,568\,578, proved one block at a time, in two trials, each proving the blocks in order; times are of the per-block mean of the two trials. The earlier build is the same guest with this arithmetic in software and the client's own decoding; it was not run on eight GPUs. The two builds were proved by the same prover in alternating trials. The first block of each trial includes building the recursion programs of shapes not yet seen, and is the current build's slowest block on four and on eight GPUs.}
 \label{tab:geth}
 \begin{tabular}{@{}lrrrrr@{}}
 \toprule
@@ -97,13 +97,13 @@ proved within 12\,s & 100\,\% & 91\,\% \\
 \cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(l){6-6}
  & earlier & current & earlier & current & current \\
 \midrule
-guest cycles per block (mean) & 2.69\,G & 1.36\,G & 2.69\,G & 1.36\,G & 1.36\,G \\
-proving time, mean (s) & 65.0 & 35.4 & 34.1 & 19.4 & 12.5 \\
-proving time, median (s) & 46.7 & 32.0 & 28.8 & 17.9 & 10.8 \\
-proving time, slowest (s) & 130.2 & 58.1 & 66.2 & 30.7 & 29.3 \\
-cycles per second & 41.4\,M & 38.5\,M & 78.8\,M & 70.3\,M & 108.9\,M \\
-proved within 12\,s & 5.6\,\% & 5.6\,\% & 5.6\,\% & 11.1\,\% & 61.1\,\% \\
-time against the earlier build & & 0.55 & & 0.57 & \\
+guest cycles per block (mean) & 2.69\,G & 1.20\,G & 2.69\,G & 1.20\,G & 1.20\,G \\
+proving time, mean (s) & 67.6 & 32.8 & 35.4 & 18.6 & 11.7 \\
+proving time, median (s) & 48.1 & 31.5 & 29.8 & 17.1 & 10.3 \\
+proving time, slowest (s) & 133.6 & 53.2 & 67.6 & 29.5 & 27.8 \\
+cycles per second & 39.8\,M & 36.6\,M & 76.0\,M & 64.6\,M & 103.0\,M \\
+proved within 12\,s & 5.6\,\% & 5.6\,\% & 5.6\,\% & 11.1\,\% & 66.7\,\% \\
+time against the earlier build & & 0.49 & & 0.53 & \\
 \bottomrule
 \end{tabular}
 \end{table}

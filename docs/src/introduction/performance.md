@@ -1,6 +1,6 @@
 # Performance
 
-Ziren 2.1 proves with at least 128 bits of soundness for every component of every proof stage (see [STARK Protocol](../design/stark.md)). It proved live Ethereum mainnet blocks with the Reth guest on 3 December 2026 in a mean of **5.38 s per block on four RTX 5090 GPUs** and **8.76 s on two**, and Geth blocks of 1.32 G cycles in 35.9 s on four. Its compressed proof is **270,477 bytes (264 KiB)** for every program. The workloads and measurement conditions are detailed below.
+Ziren 2.1 proves with at least 128 bits of soundness for every component of every proof stage (see [STARK Protocol](../design/stark.md)). It proved live Ethereum mainnet blocks with the Reth guest on 3 December 2026 in a mean of **5.38 s per block on four RTX 5090 GPUs** and **8.76 s on two**, and Geth blocks of 1.20 G cycles in 18.6 s on four. Its compressed proof is **270,477 bytes (264 KiB)** for every program. The workloads and measurement conditions are detailed below.
 
 ## Metrics
 
@@ -59,31 +59,31 @@ On two GPUs the time follows the block size: 6.57 s on average under 150 M cycle
 
 #### Two execution clients
 
-Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Geth guest is built from the client's current upstream source, with the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's `MULMOD` and the modular exponentiation precompile running on the 256-bit word syscalls. The table gives 18 consecutive mainnet blocks on eight, four and two GPUs, each the mean of two trials, proved one block at a time; every block passes the guest's own state check and every proof verifies. The first block of each pass also carries the server's warm-up.
+Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Geth guest is built from [ProjectZKM's fork](https://github.com/ProjectZKM/go-ethereum) of the client's current source, with the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's `MULMOD` and the modular exponentiation precompile running on the 256-bit word syscalls, and a keeper that decodes the witness in place and each trie node in one pass, and recovers transaction senders with the curve syscalls. The keeper example builds the upstream client unless `GETH_DIR` points at a checkout of the fork. The table gives 18 consecutive mainnet blocks on eight, four and two GPUs, each the mean of two trials, proved one block at a time; every block passes the guest's own state check and every proof verifies. The first block of each pass also carries the server's warm-up.
 
 | Block | Guest cycles | 8 GPUs (s) | 4 GPUs (s) | 2 GPUs (s) |
 |---|---:|---:|---:|---:|
-| 26,568,561 | 0.79 G | 29.3 | 30.7 | 32.8 |
-| 26,568,562 | 2.24 G | 18.6 | 30.4 | 58.1 |
-| 26,568,563 | 1.84 G | 14.9 | 24.3 | 47.5 |
-| 26,568,564 | 1.14 G | 9.8 | 15.3 | 28.7 |
-| 26,568,565 | 1.36 G | 13.1 | 19.6 | 36.1 |
-| 26,568,566 | 0.20 G | 3.8 | 4.4 | 7.5 |
-| 26,568,567 | 2.11 G | 16.3 | 27.2 | 52.0 |
-| 26,568,568 | 1.11 G | 9.5 | 15.0 | 28.1 |
-| 26,568,569 | 1.41 G | 11.9 | 19.2 | 35.8 |
-| 26,568,570 | 1.12 G | 9.8 | 15.3 | 29.1 |
-| 26,568,571 | 1.10 G | 9.4 | 15.0 | 28.8 |
-| 26,568,572 | 1.08 G | 9.1 | 14.7 | 27.4 |
-| 26,568,573 | 0.77 G | 6.7 | 10.8 | 20.3 |
-| 26,568,574 | 2.23 G | 16.6 | 28.4 | 54.8 |
-| 26,568,575 | 2.04 G | 15.8 | 27.0 | 51.7 |
-| 26,568,576 | 1.23 G | 9.9 | 16.6 | 31.1 |
-| 26,568,577 | 1.59 G | 11.7 | 20.2 | 38.3 |
-| 26,568,578 | 1.16 G | 9.5 | 15.5 | 29.9 |
-| 18 blocks | 24.55 G | 225.5 | 349.3 | 638.0 |
+| 26,568,561 | 0.70 G | 27.8 | 29.5 | 34.9 |
+| 26,568,562 | 1.97 G | 16.2 | 27.6 | 53.2 |
+| 26,568,563 | 1.63 G | 14.5 | 24.1 | 43.9 |
+| 26,568,564 | 1.00 G | 9.5 | 15.3 | 26.2 |
+| 26,568,565 | 1.15 G | 11.6 | 17.8 | 32.8 |
+| 26,568,566 | 0.16 G | 3.9 | 4.7 | 7.2 |
+| 26,568,567 | 1.86 G | 14.6 | 25.7 | 46.9 |
+| 26,568,568 | 0.96 G | 9.2 | 14.3 | 26.0 |
+| 26,568,569 | 1.25 G | 10.8 | 18.9 | 33.1 |
+| 26,568,570 | 0.95 G | 8.8 | 14.9 | 26.9 |
+| 26,568,571 | 0.96 G | 8.8 | 14.4 | 26.2 |
+| 26,568,572 | 0.96 G | 8.5 | 14.2 | 25.4 |
+| 26,568,573 | 0.70 G | 6.6 | 10.7 | 18.8 |
+| 26,568,574 | 1.99 G | 16.0 | 27.2 | 49.7 |
+| 26,568,575 | 1.81 G | 13.9 | 24.8 | 46.2 |
+| 26,568,576 | 1.11 G | 9.8 | 16.4 | 30.1 |
+| 26,568,577 | 1.45 G | 11.1 | 19.8 | 36.2 |
+| 26,568,578 | 1.04 G | 8.8 | 14.9 | 27.2 |
+| 18 blocks | 21.65 G | 210.2 | 335.0 | 591.1 |
 
-On four GPUs that is a mean of 19.4 s per block at 70.3 M cycles per second; on two GPUs 35.4 s at 38.5 M. Eight GPUs take 12.5 s per block on average at 108.9 M cycles per second and prove 61 % of the blocks within 12 s; every block above 1.8 G cycles takes 14.9 to 18.6 s, so the Geth guest is not yet proved in real time. Against the earlier build of the same guest, which left more of this arithmetic in software, the 18 blocks take 24.55 G cycles instead of 48.38 G, and proving takes 0.57 of the time on four GPUs and 0.55 on two.
+On four GPUs that is a mean of 18.6 s per block at 64.6 M cycles per second; on two GPUs 32.8 s at 36.6 M. Eight GPUs take 11.7 s per block on average at 103.0 M cycles per second and prove 67 % of the blocks within 12 s; every block above 1.6 G cycles takes 13.9 to 16.2 s, so the Geth guest is not yet proved in real time. Against the earlier build of the same guest, which left this arithmetic in software and decoded with the client's own routines, the 18 blocks take 21.65 G cycles instead of 48.38 G, and proving takes 0.53 of the time on four GPUs and 0.49 on two; the syscalls account for the cut to 24.55 G and the keeper's decoding and sender recovery for the remaining 11.8 %.
 
 ### Execution
 
