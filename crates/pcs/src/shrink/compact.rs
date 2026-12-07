@@ -66,9 +66,10 @@ pub struct TranscriptState {
 /// A suite-defined hash-chain transcript with canonical LE32 field observations.
 /// Digest words are consumed little-endian, in order. Base-field challenges
 /// use 31-bit rejection sampling for an exactly uniform KoalaBear element;
-/// extension challenges sample four independent coefficients. Bit challenges
-/// consume one full word, masking to the requested width. An observation
-/// invalidates unread output. The protocol is specific to this terminal.
+/// extension challenges sample one independent coefficient per basis
+/// element. Bit challenges consume one full word, masking to the requested
+/// width. An observation invalidates unread output. The protocol is specific
+/// to this terminal.
 #[derive(Clone, Debug)]
 pub struct CompactChallenger<S: HashSuite> {
     suite: core::marker::PhantomData<S>,
