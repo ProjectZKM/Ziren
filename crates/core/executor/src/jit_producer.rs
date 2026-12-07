@@ -33,8 +33,8 @@
 //! uses it whenever the executor is in the plain minimal-trace configuration
 //! (see `platform::eligible`), with no switch.
 //!
-//! Known, deliberate divergences from the interpreter (all shared with the
-//! block JIT, none reachable by a well-formed guest): a taken branch to pc 0
+//! Known, deliberate divergences from the interpreter (none reachable by a
+//! well-formed guest): a taken branch to pc 0
 //! falls through instead of ending the program; per-opcode counts in the
 //! `ExecutionReport` are folded into `ADD` (the total is exact); an
 //! out-of-range load traps into the interpreter, which panics on the flat

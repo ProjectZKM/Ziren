@@ -50,8 +50,8 @@ fn check_slot(ptr: u32) -> Result<(), ExecutionError> {
 /// The checks the chips make on the arguments of a `U256_*` call: the `x` slot (and the `y`
 /// slot of a call that reads one) aligned and within
 /// [`U256_WORD_MIN_ADDR`]..=[`U256_WORD_MAX_ADDR`], the two slots apart, and `a1` below the
-/// KoalaBear modulus.  The JIT makes them before it touches memory.
-pub(crate) fn check_args(
+/// KoalaBear modulus.
+fn check_args(
     syscall_code: SyscallCode,
     x_ptr: u32,
     arg2: u32,

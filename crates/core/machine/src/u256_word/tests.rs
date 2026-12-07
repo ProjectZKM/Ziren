@@ -16,7 +16,6 @@ use zkm_pcs::{
 };
 
 use zkm_core_executor::{
-    jit_runner::{first_unsupported_opcode, JIT_MIN_INSTR_COUNT},
     syscalls::{SyscallCode, U256_WORD_MAX_ADDR, U256_WORD_MIN_ADDR},
     Register,
 };
@@ -103,14 +102,6 @@ impl Guest {
 
     fn program(&self) -> Program {
         Program::new(self.instructions.clone(), 0, 0)
-    }
-
-    /// The program padded to the length the executor runs on the JIT.
-    fn jit_program(&self) -> Program {
-        let mut instructions = self.instructions.clone();
-        instructions
-            .resize(JIT_MIN_INSTR_COUNT, Instruction::new(Opcode::ADD, 10, 10, 1, false, true));
-        Program::new(instructions, 0, 0)
     }
 }
 
@@ -268,23 +259,22 @@ fn executor_refuses_overlapping_misaligned_and_low_slots() {
     }
 }
 
-/// A call reads the hinted words of a slot no instruction has touched, on the interpreter and
-/// on the JIT.
+/// A call reads the hinted words of a slot no instruction has touched, in a tracing run and
+/// in a run without events.
 #[test]
-fn hinted_operand_is_read_by_the_interpreter_and_the_jit() {
-    let program = hinted_add_guest().jit_program();
-    assert!(first_unsupported_opcode(&program).is_none());
-    let mut interp = Executor::new(program.clone(), ZKMCoreOpts::default());
-    interp.write_stdin_slice(&hint());
-    interp.run().unwrap();
-    assert_eq!(interp.register(Register::from(9)), 6);
-    let mut jit = Executor::new(program, ZKMCoreOpts::default());
-    jit.write_stdin_slice(&hint());
-    jit.run_fast().unwrap();
-    assert_eq!(jit.register(Register::from(9)), 6);
+fn hinted_operand_is_read_with_and_without_tracing() {
+    let program = hinted_add_guest().program();
+    let mut traced = Executor::new(program.clone(), ZKMCoreOpts::default());
+    traced.write_stdin_slice(&hint());
+    traced.run().unwrap();
+    assert_eq!(traced.register(Register::from(9)), 6);
+    let mut fast = Executor::new(program, ZKMCoreOpts::default());
+    fast.write_stdin_slice(&hint());
+    fast.run_fast().unwrap();
+    assert_eq!(fast.register(Register::from(9)), 6);
 }
 
-/// The guest of [`hinted_operand_is_read_by_the_interpreter_and_the_jit`] is proved and
+/// The guest of [`hinted_operand_is_read_with_and_without_tracing`] is proved and
 /// verified on the core machine.
 #[test]
 fn hinted_operand_proves_and_verifies() {
@@ -295,9 +285,9 @@ fn hinted_operand_proves_and_verifies() {
         .unwrap();
 }
 
-/// The JIT returns the interpreter's error for a slot out of range, without touching memory.
+/// A run without events returns the tracing run's error for a slot out of range.
 #[test]
-fn jit_returns_the_interpreter_error_for_a_bad_slot() {
+fn run_fast_returns_the_tracing_error_for_a_bad_slot() {
     for (op, x, y) in [
         (U256WordOp::Set, 0x9000_0000, 1),
         (U256WordOp::Copy, SLOTS, 0xFFFF_FFE0),
@@ -306,11 +296,10 @@ fn jit_returns_the_interpreter_error_for_a_bad_slot() {
     ] {
         let mut g = Guest::new();
         g.call(op, x, y);
-        let program = g.jit_program();
-        assert!(first_unsupported_opcode(&program).is_none());
-        let interp = Executor::new(program.clone(), ZKMCoreOpts::default()).run().unwrap_err();
-        let jit = Executor::new(program, ZKMCoreOpts::default()).run_fast().unwrap_err();
-        assert_eq!(format!("{jit:?}"), format!("{interp:?}"), "{op:?} x={x:#x} y={y:#x}");
+        let program = g.program();
+        let traced = Executor::new(program.clone(), ZKMCoreOpts::default()).run().unwrap_err();
+        let fast = Executor::new(program, ZKMCoreOpts::default()).run_fast().unwrap_err();
+        assert_eq!(format!("{fast:?}"), format!("{traced:?}"), "{op:?} x={x:#x} y={y:#x}");
     }
 }
 
