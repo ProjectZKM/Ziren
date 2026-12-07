@@ -71,6 +71,23 @@ pub const GKR_MASK_DEGREE: usize = 5;
 /// first `m` of them.
 pub const ZK_MASK_MAX_VARS: usize = 32;
 
+/// What the opening needs of the jagged reduction's masked sumcheck to
+/// check its closing identity `q(z*)·w(z*) + ρ·h(z*) = claim` as one linear
+/// claim on the committed message, so that `q(z*)` is never sent: the
+/// opening weighs the dense polynomial's evaluation by `weight` and the
+/// mask's cells by `ρ`, and compares the sum with `scale · claim`.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct JaggedMaskClaim<EF> {
+    /// The mask challenge `ρ`.
+    pub rho: EF,
+    /// The jagged weight at the reduction's point, `w(z*)`.
+    pub weight: EF,
+    /// The factor between the committed combination's evaluation at the
+    /// opening point and `q(z*)`: one unless the dense polynomial is
+    /// shorter than a stripe.
+    pub scale: EF,
+}
+
 /// Coefficients of the skip mask `g_0` that are committed: `c_{0,1..60}`,
 /// one fewer than the skip message has.
 pub const SKIP_MASK_COEFFICIENTS: usize = crate::shard_level::univariate_skip::SKIP_POLY_LEN - 1;

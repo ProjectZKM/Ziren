@@ -772,7 +772,10 @@ where
 /// the product plus `ρ` times the mask's message for its `k`-th univariate,
 /// so the transcript proves `Σ q·w + ρ·h` and closes on `q(z*)·w(z*) +
 /// ρ·h(z*)` with `h` read at the point in sample order.  The product's own
-/// claim chain stays unmasked, the three-evaluation trick needs it so.
+/// claim chain stays unmasked, the three-evaluation trick needs it so.  A
+/// masked proof carries no `q(z*)` (the field is zero): the opening proves
+/// the closing identity as one claim, and the evaluation alone would be a
+/// functional of the trace in the clear.
 pub fn prove_jagged_reduction_hadamard_poly_masked<C>(
     hp: HadamardProduct<crate::InnerVal, crate::InnerChallenge>,
     challenger: &mut C,
@@ -836,7 +839,11 @@ where
         cur = SumcheckPoly::fix_last_variable(cur, r);
     }
 
-    let q_at_z = cur.base.first_component().guts().as_slice()[0];
+    let q_at_z = if mask.is_some() {
+        crate::InnerChallenge::ZERO
+    } else {
+        cur.base.first_component().guts().as_slice()[0]
+    };
     JaggedReductionProof { rounds, eval_point, q_at_z }
 }
 
