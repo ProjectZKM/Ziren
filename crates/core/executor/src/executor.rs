@@ -2602,12 +2602,12 @@ impl<'a> Executor<'a> {
         let addr = rs_raw.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
-        let mem = self.mr_cpu(aligned_addr);
-        let rs = addr;
-
         if aligned_addr + 3 > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
         }
+
+        let mem = self.mr_cpu(aligned_addr);
+        let rs = addr;
 
         let val = match instruction.opcode {
             Opcode::LH => {
@@ -2683,6 +2683,10 @@ impl<'a> Executor<'a> {
         let addr = rs.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
+        if aligned_addr + 3 > MAX_MEMORY as u32 {
+            return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
+        }
+
         let mem = match self.peek_replay_word() {
             Some(mem) => mem,
             None => self.word(aligned_addr),
@@ -2738,10 +2742,6 @@ impl<'a> Executor<'a> {
             }
             _ => unreachable!("unexpected store opcode: {:?}", instruction.opcode),
         };
-
-        if aligned_addr + 3 > MAX_MEMORY as u32 {
-            return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
-        }
 
         self.mw_cpu(aligned_addr, val);
         if instruction.opcode == Opcode::SC {
