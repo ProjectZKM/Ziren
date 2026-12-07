@@ -172,6 +172,10 @@ pub struct SkipChipInput<'a, F: Field, EF: Field, A> {
     pub height: usize,
     pub gkr_powers: &'a [EF],
     pub padded_row_adjustment: EF,
+    /// On a zk shard, the chip's real height: the constraint part covers the
+    /// blocks below `⌈real/16⌉` only and takes the padded-row correction at
+    /// `real` (see [`crate::shard_level::zk`]).  `None` on a plain shard.
+    pub zk_real: Option<usize>,
 }
 
 /// One chip's skip message `s_c(Z)` ([`SKIP_POLY_LEN`] coefficients).
@@ -204,6 +208,8 @@ where
     let lz_f: Vec<[F; SKIP_SIZE]> = pts.iter().map(|&z| lagrange_weights::<F, F>(z)).collect();
     let pra = input.padded_row_adjustment;
     let gk = input.gkr_powers;
+    let constrained_blocks = input.zk_real.map_or(nblk, |real| real.div_ceil(SKIP_SIZE));
+    let pad_from = input.zk_real.unwrap_or(h);
 
     let zero_acc = || ([EF::ZERO; NUM_COSET_POINTS], [EF::ZERO; SKIP_SIZE]);
     let (a_vals, g_vals) = (0..nblk)
@@ -229,6 +235,10 @@ where
                     }
                     *gb = t * eq;
                 }
+                if x >= constrained_blocks {
+                    return (a, g);
+                }
+                let pad_lo = pad_from.saturating_sub(row0).min(SKIP_SIZE);
                 for (j, w) in lz_f.iter().enumerate() {
                     for (c, cell) in mz.iter_mut().enumerate().take(nm) {
                         let mut v = F::ZERO;
@@ -253,7 +263,7 @@ where
                         pz,
                         mz,
                     );
-                    let pad = w[real..].iter().copied().fold(F::ZERO, |s, v| s + v);
+                    let pad = w[pad_lo..].iter().copied().fold(F::ZERO, |s, v| s + v);
                     a[j] = (cz - pra * pad) * eq;
                 }
                 (a, g)
@@ -531,6 +541,7 @@ mod tests {
                 height: H,
                 gkr_powers: &gkr_powers,
                 padded_row_adjustment: pra,
+                zk_real: None,
             },
             alpha,
             &pv,

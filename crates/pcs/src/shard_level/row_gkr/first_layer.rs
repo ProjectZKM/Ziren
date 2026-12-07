@@ -77,6 +77,36 @@ pub fn build_chip_interaction_tables<
     betas: &[EF],
     global: Option<(EF, &[EF])>,
 ) -> (RowMajorMatrix<F>, RowMajorMatrix<EF>) {
+    build_chip_interaction_tables_masked(
+        interactions,
+        main_values,
+        main_width,
+        preprocessed_trace,
+        alpha,
+        betas,
+        global,
+        None,
+    )
+}
+
+/// [`build_chip_interaction_tables`] over a zk shard's trace:
+/// `zk_real = Some(real)` counts every interaction, on every row at or past
+/// `real`, with its numerator less that of an all-zero row (see
+/// [`crate::shard_level::zk`]).  `None` is the plain table.
+#[allow(clippy::too_many_arguments)]
+pub fn build_chip_interaction_tables_masked<
+    F: PrimeField + Send + Sync,
+    EF: ExtensionField<F> + Send + Sync,
+>(
+    interactions: &[(&Lookup<F>, bool)],
+    main_values: &[F],
+    main_width: usize,
+    preprocessed_trace: Option<crate::whir::mle::TraceRef<'_, F>>,
+    alpha: EF,
+    betas: &[EF],
+    global: Option<(EF, &[EF])>,
+    zk_real: Option<usize>,
+) -> (RowMajorMatrix<F>, RowMajorMatrix<EF>) {
     let height = main_values.len().checked_div(main_width).unwrap_or(0);
     let num_interactions = interactions.len();
     let challenges: Vec<(EF, &[EF])> = interactions
@@ -106,6 +136,26 @@ pub fn build_chip_interaction_tables<
         let main_w = main_width;
         let prep_w = preprocessed_trace.map(|pt| pt.width).unwrap_or(0);
         let prep_values: Option<&[F]> = preprocessed_trace.map(|pt| pt.values);
+        let zero_prep_row: Vec<F> = vec![F::ZERO; prep_w];
+        let zero_main_row: Vec<F> = vec![F::ZERO; main_w];
+        let zero_numer: Vec<F> = match zk_real {
+            Some(_) => interactions
+                .iter()
+                .zip(challenges.iter())
+                .map(|((lookup, is_send), (a, b))| {
+                    generate_interaction_vals::<F, EF>(
+                        lookup,
+                        &zero_prep_row,
+                        &zero_main_row,
+                        *is_send,
+                        *a,
+                        b,
+                    )
+                    .0
+                })
+                .collect(),
+            None => Vec::new(),
+        };
         numer_evals
             .par_chunks_exact_mut(num_interactions)
             .zip(denom_evals.par_chunks_exact_mut(num_interactions))
@@ -113,7 +163,10 @@ pub fn build_chip_interaction_tables<
             .for_each(|(row_idx, (numer_row, denom_row))| {
                 let main_row = &main_values[row_idx * main_w..(row_idx + 1) * main_w];
                 let prep_row: &[F] = match prep_values {
-                    Some(pv) if prep_w > 0 => &pv[row_idx * prep_w..(row_idx + 1) * prep_w],
+                    Some(pv) if prep_w > 0 && (row_idx + 1) * prep_w <= pv.len() => {
+                        &pv[row_idx * prep_w..(row_idx + 1) * prep_w]
+                    }
+                    Some(_) if prep_w > 0 => zero_prep_row.as_slice(),
                     _ => &[],
                 };
                 for (col_idx, ((lookup, is_send), (a, b))) in
@@ -122,7 +175,10 @@ pub fn build_chip_interaction_tables<
                     let (numer, denom) = generate_interaction_vals::<F, EF>(
                         lookup, prep_row, main_row, *is_send, *a, b,
                     );
-                    numer_row[col_idx] = numer;
+                    numer_row[col_idx] = match zk_real {
+                        Some(real) if row_idx >= real => numer - zero_numer[col_idx],
+                        _ => numer,
+                    };
                     denom_row[col_idx] = denom;
                 }
             });
@@ -216,6 +272,38 @@ where
     EF: ExtensionField<F>,
     A: MachineAir<F>,
 {
+    generate_first_layer_with_rows::<F, EF, A>(
+        chips,
+        preprocessed_traces,
+        shared_trace_mles,
+        alpha,
+        betas,
+        global,
+        num_row_variables,
+        false,
+    )
+}
+
+/// [`generate_first_layer`] over a shard that carries the zk random rows
+/// when `zk_rows` is set: past a chip's real height
+/// ([`crate::multilinear::PaddedMle::zk_real_height`]) every lookup counts
+/// its numerator less that of an all-zero row.
+#[allow(clippy::too_many_arguments)]
+pub fn generate_first_layer_with_rows<F, EF, A>(
+    chips: &[&Chip<F, A>],
+    preprocessed_traces: &[crate::multilinear::PaddedMle<F>],
+    shared_trace_mles: &[PaddedMle<F>],
+    alpha: EF,
+    betas: &[EF],
+    global: Option<(EF, &[EF])>,
+    num_row_variables: usize,
+    zk_rows: bool,
+) -> LogUpGkrCpuLayer<F, EF>
+where
+    F: PrimeField,
+    EF: ExtensionField<F>,
+    A: MachineAir<F>,
+{
     assert!(num_row_variables >= 1, "num_row_variables must be >= 1");
     assert_eq!(chips.len(), shared_trace_mles.len(), "chip count vs main trace count");
     assert_eq!(chips.len(), preprocessed_traces.len(), "chip count vs preprocessed trace count");
@@ -241,7 +329,12 @@ where
             .collect();
         let num_interactions = interactions.len();
 
-        let (numer_mat, denom_mat) = build_chip_interaction_tables::<F, EF>(
+        let zk_real: Option<usize> = (zk_rows && mt_width > 0).then(|| {
+            pm.zk_real_height().unwrap_or_else(|| {
+                panic!("zk random rows: chip {} carries no real height", chip.name())
+            })
+        });
+        let (numer_mat, denom_mat) = build_chip_interaction_tables_masked::<F, EF>(
             &interactions,
             mt_values,
             mt_width,
@@ -249,6 +342,7 @@ where
             alpha,
             betas,
             global,
+            zk_real,
         );
 
         let chip_height: usize = numer_mat.values.len().checked_div(num_interactions).unwrap_or(0);

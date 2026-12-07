@@ -8,8 +8,8 @@ use p3_matrix::dense::RowMajorMatrix;
 use super::shard_proof::{FoldOrientation, JaggedShardProof};
 use crate::air::MachineAir;
 use crate::prover::ShardData;
-use crate::shard_level::row_gkr::top_level::prove_shard_logup_gkr_rows;
-use crate::shard_level::zerocheck_prover::prove_shard_zerocheck;
+use crate::shard_level::row_gkr::top_level::prove_shard_logup_gkr_rows_with_rows;
+use crate::shard_level::zerocheck_prover::prove_shard_zerocheck_with_rows;
 use crate::{Challenge, Chip, ShardOpenedValues, StarkGenericConfig, Val};
 
 /// Commits the shard's main round and returns `(C_main, precompute)`.
@@ -316,16 +316,18 @@ where
             shared_trace_mles,
         );
     }
+    let zk_rows = crate::shard_level::zk::ring_has_random_rows::<SC>();
     let _t_logup_gkr = std::time::Instant::now();
     let logup_gkr_proof = {
         let _span = tracing::info_span!("logup gkr proof").entered();
-        prove_shard_logup_gkr_rows::<Val<SC>, Challenge<SC>, A, SC::Challenger>(
+        prove_shard_logup_gkr_rows_with_rows::<Val<SC>, Challenge<SC>, A, SC::Challenger>(
             chips,
             preprocessed_traces,
             max_log_row_count,
             challenger,
             shared_trace_mles,
             global_challenge,
+            zk_rows,
         )
     };
     tracing::info!(
@@ -343,7 +345,7 @@ where
 
     let (zerocheck_proof, trace_at_z) = {
         let _span = tracing::info_span!("zerocheck").entered();
-        let (zerocheck_proof, trace_at_z) = prove_shard_zerocheck::<SC, A>(
+        let (zerocheck_proof, trace_at_z) = prove_shard_zerocheck_with_rows::<SC, A>(
             chips,
             preprocessed_traces,
             &public_values,
@@ -353,6 +355,7 @@ where
             max_log_row_count,
             challenger,
             shared_trace_mles,
+            zk_rows,
         );
 
         observe_zerocheck_openings_from_residual::<SC, A>(challenger, chips, &trace_at_z);
@@ -445,8 +448,26 @@ where
 
     let chip_heights = build_chip_heights::<SC, A>(chips, shared_trace_mles);
 
-    let opened_values =
+    let mut opened_values =
         build_opened_values::<SC, A>(chips, trace_at_z, &chip_heights, max_log_row_count);
+    if zk_rows {
+        let mut real_heights: Vec<(String, usize)> = chips
+            .iter()
+            .zip(shared_trace_mles.iter())
+            .map(|(chip, pm)| {
+                (
+                    MachineAir::<Val<SC>>::name(*chip),
+                    pm.zk_real_height().unwrap_or_else(|| raw_chip_height(pm)),
+                )
+            })
+            .collect();
+        real_heights.sort();
+        for ((_, real), opening) in real_heights.iter().zip(opened_values.chips.iter_mut()) {
+            opening
+                .quotient
+                .push(super::verifier::height_bits::<Challenge<SC>>(*real, max_log_row_count + 1));
+        }
+    }
 
     let mut proof = assemble_jagged_shard_proof_with_global::<SC>(
         public_values,
@@ -511,7 +532,7 @@ pub fn observe_transcript_prologue<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
     shared_trace_mles: &[crate::multilinear::PaddedMle<Val<SC>>],
 ) where
-    SC: StarkGenericConfig,
+    SC: StarkGenericConfig + crate::WhirRing,
     A: MachineAir<Val<SC>>,
 {
     observe_transcript_prologue_with_global::<SC, A>(
@@ -541,7 +562,7 @@ pub fn observe_transcript_prologue_with_global<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
     shared_trace_mles: &[crate::multilinear::PaddedMle<Val<SC>>],
 ) where
-    SC: StarkGenericConfig,
+    SC: StarkGenericConfig + crate::WhirRing,
     A: MachineAir<Val<SC>>,
 {
     for &h in h_star.into_iter().flatten() {
@@ -563,9 +584,14 @@ pub fn observe_transcript_prologue_with_global<SC, A>(
         shared_trace_mles.len(),
         "observe_transcript_prologue: chips/shared_trace_mles must be parallel",
     );
+    let zk_rows = crate::shard_level::zk::ring_has_random_rows::<SC>();
     for (chip, pm) in chips.iter().zip(shared_trace_mles.iter()) {
         let h = raw_chip_height(pm);
         challenger.observe(Val::<SC>::from_u64(h as u64));
+        if zk_rows {
+            let real = pm.zk_real_height().unwrap_or(h);
+            challenger.observe(Val::<SC>::from_u64(real as u64));
+        }
 
         let name_bytes = chip.name();
         let len_felt = Val::<SC>::from_u64(name_bytes.len() as u64);
