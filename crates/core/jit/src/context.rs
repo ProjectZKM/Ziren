@@ -68,9 +68,8 @@ pub struct JitContext {
     /// the syscall handler.  The JIT code never reads this — it's set
     /// by the host before [`crate::JitFunction::call`] and read by the
     /// `extern "C" fn(*mut JitContext) -> u64` syscall handler the
-    /// host registered.  Used by `zkm-core-executor::jit_runner` to
-    /// stash a `*mut Executor` so the handler can dispatch real
-    /// syscalls (HALT, COMMIT, precompiles).
+    /// host registered.  The executor's producer stashes its host
+    /// state here so the handler can run the interpreter.
     pub user_data: *mut c_void,
 
     /// Branch / jump pending target.  MIPS has a 1-cycle branch delay

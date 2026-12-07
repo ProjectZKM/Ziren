@@ -1334,7 +1334,7 @@ dependencies = [
  "byteorder",
  "dynasm",
  "fnv",
- "memmap2 0.5.10",
+ "memmap2",
 ]
 
 [[package]]
@@ -2619,28 +2619,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f8ca58f447f06ed17d5fc4043ce1b10dd205e060fb3ce5b979b8ed8e59ff3f79"
 
 [[package]]
-name = "memfd"
-version = "0.6.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ad38eb12aea514a0466ea40a80fd8cc83637065948eb4a426e4aa46261175227"
-dependencies = [
- "rustix",
-]
-
-[[package]]
 name = "memmap2"
 version = "0.5.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "83faa42c0a078c393f6b29d5db232d8be22776a891f8f56e5284faee4a20b327"
-dependencies = [
- "libc",
-]
-
-[[package]]
-name = "memmap2"
-version = "0.9.10"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "714098028fe011992e1c3962653c96b2d578c4b4bce9036e15ff220319b1e0e3"
 dependencies = [
  "libc",
 ]
@@ -6018,13 +6000,8 @@ name = "zkm-core-jit"
 version = "2.1.0"
 dependencies = [
  "dynasmrt",
- "libc",
- "memfd",
- "memmap2 0.9.10",
  "serde",
  "thiserror 1.0.69",
- "tracing",
- "tracing-subscriber 0.3.23",
 ]
 
 [[package]]
@@ -6092,11 +6069,14 @@ dependencies = [
  "prost 0.13.5",
  "prost-build 0.13.5",
  "serde",
+ "test-artifacts",
  "tokio",
  "tracing",
  "twirp-build-rs",
  "twirp-rs",
  "zkm-core-machine",
+ "zkm-pcs",
+ "zkm-primitives",
  "zkm-prover",
 ]
 

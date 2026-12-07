@@ -1,22 +1,18 @@
 //! JIT compiler for the Ziren MIPS guest executor (Linux x86_64).
 //!
-//! This crate compiles on every platform but only exposes a working JIT
-//! on Linux x86_64.  Other platforms get a `JitUnavailable` error from the
-//! entry points so callers can transparently fall back to the interpreter.
+//! This crate compiles on every platform but only has a backend on Linux
+//! x86_64; elsewhere the executor stays on the interpreter.
 //!
-//! # Build-time gate
-//!
-//! When this crate is compiled on Linux x86_64, the parent
-//! `zkm-core-executor` crate's `build.rs` emits `cfg(zkm_use_native_executor)`
-//! which switches the executor to the JIT path.  On other platforms the
-//! cfg flag is not set and the executor stays on the interpreter.
+//! The one function it builds is the minimal-trace producer
+//! ([`backends::x86::producer`]): it checks every guest address against the
+//! memory bound before it touches the mapping and hands whatever it does not
+//! lower to the interpreter.
 //!
 //! # Module layout
 //!
 //! - [`backends`] — per-architecture code emitters (`x86` only for now)
 //! - [`context`] — `JitContext` shared between caller and JIT'd code
-//! - [`memory`] — page-aligned shared memory traits + impls
-//! - [`shm`] — POSIX shared-memory wrappers (memfd + mmap)
+//! - [`driver`] — maps an executor instruction to its lowering call
 //! - [`risc`] — MIPS register / operand types used by the lowering API
 //! - [`instructions`] — `MipsTranspiler` traits for the per-opcode lowering API
 
@@ -27,46 +23,24 @@ pub mod backends;
 pub mod context;
 pub mod driver;
 pub mod instructions;
-pub mod memory;
 pub mod risc;
-
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-pub mod shm;
-
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-pub mod isolation;
 
 pub use context::JitContext;
 pub use instructions::{
-    ComputeInstructions, ControlFlowInstructions, MemoryInstructions, MipsTranspiler,
-    SystemInstructions, TraceCollector,
+    ComputeInstructions, ControlFlowInstructions, MipsTranspiler, SystemInstructions,
 };
 pub use risc::{MipsOperand, MipsRegister};
 
 /// Errors that can occur during JIT compilation or execution.
 #[derive(Debug, thiserror::Error)]
 pub enum JitError {
-    /// JIT is not available on this platform.  Caller should fall back
-    /// to the interpreter.
-    #[error("JIT not available on this platform (Linux x86_64 only)")]
-    Unavailable,
-
-    /// I/O error during memfd allocation or mmap.
+    /// I/O error while the assembler allocates its buffer.
     #[error("IO error: {0}")]
     Io(#[from] std::io::Error),
 
     /// The transpiler emitted code that exceeded the buffer.
     #[error("transpiler emitted oversized code")]
     CodeTooLarge,
-
-    /// The JIT'd guest program exited with the given code.
-    #[error("guest program exited with code {0}")]
-    GuestExit(u32),
-
-    /// The JIT'd guest program tripped an isolation barrier
-    /// (segfault / illegal instruction in the child process).
-    #[error("guest program crashed: {0}")]
-    GuestCrash(String),
 }
 
 /// Result type for JIT operations.
@@ -81,10 +55,6 @@ pub type ExternFn = extern "C" fn(*mut JitContext);
 /// `unsafe`: the handler must dereference the raw `*mut JitContext`, and the
 /// validity of that pointer and of `user_data` is the emitter's contract.
 pub type SyscallHandler = unsafe extern "C" fn(*mut JitContext) -> u64;
-
-/// `extern "C"` function signature for a debug printer invoked from
-/// JIT'd code.
-pub type DebugFn = extern "C" fn(u64);
 
 /// A finalized JIT function — owns the executable buffer and exposes
 /// a single `call(ctx)` entry point.
