@@ -86,6 +86,42 @@ where
     SC: StarkGenericConfig,
     A: super::constraint_folder::ShardProvableAir<SC>,
 {
+    prove_shard_zerocheck_with_rows::<SC, A>(
+        chips,
+        preprocessed_traces,
+        public_values,
+        alpha,
+        gkr_batch_open,
+        logup_evaluations,
+        max_log_row_count,
+        challenger,
+        shared_trace_mles,
+        false,
+    )
+}
+
+/// [`prove_shard_zerocheck`] over a shard that carries the zk random rows
+/// when `zk_rows` is set: a chip's constraint part covers only the 16-row
+/// blocks below its random rows, with the padded-row correction taken at its
+/// real height ([`crate::shard_level::zk::skip_constraint_tables`]).  The
+/// transcript shape is unchanged.
+#[allow(clippy::too_many_arguments)]
+pub fn prove_shard_zerocheck_with_rows<SC, A>(
+    chips: &[&Chip<Val<SC>, A>],
+    preprocessed_traces: &[crate::multilinear::PaddedMle<Val<SC>>],
+    public_values: &[Val<SC>],
+    alpha: Challenge<SC>,
+    gkr_batch_open: Challenge<SC>,
+    logup_evaluations: &super::types::LogUpEvaluations<Challenge<SC>>,
+    max_log_row_count: usize,
+    challenger: &mut SC::Challenger,
+    shared_trace_mles: &[crate::multilinear::PaddedMle<Val<SC>>],
+    zk_rows: bool,
+) -> (PartialSumcheckProof<Challenge<SC>>, std::collections::BTreeMap<String, Vec<Challenge<SC>>>)
+where
+    SC: StarkGenericConfig,
+    A: super::constraint_folder::ShardProvableAir<SC>,
+{
     let n_chips = chips.len();
 
     let lambda: Challenge<SC> = challenger.sample_algebra_element::<Challenge<SC>>();
@@ -120,11 +156,12 @@ where
     struct ChipPrep<'c, F: p3_field::Field, EF> {
         main_cells: &'c [F],
         main_width: usize,
-        prep_cells: Option<&'c [F]>,
+        prep_cells: Option<alloc::borrow::Cow<'c, [F]>>,
         prep_width: usize,
         height: usize,
         gkr_powers: Vec<EF>,
         pra: EF,
+        zk_real: Option<usize>,
     }
 
     let mut chip_sumcheck_claims: Vec<Challenge<SC>> = Vec::with_capacity(chips.len());
@@ -142,6 +179,17 @@ where
         let prep_width = prep_trace.num_polynomials();
         let (main_width, main_height): (usize, usize) =
             (pm.num_polynomials(), pm.num_real_entries());
+        let zk_real = (zk_rows && main_width > 0).then(|| {
+            let real = pm
+                .zk_real_height()
+                .unwrap_or_else(|| panic!("zk random rows: chip {name} carries no real height"));
+            assert_eq!(
+                crate::shard_level::zk::committed_height(real, main_width),
+                main_height,
+                "zk random rows: chip {name} committed {main_height} rows for {real} real ones"
+            );
+            real
+        });
 
         let combined_width = main_width + prep_width;
         let mut gkr_powers: Vec<Challenge<SC>> = Vec::with_capacity(combined_width);
@@ -167,7 +215,16 @@ where
             Some(mle) => mle.guts().as_slice(),
             None => &[],
         };
-        let prep_cells: Option<&[Val<SC>]> = prep_trace.real_trace_ref().map(|pt| pt.values);
+        let prep_cells: Option<alloc::borrow::Cow<'_, [Val<SC>]>> =
+            prep_trace.real_trace_ref().map(|pt| {
+                if zk_real.is_some() && pt.values.len() < main_height * prep_width {
+                    let mut cells = pt.values.to_vec();
+                    cells.resize(main_height * prep_width, Val::<SC>::ZERO);
+                    alloc::borrow::Cow::Owned(cells)
+                } else {
+                    alloc::borrow::Cow::Borrowed(pt.values)
+                }
+            });
         let pra = compute_padded_row_adjustment::<Val<SC>, Challenge<SC>, A>(
             chip,
             alpha,
@@ -183,6 +240,7 @@ where
             height: main_height,
             gkr_powers,
             pra,
+            zk_real,
         });
     }
 
@@ -196,11 +254,12 @@ where
                         chip: chips[chip_idx],
                         main_cells: p.main_cells,
                         num_main_cols: p.main_width,
-                        prep_cells: p.prep_cells,
+                        prep_cells: p.prep_cells.as_deref(),
                         num_prep_cols: p.prep_width,
                         height: p.height,
                         gkr_powers: &p.gkr_powers,
                         padded_row_adjustment: p.pra,
+                        zk_real: p.zk_real,
                     },
                     alpha,
                     public_values,
@@ -238,6 +297,7 @@ where
                 fold_rows_16::<Val<SC>, Challenge<SC>>(p.main_cells, p.main_width, h, &weights);
             let prep_folded = p
                 .prep_cells
+                .as_deref()
                 .map(|c| fold_rows_16::<Val<SC>, Challenge<SC>>(c, p.prep_width, h, &weights));
             let rho = tail_weight(&weights, h % SKIP_SIZE);
             let virtual_geq = VirtualGeq::new(
@@ -248,7 +308,16 @@ where
             );
             let initial_geq_value =
                 if h > 0 { Challenge::<SC>::ZERO } else { Challenge::<SC>::ONE };
-            ZeroCheckPoly::<Val<SC>, Challenge<SC>, Challenge<SC>, A>::new(
+            let zk_tables = p.zk_real.map(|real| {
+                crate::shard_level::zk::skip_constraint_tables(
+                    &zeta_anchor_hi,
+                    eq_sharp_r0,
+                    &weights,
+                    real,
+                    h.div_ceil(SKIP_SIZE),
+                )
+            });
+            let poly = ZeroCheckPoly::<Val<SC>, Challenge<SC>, Challenge<SC>, A>::new(
                 chips[chip_idx],
                 public_values,
                 alpha,
@@ -265,7 +334,11 @@ where
                 p.pra,
                 virtual_geq,
             )
-            .folded_rows()
+            .folded_rows();
+            match zk_tables {
+                Some((weight, padding)) => poly.with_constraint_weight(weight, padding),
+                None => poly,
+            }
         })
         .collect();
 

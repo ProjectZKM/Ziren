@@ -26,7 +26,7 @@ use crate::{Challenge, Chip, StarkGenericConfig, StarkVerifyingKey, Val};
 /// transcript observes, so the verifier requires exactly these: bits it did
 /// not derive from an observed height would let a prover move the masks after
 /// the challenges are fixed.
-fn height_bits<EF: Field>(height: usize, bit_len: usize) -> Vec<EF> {
+pub(crate) fn height_bits<EF: Field>(height: usize, bit_len: usize) -> Vec<EF> {
     (0..bit_len)
         .map(|i| {
             let shift = bit_len - 1 - i;
@@ -288,13 +288,22 @@ impl JaggedShardVerifier {
         for &c in proof.main_commitment.iter() {
             challenger.observe(c);
         }
+        let zk_real_heights: Option<Vec<usize>> =
+            if crate::shard_level::zk::ring_has_random_rows::<SC>() {
+                Some(self.zk_real_heights::<SC, A>(chips, proof)?)
+            } else {
+                None
+            };
         let num_chips = Val::<SC>::from_u64(chips.len() as u64);
         challenger.observe(num_chips);
-        for chip in chips.iter() {
+        for (i, chip) in chips.iter().enumerate() {
             let name = chip.name();
 
             let h = proof.chip_heights.get(name.as_str()).copied().unwrap_or(0);
             challenger.observe(Val::<SC>::from_u64(h as u64));
+            if let Some(heights) = zk_real_heights.as_ref() {
+                challenger.observe(Val::<SC>::from_u64(heights[i] as u64));
+            }
 
             let len_felt = Val::<SC>::from_u64(name.len() as u64);
             challenger.observe(len_felt);
@@ -348,6 +357,7 @@ impl JaggedShardVerifier {
             machine_has_pv_buses,
             global_challenge,
             challenger,
+            zk_real_heights.as_deref(),
         )?;
 
         verify_zerocheck_host::<SC, A>(
@@ -358,6 +368,7 @@ impl JaggedShardVerifier {
             max_log_row_count,
             challenger,
             &proof.opened_values,
+            zk_real_heights.as_deref(),
         )?;
 
         {
@@ -491,6 +502,61 @@ impl JaggedShardVerifier {
         )?;
 
         Ok(global_sum)
+    }
+
+    /// The real heights a zk shard states, in chip order: the big-endian
+    /// bits in each chip's second degree slot, each checked against its
+    /// committed height ([`crate::shard_level::zk::committed_height`]).
+    fn zk_real_heights<SC, A>(
+        &self,
+        chips: &[&Chip<Val<SC>, A>],
+        proof: &JaggedShardProof<Val<SC>, Challenge<SC>>,
+    ) -> Result<Vec<usize>, JaggedShardVerifyError>
+    where
+        SC: StarkGenericConfig,
+        A: MachineAir<Val<SC>>,
+    {
+        if proof.opened_values.chips.len() != chips.len() {
+            return Err(JaggedShardVerifyError::LogupGkr(format!(
+                "opened values for {} chips, the shard names {}",
+                proof.opened_values.chips.len(),
+                chips.len()
+            )));
+        }
+        let bit_len = self.max_log_row_count + 1;
+        let mut heights = Vec::with_capacity(chips.len());
+        for (chip, opening) in chips.iter().zip(proof.opened_values.chips.iter()) {
+            let name = chip.name();
+            let bits: &[Challenge<SC>] = match opening.quotient.as_slice() {
+                [_, bits] => bits.as_slice(),
+                _ => {
+                    return Err(JaggedShardVerifyError::LogupGkr(format!(
+                        "chip '{name}': a zk shard states two sets of degree bits, the proof \
+                         carries {}",
+                        opening.quotient.len()
+                    )))
+                }
+            };
+            if bits.len() != bit_len
+                || bits.iter().any(|b| *b != Challenge::<SC>::ZERO && *b != Challenge::<SC>::ONE)
+            {
+                return Err(JaggedShardVerifyError::LogupGkr(format!(
+                    "chip '{name}': the real height is not {bit_len} bits"
+                )));
+            }
+            let real = bits
+                .iter()
+                .fold(0usize, |acc, b| (acc << 1) | usize::from(*b == Challenge::<SC>::ONE));
+            let committed = proof.chip_heights.get(name.as_str()).copied().unwrap_or(0);
+            let width = <A as p3_air::BaseAir<Val<SC>>>::width(&chip.air);
+            if crate::shard_level::zk::committed_height(real, width) != committed {
+                return Err(JaggedShardVerifyError::LogupGkr(format!(
+                    "chip '{name}': {committed} committed rows do not hold {real} real rows"
+                )));
+            }
+            heights.push(real);
+        }
+        Ok(heights)
     }
 }
 
@@ -1416,6 +1482,9 @@ fn degree_stub_host<EF: Field + Copy>(max_log_row_count: usize) -> Vec<EF> {
 /// [`crate::recursion_circuit::zerocheck::ShardZerocheckVerifier::verify_zerocheck`])
 /// against the direct `Σ_b C(b) == 0` sumcheck the shard-level prover
 /// ([`crate::shard_level::zerocheck_prover::prove_shard_zerocheck`]) emits.
+///
+/// `zk_real_heights`: on a zk shard, every chip's real height in chip order
+/// (see [`crate::shard_level::zk`]); `None` on a plain shard.
 #[allow(clippy::too_many_arguments)]
 fn verify_zerocheck_host<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
@@ -1425,6 +1494,7 @@ fn verify_zerocheck_host<SC, A>(
     max_log_row_count: usize,
     challenger: &mut SC::Challenger,
     opened_values: &ShardOpenedValues<Challenge<SC>>,
+    zk_real_heights: Option<&[usize]>,
 ) -> Result<(), JaggedShardVerifyError>
 where
     SC: StarkGenericConfig,
@@ -1467,6 +1537,7 @@ where
         gkr_batch_open,
         lambda,
         opened_values,
+        zk_real_heights,
     );
     if rlc_eval != zerocheck_proof.point_and_eval.1 {
         return Err(JaggedShardVerifyError::Zerocheck(
@@ -1560,6 +1631,13 @@ where
 ///     in the prover/verifier order.
 ///   * `gkr_evaluations.point` = z_gkr; `zerocheck_proof.point_and_eval.0`
 ///     = z* (the reduced point).
+///
+/// On a zk shard (`zk_real_heights` set) the constraint evaluation of a chip
+/// with main columns is weighed by the anchor's equality table cut at the
+/// first block of random rows ([`crate::shard_level::zk::masked_eq_eval`])
+/// and its padded-row indicator is taken at the real height, cut at the end
+/// of the chip's committed blocks as the prover's folded table is, mirroring
+/// [`crate::shard_level::zerocheck_prover::prove_shard_zerocheck_with_rows`].
 #[allow(clippy::too_many_arguments)]
 fn recompute_zerocheck_rlc_eval_host<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
@@ -1570,6 +1648,7 @@ fn recompute_zerocheck_rlc_eval_host<SC, A>(
     gkr_batch_open: Challenge<SC>,
     lambda: Challenge<SC>,
     opened_values: &ShardOpenedValues<Challenge<SC>>,
+    zk_real_heights: Option<&[usize]>,
 ) -> Challenge<SC>
 where
     SC: StarkGenericConfig,
@@ -1617,7 +1696,54 @@ where
 
     let mut rlc_eval = Challenge::<SC>::ZERO;
 
-    for (chip, opening) in chips.iter().zip(opened_values.chips.iter()) {
+    for (i, (chip, opening)) in chips.iter().zip(opened_values.chips.iter()).enumerate() {
+        let ce = eval_constraints_shard_host::<Val<SC>, Challenge<SC>, A>(
+            chip,
+            opening,
+            alpha,
+            public_values,
+        );
+
+        let openings_batch: Challenge<SC> = opening
+            .main
+            .local
+            .iter()
+            .chain(opening.preprocessed.local.iter())
+            .copied()
+            .zip(beta_powers.iter().copied())
+            .fold(Challenge::<SC>::ZERO, |acc, (o, p)| acc + o * p);
+
+        if let Some(heights) = zk_real_heights.filter(|_| !opening.main.local.is_empty()) {
+            let real = heights[i];
+            let weight = eq_sharp::<Val<SC>, Challenge<SC>>(&z_gkr[..SKIP_BITS], r0)
+                * crate::shard_level::zk::masked_eq_eval::<Challenge<SC>>(
+                    &z_gkr_hi_anchor,
+                    z_hi,
+                    real.div_ceil(crate::shard_level::univariate_skip::SKIP_SIZE),
+                );
+            let held = crate::shard_level::zk::committed_height(real, 1)
+                .next_multiple_of(crate::shard_level::univariate_skip::SKIP_SIZE);
+            let padding = skip_geq_host::<Challenge<SC>>(
+                &height_bits::<Challenge<SC>>(real, n + 1),
+                &z_extended,
+                &skip_weights,
+            ) - skip_geq_host::<Challenge<SC>>(
+                &height_bits::<Challenge<SC>>(held, n + 1),
+                &z_extended,
+                &skip_weights,
+            );
+            let pra = compute_padded_row_adjustment_shard_host::<Val<SC>, Challenge<SC>, A>(
+                chip,
+                opening,
+                alpha,
+                public_values,
+            );
+            rlc_eval = rlc_eval * lambda
+                + zerocheck_eq_val * openings_batch
+                + weight * (ce - pra * padding);
+            continue;
+        }
+
         let degree: &[Challenge<SC>] =
             opening.quotient.first().map(|v| v.as_slice()).unwrap_or(&[]);
 
@@ -1632,23 +1758,7 @@ where
             alpha,
             public_values,
         );
-
-        let ce = eval_constraints_shard_host::<Val<SC>, Challenge<SC>, A>(
-            chip,
-            opening,
-            alpha,
-            public_values,
-        );
         let constraint_eval = ce - pra * geq_val;
-
-        let openings_batch: Challenge<SC> = opening
-            .main
-            .local
-            .iter()
-            .chain(opening.preprocessed.local.iter())
-            .copied()
-            .zip(beta_powers.iter().copied())
-            .fold(Challenge::<SC>::ZERO, |acc, (o, p)| acc + o * p);
 
         rlc_eval = rlc_eval * lambda + zerocheck_eq_val * (constraint_eval + openings_batch);
     }
@@ -1948,6 +2058,10 @@ where
 /// A global-scope lookup is evaluated under `global` instead of the
 /// shard's `(α, β)`. The public-values balance covers the other lookup
 /// columns; the global ones are summed and returned.
+///
+/// `zk_real_heights`: on a zk shard, every chip's real height in chip order;
+/// every numerator is reconstructed with that height in place of the
+/// committed one (see [`crate::shard_level::zk`]).  `None` on a plain shard.
 #[allow(clippy::too_many_arguments)]
 fn verify_logup_gkr_host<SC, A>(
     proof: &LogupGkrProof<Val<SC>, Challenge<SC>>,
@@ -1959,6 +2073,7 @@ fn verify_logup_gkr_host<SC, A>(
     machine_has_pv_buses: bool,
     global: Option<&crate::logup_gkr::GlobalChallenge<Val<SC>, Challenge<SC>>>,
     challenger: &mut SC::Challenger,
+    zk_real_heights: Option<&[usize]>,
 ) -> Result<Challenge<SC>, JaggedShardVerifyError>
 where
     SC: StarkGenericConfig,
@@ -2165,7 +2280,7 @@ where
     let mut numerator_values: Vec<Challenge<SC>> = Vec::new();
     let mut denominator_values: Vec<Challenge<SC>> = Vec::new();
 
-    for (chip, opening) in chips.iter().zip(opened_values.chips.iter()) {
+    for (i, (chip, opening)) in chips.iter().zip(opened_values.chips.iter()).enumerate() {
         let name = <A as MachineAir<Val<SC>>>::name(&chip.air);
 
         let degree: &[Challenge<SC>] =
@@ -2179,6 +2294,13 @@ where
             )));
         }
         let geq_eval = full_geq_host::<Challenge<SC>>(degree, &point_extended);
+        let numerator_geq = match zk_real_heights {
+            Some(heights) => {
+                let bits = height_bits::<Challenge<SC>>(heights[i], max_log_row_count + 1);
+                full_geq_host::<Challenge<SC>>(&bits, &point_extended)
+            }
+            None => geq_eval,
+        };
 
         let chip_eval = logup_evaluations.chip_openings.get(name.as_str()).ok_or_else(|| {
             JaggedShardVerifyError::LogupGkr(format!(
@@ -2230,7 +2352,7 @@ where
                     betas,
                 );
 
-            let numerator_eval_i = real_numerator - padding_numerator * geq_eval;
+            let numerator_eval_i = real_numerator - padding_numerator * numerator_geq;
             let denominator_eval_i =
                 real_denominator + (Challenge::<SC>::ONE - padding_denominator) * geq_eval;
             let numerator_eval_i = if is_send { numerator_eval_i } else { -numerator_eval_i };

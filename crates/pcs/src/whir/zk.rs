@@ -471,8 +471,12 @@ where
                 }
                 Some(tree) => {
                     let opening = prover.mmcs.open_batch(idx, tree);
-                    let virt_leaf =
-                        opening.opened_values[0].chunks_exact(EF_DIM).map(ef_from_base).collect();
+                    let virt_leaf = opening.opened_values[0]
+                        .as_chunks::<EF_DIM>()
+                        .0
+                        .iter()
+                        .map(|c| ef_from_base(c))
+                        .collect();
                     leaves_open.push(LeafOpening {
                         values: opening.opened_values,
                         proof: opening.opening_proof,
@@ -704,7 +708,7 @@ where
             p3_commit::BatchOpeningRef { opened_values: &leaf.values, opening_proof: &leaf.proof };
         mmcs.verify_batch(commitment, &dims, idx, opened)
             .map_err(|_| WhirVerifierError::IncorrectShape("merkle".into()))?;
-        Ok(leaf.values[0].chunks_exact(EF_DIM).map(ef_from_base).collect())
+        Ok(leaf.values[0].as_chunks::<EF_DIM>().0.iter().map(|c| ef_from_base(c)).collect())
     };
 
     let mut prev_domain_log = (n - ff) + config.starting_log_inv_rate;
