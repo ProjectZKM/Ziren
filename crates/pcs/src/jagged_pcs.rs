@@ -766,12 +766,15 @@ pub mod jagged {
     /// `profile`: ONE batched opening across all rounds.
     ///
     /// `zk`: on the zk ring, the shard's claims on the mask region and the
-    /// jagged reduction's mask challenge ([`crate::whir::zk`]); the other
+    /// jagged reduction's mask claim ([`crate::whir::zk`]); the other
     /// profiles ignore it.
     pub fn open_whir_rounds<Challenger, MT, D>(
         rounds: &[JaggedOpenRound<'_, MT>],
         point: Vec<InnerChallenge>,
-        zk: Option<(&[crate::zk_mask::ZkCellClaim<InnerChallenge>], InnerChallenge)>,
+        zk: Option<(
+            &[crate::zk_mask::ZkCellClaim<InnerChallenge>],
+            crate::zk_mask::JaggedMaskClaim<InnerChallenge>,
+        )>,
         challenger: &mut Challenger,
         mmcs: MT,
         dft: alloc::sync::Arc<D>,
@@ -1058,7 +1061,9 @@ pub mod jagged {
             zk_claims.is_empty() || profile.is_zk(),
             "claims on the zk mask region reach only the zk ring's opening"
         );
-        let jagged_rho: core::cell::Cell<Option<InnerChallenge>> = core::cell::Cell::new(None);
+        let jagged_mask_claim: core::cell::Cell<
+            Option<crate::zk_mask::JaggedMaskClaim<InnerChallenge>>,
+        > = core::cell::Cell::new(None);
         let log_stacking_height = validate_jagged_rounds(
             &rounds
                 .iter()
@@ -1156,15 +1161,28 @@ pub mod jagged {
                 #[cfg(feature = "zk")]
                 crate::whir::jagged::WhirProfile::ZkShrink => {
                     let rho: InnerChallenge = challenger.sample_algebra_element();
-                    jagged_rho.set(Some(rho));
                     let jagged_mask = crate::whir::zk::jagged_mask(
                         &rounds.last().expect("a main round").precomputed.whir_data,
                     );
-                    crate::jagged_long::prove_jagged_reduction_hadamard_poly_masked(
+                    let reduction = crate::jagged_long::prove_jagged_reduction_hadamard_poly_masked(
                         hp,
                         challenger,
                         Some((&jagged_mask, rho)),
-                    )
+                    );
+                    let z_star_rev: Vec<InnerChallenge> =
+                        reduction.eval_point.iter().rev().copied().collect();
+                    let weight = crate::jagged_branching_program::full_jagged_evaluation(
+                        &offsets,
+                        z_row,
+                        z_col,
+                        &z_star_rev,
+                    );
+                    jagged_mask_claim.set(Some(crate::zk_mask::JaggedMaskClaim {
+                        rho,
+                        weight,
+                        scale: InnerChallenge::ONE,
+                    }));
+                    reduction
                 }
                 _ => crate::jagged_long::prove_jagged_reduction_hadamard_poly(hp, challenger),
             }
@@ -1174,7 +1192,7 @@ pub mod jagged {
             open_whir_rounds::<Challenger, MT, D>(
                 rounds,
                 extended_eval_point,
-                jagged_rho.get().map(|rho| (zk_claims, rho)),
+                jagged_mask_claim.get().map(|claim| (zk_claims, claim)),
                 challenger,
                 mmcs,
                 dft,
@@ -1574,7 +1592,7 @@ pub mod jagged {
             masked,
             challenger,
         );
-        let Some((z_star, q_at_z, w_at_z, jagged_residue)) = red_result else {
+        let Some((z_star, q_at_z, w_at_z, masked_claim)) = red_result else {
             tracing::warn!("[jagged verify] jagged sumcheck reduction rejected");
             return Err(JaggedRejection::Invalid);
         };
@@ -1603,12 +1621,15 @@ pub mod jagged {
             extended_z_star.push(r);
         }
         let stack_dim = bundle.commit.log_stacking_height as usize;
-        let mut q_at_z_adj = q_at_z;
+        let mut scale = InnerChallenge::ONE;
         if z_star_orig_len < stack_dim {
             for r in &extended_z_star[z_star_orig_len..stack_dim.min(target_dim)] {
-                q_at_z_adj *= InnerChallenge::ONE - *r;
+                scale *= InnerChallenge::ONE - *r;
             }
         }
+        let masks = jagged_rho
+            .map(|rho| (zk_claims, crate::zk_mask::JaggedMaskClaim { rho, weight: w_at_z, scale }));
+        let q_at_z_adj = scale * if masks.is_some() { masked_claim } else { q_at_z };
         let mut commitments: Vec<_> = preceding_rounds.iter().map(|(c, _)| c.clone()).collect();
         commitments.push(bundle.commit.original_commitment.clone());
         let mut areas: Vec<usize> = preceding_rounds.iter().map(|(_, a)| *a).collect();
@@ -1625,7 +1646,6 @@ pub mod jagged {
                 "stacked_proof": whir_proof,
             })
         });
-        let masks = jagged_rho.map(|rho| (zk_claims, (rho, jagged_residue)));
         let res = crate::whir::jagged::verify_whir_rounds_for_profile::<Challenger, MT>(
             profile,
             mmcs,

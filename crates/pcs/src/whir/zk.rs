@@ -46,9 +46,12 @@
 //!   ([`crate::shard_level::row_gkr::zk`]).  They are committed in `G`'s
 //!   auxiliary block, so each value the verifier must learn of them, a
 //!   [`ZkCellClaim`], is a linear constraint on `G`'s message, batched into
-//!   the input claim with the powers of one challenge `μ`.  The jagged
-//!   reduction's claim is built here, at the opening point; the others come
-//!   from the shard.
+//!   the input claim with the powers of one challenge `μ`; these come from
+//!   the shard.  The jagged reduction's closing identity `q(z*)·w(z*) +
+//!   ρ·h(z*) = claim` is the input claim itself: `G`'s main block is
+//!   weighed by `w(z*)` and its mask cells by `ρ`
+//!   ([`JaggedMaskClaim`]), so `q(z*)`, a functional of the trace that no
+//!   random row is left to hide, is never sent.
 //!
 //! The schedule is the shrink schedule ([`super::jagged::zk_shrink_whir_config`]),
 //! and the proof and bundle types are those of every other ring:
@@ -62,7 +65,7 @@ use alloc::vec::Vec;
 use p3_challenger::{CanObserve, FieldChallenger, GrindingChallenger};
 use p3_commit::Mmcs;
 use p3_dft::TwoAdicSubgroupDft;
-use p3_field::{BasedVectorSpace, PrimeCharacteristicRing, PrimeField32, TwoAdicField};
+use p3_field::{BasedVectorSpace, Field, PrimeCharacteristicRing, PrimeField32, TwoAdicField};
 use p3_matrix::dense::RowMajorMatrix;
 use p3_matrix::Matrix;
 use p3_maybe_rayon::prelude::*;
@@ -82,8 +85,8 @@ use crate::whir::proof::{ProofOfWork, WhirProof};
 use crate::whir::stacked::{lambda_combination, StackedWhirProof, StackedWhirProverData};
 use crate::whir::sumcheck::WhirFolder;
 use crate::zk_mask::{
-    mask_claim_weights, LibraMask, ZerocheckMask, ZkCellClaim, ZkCellLayout, JAGGED_MASK_DEGREE,
-    ZK_MASK_CELLS,
+    mask_claim_weights, JaggedMaskClaim, LibraMask, ZerocheckMask, ZkCellClaim, ZkCellLayout,
+    JAGGED_MASK_DEGREE, ZK_MASK_CELLS,
 };
 
 type F = JaggedVal;
@@ -296,18 +299,10 @@ pub fn zerocheck_mask<MT: Mmcs<F>>(data: &JaggedWhirProverDataGeneric<MT>) -> Ze
     ZerocheckMask::from_cells(&region[layout.zerocheck..layout.jagged])
 }
 
-/// The claim the jagged reduction leaves on its mask: `ρ·h(point) =
-/// residue`, as the opening and the verifier both build it.
-fn jagged_claim(rho: EF, residue: EF, point: &[EF]) -> ZkCellClaim<EF> {
-    ZkCellClaim {
-        value: residue,
-        weights: mask_claim_weights::<F, EF>(
-            opening_layout().jagged,
-            JAGGED_MASK_DEGREE,
-            point,
-            rho,
-        ),
-    }
+/// The weights of `ρ·h(point)` on the mask region, `h` the jagged
+/// reduction's mask, as the opening and the verifier both build them.
+fn jagged_mask_weights(rho: EF, point: &[EF]) -> Vec<(usize, EF)> {
+    mask_claim_weights::<F, EF>(opening_layout().jagged, JAGGED_MASK_DEGREE, point, rho)
 }
 
 /// `n` uniformly random field elements from `rng`, filled in parallel from
@@ -725,14 +720,17 @@ fn next_message(rng: &mut StdRng, stage: &ZkStage, next: &ZkStage, folded: &[EF]
 /// queries.
 ///
 /// `masks`: the shard's claims on the mask region and the jagged
-/// reduction's mask challenge `ρ`, whose claim the opening builds at
-/// `eval_point`; `None` opens without cell claims, as the unit tests of the
-/// opening do.
+/// reduction's [`JaggedMaskClaim`].  With them the opening proves one
+/// linear claim in place of the dense polynomial's evaluation: the
+/// evaluation times the jagged weight plus `ρ·h(eval_point)` on the mask
+/// cells, which is the masked sumcheck's final claim, so the evaluation
+/// itself is never sent.  `None` opens the evaluation without cell claims,
+/// as the unit tests of the opening do.
 #[allow(clippy::too_many_arguments)]
 pub fn open_zk_whir_rounds<Challenger, MT, D, EFD>(
     rounds: &[&JaggedWhirProverDataGeneric<MT>],
     eval_point: Vec<EF>,
-    masks: Option<(&[ZkCellClaim<EF>], EF)>,
+    masks: Option<(&[ZkCellClaim<EF>], JaggedMaskClaim<EF>)>,
     challenger: &mut Challenger,
     mmcs: MT,
     _dft: Arc<D>,
@@ -812,31 +810,28 @@ where
         *m = last_coefficient * c;
     }
 
-    let claims: Vec<ZkCellClaim<EF>> = masks
-        .map(|(shard_claims, rho)| {
-            let mut claims = shard_claims.to_vec();
-            claims.push(jagged_claim(
-                rho,
-                rho * jagged_mask(main_round).evaluate(&eval_point),
-                &eval_point,
-            ));
-            claims
-        })
-        .unwrap_or_default();
     let mu: EF = challenger.sample_algebra_element();
     let mut real = alloc::vec![EF::ZERO; input.len()];
     real[input.main_offset()..input.aux_offset()].copy_from_slice(&eq_lsb(sp));
-    {
+    if let Some((shard_claims, jagged)) = masks {
+        for x in &mut real[input.main_offset()..input.aux_offset()] {
+            *x *= jagged.weight;
+        }
         let cells_at = input.aux_offset() + INPUT_MASK_ROWS * w;
         let region = region_cells(lsh);
-        let mut power = mu;
-        for c in &claims {
-            for &(o, weight) in &c.weights {
+        let mut add = |weights: &[(usize, EF)], coefficient: EF| {
+            for &(o, weight) in weights {
                 assert!(o < region, "zk open: a claim on cell {o} outside the mask region");
-                real[cells_at + o] += power * weight;
+                real[cells_at + o] += coefficient * weight;
             }
+        };
+        let mut power = mu;
+        for c in shard_claims {
+            add(&c.weights, power);
             power *= mu;
         }
+        let per_cell = last_coefficient.try_inverse().unwrap_or(EF::ZERO);
+        add(&jagged_mask_weights(jagged.rho, &eval_point), jagged.scale * per_cell);
     }
 
     let mut rng = StdRng::from_entropy();
@@ -1043,12 +1038,14 @@ enum MainConstraint {
 
 /// The zk sibling of [`super::jagged::verify_jagged_whir_rounds`]: verify
 /// an [`open_zk_whir_rounds`] proof of `commitments` (one per round, areas
-/// in `round_areas`) at `point` against `evaluation_claim`, the jagged
-/// layer's claim on the dense polynomial.
+/// in `round_areas`) at `point` against `evaluation_claim`.
 ///
-/// `masks`: the shard's claims on the mask region, and the jagged
-/// reduction's mask challenge `ρ` with the residue `ρ·h(point)` its masked
-/// sumcheck left; `None` on an opening without cell claims.
+/// `masks`: the shard's claims on the mask region and the jagged
+/// reduction's [`JaggedMaskClaim`]; `evaluation_claim` is then its scale
+/// times the masked sumcheck's final claim `q(z*)·w(z*) + ρ·h(z*)`, which
+/// the opening checks as one linear claim on the committed message.  With
+/// `None`, an opening without cell claims, `evaluation_claim` is the dense
+/// polynomial's evaluation at `point`.
 #[allow(clippy::too_many_arguments)]
 pub fn verify_zk_whir_rounds<Challenger, MT>(
     mmcs: MT,
@@ -1059,7 +1056,7 @@ pub fn verify_zk_whir_rounds<Challenger, MT>(
     point: &[EF],
     proof: &StackedWhirProof<F, EF, MT>,
     evaluation_claim: EF,
-    masks: Option<(&[ZkCellClaim<EF>], (EF, EF))>,
+    masks: Option<(&[ZkCellClaim<EF>], JaggedMaskClaim<EF>)>,
     challenger: &mut Challenger,
 ) -> Result<(), WhirVerifierError>
 where
@@ -1140,26 +1137,36 @@ where
     let mu: EF = challenger.sample_algebra_element();
     let mut target = evaluation_claim;
     let mut aux_real = alloc::vec![EF::ZERO; input.aux_len()];
-    if let Some((shard_claims, (rho, residue))) = masks {
+    let mut main_coefficient = EF::ONE;
+    if let Some((shard_claims, jagged)) = masks {
         if point.len() > crate::zk_mask::ZK_MASK_MAX_VARS {
             return Err(shape("mask point"));
         }
+        main_coefficient = jagged.weight;
         let region = region_cells(lsh);
         let cells_at = INPUT_MASK_ROWS * input.width;
-        let mut power = mu;
-        for c in shard_claims.iter().chain(core::iter::once(&jagged_claim(rho, residue, point))) {
-            target += power * last_coefficient * c.value;
-            for &(o, weight) in &c.weights {
+        let mut add = |weights: &[(usize, EF)], coefficient: EF| {
+            for &(o, weight) in weights {
                 if o >= region {
                     return Err(shape("a claim on a cell outside the mask region"));
                 }
-                aux_real[cells_at + o] += power * weight;
+                aux_real[cells_at + o] += coefficient * weight;
             }
+            Ok(())
+        };
+        let mut power = mu;
+        for c in shard_claims {
+            target += power * last_coefficient * c.value;
+            add(&c.weights, power)?;
             power *= mu;
         }
+        add(&jagged_mask_weights(jagged.rho, point), jagged.scale * last_coefficient.inverse())?;
     }
-    let mut constraints: Vec<MainConstraint> =
-        alloc::vec![MainConstraint::Lagrange { point: sp.to_vec(), coeff: EF::ONE, vars: lsh }];
+    let mut constraints: Vec<MainConstraint> = alloc::vec![MainConstraint::Lagrange {
+        point: sp.to_vec(),
+        coeff: main_coefficient,
+        vars: lsh
+    }];
 
     let verify_input_leaf = |leaf: &LeafOpening<F, MT>,
                              ri: usize,
@@ -1512,11 +1519,12 @@ mod tests {
 
     const RHO_ZEROCHECK: u32 = 1234;
     const RHO_JAGGED: u32 = 5678;
+    const JAGGED_WEIGHT: u32 = 91;
 
     /// The claims an honest shard would hand the opening: the zerocheck's
     /// `ρ·g(z) = residue`, one claim on the virtual cells, and the jagged
-    /// reduction's challenge with its residue `ρ'·h(z*)`.
-    fn mask_claims(inst: &Instance) -> (Vec<ZkCellClaim<EF>>, (EF, EF)) {
+    /// reduction's mask claim with challenge `ρ'` and weight `w`.
+    fn mask_claims(inst: &Instance) -> (Vec<ZkCellClaim<EF>>, JaggedMaskClaim<EF>) {
         let layout = ZkCellLayout::new(EF_DIM, &[]);
         let region = zk_region(&inst.main);
         let rho_z = EF::from_u32(RHO_ZEROCHECK);
@@ -1540,11 +1548,21 @@ mod tests {
             value: crate::zk_mask::claim_over_cells::<F, EF>(&weights, region),
             weights,
         };
-        let rho_j = EF::from_u32(RHO_JAGGED);
         (
             alloc::vec![zerocheck, virtual_cells],
-            (rho_j, rho_j * jagged_mask(&inst.main).evaluate(&inst.point)),
+            JaggedMaskClaim {
+                rho: EF::from_u32(RHO_JAGGED),
+                weight: EF::from_u32(JAGGED_WEIGHT),
+                scale: EF::ONE,
+            },
         )
+    }
+
+    /// The masked jagged sumcheck's final claim for a dense evaluation
+    /// `claim`: `claim·w + ρ'·h(point)`, what the masked opening proves.
+    fn masked_claim(inst: &Instance, claim: EF) -> EF {
+        let (_, jagged) = mask_claims(inst);
+        claim * jagged.weight + jagged.rho * jagged_mask(&inst.main).evaluate(&inst.point)
     }
 
     /// Two rounds (3 + 2 stripes, 8 batch slots) and the dense polynomial's
@@ -1576,11 +1594,11 @@ mod tests {
     }
 
     fn open_with(inst: &Instance, masked: bool) -> StackedWhirProof<F, EF, JaggedMmcs> {
-        let (claims, (rho_j, _)) = mask_claims(inst);
+        let (claims, jagged) = mask_claims(inst);
         open_zk_whir_rounds::<JaggedChallenger, JaggedMmcs, _, _>(
             &[&inst.prep, &inst.main],
             inst.point.clone(),
-            masked.then_some((claims.as_slice(), rho_j)),
+            masked.then_some((claims.as_slice(), jagged)),
             &mut challenger(),
             jagged_mmcs(),
             Arc::new(Radix2DitParallel::<F>::default()),
@@ -1597,7 +1615,7 @@ mod tests {
         inst: &Instance,
         proof: &StackedWhirProof<F, EF, JaggedMmcs>,
         claim: EF,
-        masks: Option<(&[ZkCellClaim<EF>], (EF, EF))>,
+        masks: Option<(&[ZkCellClaim<EF>], JaggedMaskClaim<EF>)>,
     ) -> Result<(), WhirVerifierError> {
         verify_zk_whir_rounds::<JaggedChallenger, JaggedMmcs>(
             jagged_mmcs(),
@@ -1613,13 +1631,14 @@ mod tests {
         )
     }
 
+    /// Verify a masked opening of the dense evaluation `claim`.
     fn verify(
         inst: &Instance,
         proof: &StackedWhirProof<F, EF, JaggedMmcs>,
         claim: EF,
     ) -> Result<(), WhirVerifierError> {
         let (claims, jagged) = mask_claims(inst);
-        verify_with(inst, proof, claim, Some((claims.as_slice(), jagged)))
+        verify_with(inst, proof, masked_claim(inst, claim), Some((claims.as_slice(), jagged)))
     }
 
     /// The committed rows: a preprocessed stripe's row `b` is `X^T·data_b(X)`
@@ -1748,17 +1767,15 @@ mod tests {
     }
 
     /// Every claim is bound to the committed cells: a claim whose value or
-    /// weights differ from what the cells give, or a jagged residue off the
-    /// mask, fails the final check.
+    /// weights differ from what the cells give, or a jagged claim, mask
+    /// challenge or weight off the reduction's, fails the final check.
     #[test]
     fn zk_opening_binds_the_cell_claims() {
         let inst = instance(9);
         let proof = open(&inst);
         let (claims, jagged) = mask_claims(&inst);
-        assert_eq!(
-            verify_with(&inst, &proof, inst.claim, Some((claims.as_slice(), jagged))),
-            Ok(())
-        );
+        let total = masked_claim(&inst, inst.claim);
+        assert_eq!(verify_with(&inst, &proof, total, Some((claims.as_slice(), jagged))), Ok(()));
         let region = zk_region(&inst.main);
         for c in &claims {
             assert_eq!(crate::zk_mask::claim_over_cells::<F, EF>(&c.weights, region), c.value);
@@ -1768,33 +1785,27 @@ mod tests {
             let mut bad = claims.clone();
             bad[k].value += EF::ONE;
             assert!(
-                verify_with(&inst, &proof, inst.claim, Some((bad.as_slice(), jagged))).is_err(),
+                verify_with(&inst, &proof, total, Some((bad.as_slice(), jagged))).is_err(),
                 "claim {k}"
             );
             let mut bad = claims.clone();
             bad[k].weights[0].1 += EF::ONE;
-            assert!(verify_with(&inst, &proof, inst.claim, Some((bad.as_slice(), jagged))).is_err());
+            assert!(verify_with(&inst, &proof, total, Some((bad.as_slice(), jagged))).is_err());
         }
         let mut bad = claims.clone();
         bad[0].weights.push((region.len(), EF::ONE));
-        assert!(verify_with(&inst, &proof, inst.claim, Some((bad.as_slice(), jagged))).is_err());
+        assert!(verify_with(&inst, &proof, total, Some((bad.as_slice(), jagged))).is_err());
 
-        let (rho_j, residue) = jagged;
-        assert!(verify_with(
-            &inst,
-            &proof,
-            inst.claim,
-            Some((claims.as_slice(), (rho_j, residue + EF::ONE)))
-        )
-        .is_err());
-        assert!(verify_with(
-            &inst,
-            &proof,
-            inst.claim,
-            Some((&claims, (rho_j + EF::ONE, residue)))
-        )
-        .is_err());
-        assert!(verify_with(&inst, &proof, inst.claim, Some((&claims[..1], jagged))).is_err());
+        assert!(verify_with(&inst, &proof, total + EF::ONE, Some((&claims, jagged))).is_err());
+        assert!(verify_with(&inst, &proof, inst.claim, Some((&claims, jagged))).is_err());
+        for bad in [
+            JaggedMaskClaim { rho: jagged.rho + EF::ONE, ..jagged },
+            JaggedMaskClaim { weight: jagged.weight + EF::ONE, ..jagged },
+            JaggedMaskClaim { scale: jagged.scale + EF::ONE, ..jagged },
+        ] {
+            assert!(verify_with(&inst, &proof, total, Some((&claims, bad))).is_err());
+        }
+        assert!(verify_with(&inst, &proof, total, Some((&claims[..1], jagged))).is_err());
     }
 
     /// A jagged point that gives the main round's last stripe a zero
