@@ -355,7 +355,10 @@ impl JaggedShardVerifier {
             )
         });
         let gkr_span = tracing::info_span!("verify_logup_gkr").entered();
-        let (global_sum, mut zk_claims) = match (zk_real_heights.as_deref(), zk_layout.as_ref()) {
+        let (global_sum, mut zk_claims): (
+            Challenge<SC>,
+            Vec<crate::zk_mask::ZkCellClaim<Challenge<SC>>>,
+        ) = match (zk_real_heights.as_deref(), zk_layout.as_ref()) {
             (Some(heights), Some(layout)) => {
                 if global_challenge.is_some() {
                     return Err(JaggedShardVerifyError::LogupGkr(
@@ -374,7 +377,7 @@ impl JaggedShardVerifier {
                     heights,
                     layout,
                 )?;
-                (Challenge::<SC>::ZERO, Some(claims))
+                (Challenge::<SC>::ZERO, claims)
             }
             _ => (
                 verify_logup_gkr_host::<SC, A>(
@@ -389,7 +392,7 @@ impl JaggedShardVerifier {
                     challenger,
                     None,
                 )?,
-                None,
+                Vec::new(),
             ),
         };
 
@@ -406,10 +409,8 @@ impl JaggedShardVerifier {
             zk_real_heights.as_deref(),
         )?;
         drop(zerocheck_span);
-        if let (Some((rho, residue)), Some(layout), Some(claims)) =
-            (zerocheck_mask, zk_layout.as_ref(), zk_claims.as_mut())
-        {
-            claims.push(crate::zk_mask::ZkCellClaim {
+        if let (Some((rho, residue)), Some(layout)) = (zerocheck_mask, zk_layout.as_ref()) {
+            zk_claims.push(crate::zk_mask::ZkCellClaim {
                 value: residue,
                 weights: crate::zk_mask::zerocheck_claim_weights::<Val<SC>, Challenge<SC>>(
                     layout.zerocheck,
@@ -548,7 +549,7 @@ impl JaggedShardVerifier {
             challenger,
             pinned.map(|_| proof.padding_row_heights.first().map_or(0, |h| h.len())),
             global_challenge.is_some(),
-            zk_claims.as_deref(),
+            &zk_claims,
         )?;
 
         Ok(global_sum)
@@ -662,7 +663,7 @@ fn verify_jagged_pcs_host<SC, A>(
     challenger: &mut SC::Challenger,
     claimed_prep_pad_columns: Option<usize>,
     global_proof: bool,
-    zk_claims: Option<&[crate::zk_mask::ZkCellClaim<Challenge<SC>>]>,
+    zk_claims: &[crate::zk_mask::ZkCellClaim<Challenge<SC>>],
 ) -> Result<(), JaggedShardVerifyError>
 where
     SC: StarkGenericConfig + crate::WhirRing,
@@ -686,13 +687,12 @@ where
         return Ok(());
     }
 
-    let zk_claims: Option<&[crate::zk_mask::ZkCellClaim<InnerChallenge>]> =
-        zk_claims.map(|claims| unsafe {
-            core::slice::from_raw_parts(
-                claims.as_ptr() as *const crate::zk_mask::ZkCellClaim<InnerChallenge>,
-                claims.len(),
-            )
-        });
+    let zk_claims: &[crate::zk_mask::ZkCellClaim<InnerChallenge>] = unsafe {
+        core::slice::from_raw_parts(
+            zk_claims.as_ptr() as *const crate::zk_mask::ZkCellClaim<InnerChallenge>,
+            zk_claims.len(),
+        )
+    };
 
     if TypeId::of::<SC::Challenger>() != TypeId::of::<crate::jagged_pcs::JaggedChallenger>() {
         use crate::jagged_pcs::jagged::{
