@@ -43,23 +43,29 @@ Over a whole block the cost per instruction is higher, mainly because of the per
 
 ### Proving throughput
 
-#### Live blocks on two and four GPUs
+#### Mainnet blocks with the two guests
 
-Ziren 2.1 proved Ethereum mainnet blocks as they were produced, one block at a time, with a Reth guest built to call the 256-bit word syscalls. Every compressed proof was verified with its recursion keys checked against the allowlist, and no GPU memory allocation was retried. The table gives the first 100 proved blocks per GPU count, after three warm-up blocks; the two runs proved at the same time on one host, each on GPUs of its own, sharing the host's CPUs and memory.
+Ziren 2.1 proved Ethereum mainnet blocks as they were produced, one block at a time, with a Reth guest built to call the 256-bit word syscalls. Every compressed proof was verified with its recursion keys checked against the allowlist, and no GPU memory allocation was retried. The Reth columns of the table give the first 100 proved blocks per GPU count, after three warm-up blocks; the two runs proved at the same time on one host, each on GPUs of its own, sharing the host's CPUs and memory.
 
-| | 4 GPUs, 36 CPUs | 2 GPUs, 32 CPUs |
-|---|---:|---:|
-| Blocks | 26,546,229–26,546,328 | 26,546,214–26,546,315 |
-| Mean guest cycles | 173 M | 173 M |
-| Mean / median (s) | 5.38 / 5.31 | 8.76 / 8.71 |
-| 90th / 99th percentile / slowest (s) | 6.60 / 8.63 / 9.32 | 11.26 / 16.08 / 17.97 |
-| Proved within 12 s | 100 % | 91 % |
+| | Reth, 2 GPUs | Reth, 4 GPUs | Geth, 2 GPUs | Geth, 4 GPUs | Geth, 8 GPUs |
+|---|---:|---:|---:|---:|---:|
+| Blocks | 100 | 100 | 18 | 18 | 18 |
+| Host CPUs | 32 | 36 | 18 | 36 | 72 |
+| Mean guest cycles | 173 M | 173 M | 1.20 G | 1.20 G | 1.20 G |
+| Mean (s) | 8.76 | 5.38 | 32.8 | 18.6 | 11.7 |
+| Median (s) | 8.71 | 5.31 | 31.5 | 17.1 | 10.3 |
+| 90th / 99th percentile (s) | 11.26 / 16.08 | 6.60 / 8.63 | | | |
+| Slowest (s) | 17.97 | 9.32 | 53.2 | 29.5 | 27.8 |
+| Cycles per second | 19.7 M | 32.2 M | 36.6 M | 64.6 M | 103.0 M |
+| Proved within 12 s | 91 % | 100 % | 5.6 % | 11.1 % | 66.7 % |
+
+The Reth columns are live blocks 26,546,214–26,546,315 (two GPUs) and 26,546,229–26,546,328 (four); the Geth columns are blocks 26,568,561–26,568,578, described under [Two execution clients](#two-execution-clients).
 
 On two GPUs the time follows the block size: 6.57 s on average under 150 M cycles (38 blocks), 9.49 s from 150 M to 250 M (53), 13.22 s from 250 M to 400 M (8) and 17.97 s above 400 M (1); on four GPUs 4.32 s (39), 5.77 s (53) and 7.94 s (8) in the first three ranges.
 
 #### Two execution clients
 
-Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Geth guest is built from [ProjectZKM's fork](https://github.com/ProjectZKM/go-ethereum) of the client's current source, with the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's `MULMOD` and the modular exponentiation precompile running on the 256-bit word syscalls, and a keeper that decodes the witness in place and each trie node in one pass, and recovers transaction senders with the curve syscalls. The keeper example builds the upstream client unless `GETH_DIR` points at a checkout of the fork. The table gives 18 consecutive mainnet blocks on eight, four and two GPUs, each the mean of two trials, proved one block at a time; every block passes the guest's own state check and every proof verifies. The first block of each pass also carries the server's warm-up.
+Ziren also proves blocks with the block keeper of Geth, written in Go, next to Reth, written in Rust. The Geth guest is built from [ProjectZKM's fork](https://github.com/ProjectZKM/go-ethereum) of the client's current source, with the field and curve arithmetic of the BN254 and secp256k1 precompiles, the EVM's `MULMOD` and the modular exponentiation precompile running on the 256-bit word syscalls, and a keeper that decodes the witness in place and each trie node in one pass, and recovers transaction senders with the curve syscalls. The keeper example builds the upstream client unless `GETH_DIR` points at a checkout of the fork. The summary is in the table above; the table below lists the 18 consecutive mainnet blocks on eight, four and two GPUs, each the mean of two trials, proved one block at a time; every block passes the guest's own state check and every proof verifies. The first block of each pass also carries the server's warm-up.
 
 | Block | Guest cycles | 8 GPUs (s) | 4 GPUs (s) | 2 GPUs (s) |
 |---|---:|---:|---:|---:|
