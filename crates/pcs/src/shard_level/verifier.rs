@@ -360,7 +360,7 @@ impl JaggedShardVerifier {
             zk_real_heights.as_deref(),
         )?;
 
-        verify_zerocheck_host::<SC, A>(
+        let zerocheck_mask = verify_zerocheck_host::<SC, A>(
             chips,
             &proof.zerocheck_proof,
             &proof.logup_gkr_proof.logup_evaluations,
@@ -499,6 +499,7 @@ impl JaggedShardVerifier {
             challenger,
             pinned.map(|_| proof.padding_row_heights.first().map_or(0, |h| h.len())),
             global_challenge.is_some(),
+            zerocheck_mask,
         )?;
 
         Ok(global_sum)
@@ -612,6 +613,7 @@ fn verify_jagged_pcs_host<SC, A>(
     challenger: &mut SC::Challenger,
     claimed_prep_pad_columns: Option<usize>,
     global_proof: bool,
+    zerocheck_mask: Option<(Challenge<SC>, Challenge<SC>)>,
 ) -> Result<(), JaggedShardVerifyError>
 where
     SC: StarkGenericConfig + crate::WhirRing,
@@ -634,6 +636,12 @@ where
     {
         return Ok(());
     }
+
+    let zerocheck_mask: Option<(InnerChallenge, InnerChallenge)> = zerocheck_mask.map(|(r, g)| {
+        (unsafe { core::mem::transmute_copy::<Challenge<SC>, InnerChallenge>(&r) }, unsafe {
+            core::mem::transmute_copy::<Challenge<SC>, InnerChallenge>(&g)
+        })
+    });
 
     if TypeId::of::<SC::Challenger>() != TypeId::of::<crate::jagged_pcs::JaggedChallenger>() {
         use crate::jagged_pcs::jagged::{
@@ -894,6 +902,7 @@ where
                 })
                 .collect::<Vec<_>>(),
             &opened_main,
+            zerocheck_mask,
         );
         return if ok {
             Ok(())
@@ -1372,6 +1381,7 @@ where
         &opened_main,
         lb_challenger,
         <SC as crate::WhirRing>::WHIR_PROFILE,
+        zerocheck_mask,
     ) {
         return Err(JaggedShardVerifyError::JaggedPcs(
             "verify_jagged_no_observe rejected the bundle".into(),
@@ -1467,6 +1477,12 @@ fn degree_stub_host<EF: Field + Copy>(max_log_row_count: usize) -> Vec<EF> {
 /// `zk_real_heights`: on a zk shard, every chip's real height in chip order
 /// (see [`crate::shard_level::zk`]); `None` on a plain shard.
 #[allow(clippy::too_many_arguments)]
+/// On a zk shard (`zk_real_heights` set) the zerocheck is masked
+/// ([`crate::zk_mask`]): the mask challenge `ρ` is drawn after `λ`, the
+/// recomputed `rlc_eval` is not compared with the final evaluation, and the
+/// residue `point_and_eval.1 − rlc_eval` (which must equal `ρ·g(z*)`) is
+/// returned with `ρ` for the WHIR opening to check against the committed
+/// mask.  `None` on a plain shard, whose identity is checked here.
 fn verify_zerocheck_host<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
     zerocheck_proof: &PartialSumcheckProof<Challenge<SC>>,
@@ -1476,7 +1492,7 @@ fn verify_zerocheck_host<SC, A>(
     challenger: &mut SC::Challenger,
     opened_values: &ShardOpenedValues<Challenge<SC>>,
     zk_real_heights: Option<&[usize]>,
-) -> Result<(), JaggedShardVerifyError>
+) -> Result<Option<(Challenge<SC>, Challenge<SC>)>, JaggedShardVerifyError>
 where
     SC: StarkGenericConfig,
     A: MachineAir<Val<SC>>
@@ -1487,6 +1503,8 @@ where
     let _alpha: Challenge<SC> = challenger.sample_algebra_element::<Challenge<SC>>();
     let gkr_batch_open: Challenge<SC> = challenger.sample_algebra_element::<Challenge<SC>>();
     let lambda: Challenge<SC> = challenger.sample_algebra_element::<Challenge<SC>>();
+    let rho: Option<Challenge<SC>> =
+        zk_real_heights.is_some().then(|| challenger.sample_algebra_element::<Challenge<SC>>());
 
     if max_log_row_count < crate::shard_level::univariate_skip::SKIP_BITS {
         return Err(JaggedShardVerifyError::Zerocheck(format!(
@@ -1520,11 +1538,18 @@ where
         opened_values,
         zk_real_heights,
     );
-    if rlc_eval != zerocheck_proof.point_and_eval.1 {
-        return Err(JaggedShardVerifyError::Zerocheck(
-            "zerocheck rlc_eval != point_and_eval.1 (item-12 constraint-RLC binding)".to_string(),
-        ));
-    }
+    let mask_residue = match rho {
+        Some(rho) => Some((rho, zerocheck_proof.point_and_eval.1 - rlc_eval)),
+        None => {
+            if rlc_eval != zerocheck_proof.point_and_eval.1 {
+                return Err(JaggedShardVerifyError::Zerocheck(
+                    "zerocheck rlc_eval != point_and_eval.1 (item-12 constraint-RLC binding)"
+                        .to_string(),
+                ));
+            }
+            None
+        }
+    };
 
     let _ = public_values;
     {
@@ -1591,7 +1616,7 @@ where
             .map(|c| (c.preprocessed.local.as_slice(), c.main.local.as_slice())),
     );
 
-    Ok(())
+    Ok(mask_residue)
 }
 
 /// Host recompute of the in-circuit zerocheck `rlc_eval`.
