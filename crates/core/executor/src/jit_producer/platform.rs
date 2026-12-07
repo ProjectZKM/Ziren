@@ -1,7 +1,6 @@
 //! The x86_64-Linux native minimal-trace producer.
 //!
-//! Split out of `jit_producer.rs` for the same reason as
-//! [`crate::jit_runner::platform`]: one `#[cfg]` over the bulk of the file.
+//! Split out of `jit_producer.rs` to keep one `#[cfg]` over the bulk of the file.
 //! The parent keeps the `cfg` on the `mod` declaration and the interpreter
 //! fallback for every other target.
 
@@ -30,7 +29,6 @@ use zkm_core_jit::{
 use crate::{
     events::{MemoryAccessPosition, MemoryRecord, NUM_LOCAL_MEMORY_ENTRIES_PER_ROW_EXEC},
     executor::{charge_instruction, CORE_SHARD_CLK_LIMIT},
-    jit_runner::{program_fingerprint_of, to_driver_instruction},
     minimal_trace::MemValue,
     program::MAX_MEMORY,
     ExecutionError, Executor, ExecutorMode, Instruction, MipsAirId, Opcode, Program, Register,
@@ -45,6 +43,36 @@ const _: () = {
     // The native touch stub charges one `MemoryLocal` row per 4 touched addresses.
     assert!(NUM_LOCAL_MEMORY_ENTRIES_PER_ROW_EXEC == 4);
 };
+
+/// The JIT driver's form of an executor instruction.
+fn to_driver_instruction(ins: &Instruction) -> DriverInstruction {
+    DriverInstruction {
+        opcode: ins.opcode as u8,
+        op_a: ins.op_a,
+        op_b: ins.op_b,
+        op_c: ins.op_c,
+        imm_b: ins.imm_b,
+        imm_c: ins.imm_c,
+    }
+}
+
+/// Fingerprint of a program's code for the producer cache: a hash of `pc_base`
+/// and every instruction, so two programs share a compiled function only if
+/// they have the same instruction stream.
+fn program_fingerprint_of(program: &Program) -> u64 {
+    let mut h = std::collections::hash_map::DefaultHasher::new();
+    program.pc_base.hash(&mut h);
+    program.instructions.len().hash(&mut h);
+    for ins in &program.instructions {
+        (ins.opcode as u8).hash(&mut h);
+        ins.op_a.hash(&mut h);
+        ins.op_b.hash(&mut h);
+        ins.op_c.hash(&mut h);
+        ins.imm_b.hash(&mut h);
+        ins.imm_c.hash(&mut h);
+    }
+    h.finish()
+}
 
 /// Size of one oracle entry: the native push copies the leading
 /// `{value, timestamp, shard}` of a flat entry.
@@ -315,6 +343,12 @@ fn cached_producer(exec: &mut Executor<'_>) -> Option<(Arc<JitFunction>, Arc<[u3
             None
         }
     }
+}
+
+/// Whether [`run`] takes the executor's program from its current state: the
+/// configuration is the producer's and the program has a producer.
+pub(crate) fn available(exec: &mut Executor<'_>) -> bool {
+    eligible(exec) && cached_producer(exec).is_some()
 }
 
 fn build(exec: &Executor<'_>) -> Built {
@@ -592,5 +626,27 @@ pub(crate) fn run(
             other => panic!("producer: unexpected exit {other:#x} at pc {:#x}", ctx.pc),
         }
         sync_out(exec, &mut ctx, &mut br);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fingerprint_covers_every_instruction() {
+        let body = |imm: u32| -> Vec<Instruction> {
+            (0..64u32)
+                .map(|i| {
+                    let c = if i == 32 { imm } else { i };
+                    Instruction::new(Opcode::ADD, 2, 0, c, false, true)
+                })
+                .collect()
+        };
+        let a = Program::new(body(7), 0x1000, 0x1000);
+        let b = Program::new(body(9), 0x1000, 0x1000);
+        let a_again = Program::new(body(7), 0x1000, 0x1000);
+        assert_ne!(program_fingerprint_of(&a), program_fingerprint_of(&b));
+        assert_eq!(program_fingerprint_of(&a), program_fingerprint_of(&a_again));
     }
 }

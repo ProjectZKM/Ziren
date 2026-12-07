@@ -65,12 +65,91 @@ impl CircuitArtifacts {
             Self::Plonk => "plonk",
         }
     }
+
+    /// The verifying key file of an artifact directory and the key this source tree ships
+    /// for it (`crates/verifier/bn254-vk`), which the on-chain and `zkm-verifier` verifiers
+    /// use.
+    #[must_use]
+    pub fn bundled_verifying_key(self) -> (&'static str, &'static [u8]) {
+        match self {
+            Self::Groth16 if zkm_imm_wrap_vk_mode() => (
+                "groth16_vk.bin",
+                include_bytes!("../../verifier/bn254-vk/imm_groth16_vk.bin").as_slice(),
+            ),
+            Self::Groth16 => (
+                "groth16_vk.bin",
+                include_bytes!("../../verifier/bn254-vk/groth16_vk.bin").as_slice(),
+            ),
+            Self::Plonk => {
+                ("plonk_vk.bin", include_bytes!("../../verifier/bn254-vk/plonk_vk.bin").as_slice())
+            }
+        }
+    }
+}
+
+/// An installed artifact directory whose verifying key is not the one this source tree
+/// ships.
+#[derive(Debug, thiserror::Error)]
+pub enum CircuitKeyError {
+    #[error("{path}: cannot read the circuit verifying key: {source}")]
+    Unreadable { path: PathBuf, source: std::io::Error },
+    #[error(
+        "{path}: the circuit verifying key (sha256 {found}) is not the key this build ships \
+         (sha256 {expected}); the artifacts were not made for this release or were altered. \
+         Delete the directory to install them again"
+    )]
+    Mismatch { path: PathBuf, found: String, expected: String },
+}
+
+/// Checks that the verifying key in `build_dir` is byte for byte the bundled key of
+/// `artifacts`.
+///
+/// The artifacts are downloaded and cached on disk; the bundled key is part of the source.
+/// A proof is accepted or produced only against a directory that passes this check, so a
+/// replaced download or a rewritten cache cannot substitute the key a verification runs
+/// against.
+pub fn check_circuit_verifying_key(
+    artifacts: CircuitArtifacts,
+    build_dir: &std::path::Path,
+) -> Result<(), CircuitKeyError> {
+    use sha2::{Digest, Sha256};
+
+    let (file, expected) = artifacts.bundled_verifying_key();
+    let path = build_dir.join(file);
+    let found = std::fs::read(&path)
+        .map_err(|source| CircuitKeyError::Unreadable { path: path.clone(), source })?;
+    if found != expected {
+        let digest = |bytes: &[u8]| hex::encode(Sha256::digest(bytes));
+        return Err(CircuitKeyError::Mismatch {
+            path,
+            found: digest(&found),
+            expected: digest(expected),
+        });
+    }
+    Ok(())
 }
 
 /// Tries to install the circuit artifacts if they are not already installed.
 /// zkm_circuit_version: The version of the circuit, e.g. "v1.0.0".
+///
+/// # Panics
+///
+/// When the directory's verifying key is not the bundled one
+/// ([`check_circuit_verifying_key`]). The bundled key is the key of [`ZKM_CIRCUIT_VERSION`],
+/// so the artifacts of any other version are refused.
 #[must_use]
 pub fn try_install_circuit_artifacts(
+    artifacts: CircuitArtifacts,
+    zkm_circuit_version: &str,
+) -> PathBuf {
+    let build_dir = install_circuit_artifacts_unchecked(artifacts, zkm_circuit_version);
+    if let Err(e) = check_circuit_verifying_key(artifacts, &build_dir) {
+        panic!("[zkm] refusing the {} circuit artifacts: {e}", artifacts.as_str());
+    }
+    build_dir
+}
+
+fn install_circuit_artifacts_unchecked(
     artifacts: CircuitArtifacts,
     zkm_circuit_version: &str,
 ) -> PathBuf {
@@ -441,5 +520,44 @@ mod tests {
         t.write_all(&bytes[..bytes.len() / 2]).unwrap();
         t.flush().unwrap();
         assert!(extract_to_fresh_dir(&t).is_err(), "truncated archive must not report success");
+    }
+}
+
+#[cfg(test)]
+mod verifying_key_tests {
+    use super::{check_circuit_verifying_key, CircuitArtifacts, CircuitKeyError};
+
+    /// A directory holding exactly the bundled key passes; one changed byte, a truncated
+    /// key or a missing file is refused, for both artifact kinds.
+    #[test]
+    fn only_the_bundled_verifying_key_is_accepted() {
+        for artifacts in [CircuitArtifacts::Groth16, CircuitArtifacts::Plonk] {
+            let (file, bundled) = artifacts.bundled_verifying_key();
+            let dir = tempfile::tempdir().unwrap();
+            let missing = check_circuit_verifying_key(artifacts, dir.path());
+            assert!(matches!(missing, Err(CircuitKeyError::Unreadable { .. })), "{missing:?}");
+
+            std::fs::write(dir.path().join(file), bundled).unwrap();
+            check_circuit_verifying_key(artifacts, dir.path()).unwrap();
+
+            let mut altered = bundled.to_vec();
+            *altered.last_mut().unwrap() ^= 1;
+            for other in [&altered[..], &bundled[..bundled.len() - 1]] {
+                std::fs::write(dir.path().join(file), other).unwrap();
+                let refused = check_circuit_verifying_key(artifacts, dir.path());
+                assert!(matches!(refused, Err(CircuitKeyError::Mismatch { .. })), "{refused:?}");
+            }
+        }
+    }
+
+    /// The Groth16 key of one artifact kind is not accepted in place of the other's.
+    #[test]
+    fn a_key_of_another_circuit_is_refused() {
+        let (_, groth16) = CircuitArtifacts::Groth16.bundled_verifying_key();
+        let (plonk_file, _) = CircuitArtifacts::Plonk.bundled_verifying_key();
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(dir.path().join(plonk_file), groth16).unwrap();
+        let refused = check_circuit_verifying_key(CircuitArtifacts::Plonk, dir.path());
+        assert!(matches!(refused, Err(CircuitKeyError::Mismatch { .. })), "{refused:?}");
     }
 }

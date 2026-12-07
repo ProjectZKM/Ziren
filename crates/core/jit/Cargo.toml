@@ -9,18 +9,9 @@ license = "MIT OR Apache-2.0"
 thiserror = "1.0"
 serde = { workspace = true, features = ["derive"] }
 
-# JIT backend — dynasm-rt (runtime macro-assembler) on Linux x86_64.
-# `dynasmrt` assembles at runtime; `iced-x86` decodes for the disassembly tests.
+# JIT backend: dynasm-rt (runtime macro-assembler) on Linux x86_64.
 [target.'cfg(all(target_arch = "x86_64", target_os = "linux"))'.dependencies]
 dynasmrt = "2.0"
-memfd = "0.6"
-memmap2 = "0.9"
-libc = "0.2"
-
-[dev-dependencies]
-tracing = { workspace = true }
-tracing-subscriber = { workspace = true }
-serde = { workspace = true, features = ["derive"] }
 
 [features]
 default = []
@@ -28,8 +19,3 @@ profiling = []
 
 [lib]
 path = "src/lib.rs"
-
-[[bench]]
-name = "transpile_bench"
-path = "benches/transpile_bench.rs"
-harness = false

@@ -13,7 +13,10 @@ echo "--------Powers of Tau--------"
 # (38.7GB) is already on disk, symlink it to $FILE (see RUNBOOK) so the
 # `[ -s "$FILE" ]` check skips the wget.
 export NB_CONSTRAINTS_LOG2=25
-URL="https://storage.googleapis.com/zkevm/ptau/powersOfTau28_hez_final_${NB_CONSTRAINTS_LOG2}.ptau"
+URL="https://circom.info/powersOfTau28_hez_final_${NB_CONSTRAINTS_LOG2}.ptau"
+# BLAKE2b-512 of the 2^25 file, from the table of prepared files in the snarkjs
+# README. The file is checked whether it was downloaded now or was already here.
+PTAU_B2SUM="0377d860cdb09a8a31ea1b0b8c04335614c8206357181573bf294c25d5ca7dff72387224fbd868897e6769f7805b3dab02854aec6d69d7492883b5e4e5f35eeb"
 FILE="powersOfTau28_hez_final.ptau"
 if [ -s "$FILE" ]; then
     echo "$FILE already exists, skip downloading."
@@ -21,10 +24,16 @@ else
     echo "Downloading $FILE ..."
     wget "$URL" -O "$FILE"
 fi
+echo "Checking $FILE ..."
+echo "$PTAU_B2SUM  $FILE" | b2sum -c - || exit 1
 
 echo "--------Semaphore Install--------"
+# The setup tool is built from one reviewed commit of the `zkm2-par` branch, not
+# from wherever the branch points on the day of the setup.
+SEMAPHORE_COMMIT="e0182f7a43733d0fedd43c7fab9355127a0fb8b0"
 rm -rf semaphore-mtb-setup
 git clone https://github.com/ProjectZKM/semaphore-gnark-11.git -b zkm2-par semaphore-mtb-setup
+git -C semaphore-mtb-setup checkout --detach "$SEMAPHORE_COMMIT" || exit 1
 cd semaphore-mtb-setup
 go build
 cd ..

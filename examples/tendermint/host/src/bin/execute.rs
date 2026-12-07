@@ -1,7 +1,6 @@
-//! Execute-only tendermint runner — no prove/verify.  Exercises the
-//! JIT-by-default path through ProverClient::execute over the
-//! tendermint guest with the canonical block_2279100 + block_2279130
-//! inputs.
+//! Execute-only tendermint runner — no prove/verify.  Runs
+//! ProverClient::execute over the tendermint guest with the canonical
+//! block_2279100 + block_2279130 inputs.
 
 use std::time::{Duration, Instant};
 

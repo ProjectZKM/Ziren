@@ -37,15 +37,23 @@ Download the powers of tau file for the given number of constraints. You will ne
 number based on the number of constraints in the circuit (nearest power of 2 above the number of constraints).
 
 ```bash
-export NB_CONSTRAINTS_LOG2=23
-wget https://storage.googleapis.com/zkevm/ptau/powersOfTau28_hez_final_${NB_CONSTRAINTS_LOG2}.ptau \
+export NB_CONSTRAINTS_LOG2=25
+wget https://circom.info/powersOfTau28_hez_final_${NB_CONSTRAINTS_LOG2}.ptau \
     -O powersOfTau28_hez_final.ptau
+```
+
+Check the file against its published BLAKE2b-512 digest (the table of prepared files in the
+[snarkjs README](https://github.com/iden3/snarkjs#7-prepare-phase-2)) before using it; for 2^25:
+
+```bash
+echo "0377d860cdb09a8a31ea1b0b8c04335614c8206357181573bf294c25d5ca7dff72387224fbd868897e6769f7805b3dab02854aec6d69d7492883b5e4e5f35eeb  powersOfTau28_hez_final.ptau" | b2sum -c -
 ```
 
 ## Semaphore Install
 
 ```bash
-git clone https://github.com/ProjectZKM/semaphore-gnark-11.git -b zkm2 semaphore-mtb-setup
+git clone https://github.com/ProjectZKM/semaphore-gnark-11.git -b zkm2-par semaphore-mtb-setup
+git -C semaphore-mtb-setup checkout --detach e0182f7a43733d0fedd43c7fab9355127a0fb8b0
 cd semaphore-mtb-setup
 go build
 cd ..

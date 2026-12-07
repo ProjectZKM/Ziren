@@ -30,7 +30,8 @@ pub(crate) const JUMP_TABLE: u8 = dynasmrt::x64::Rq::R13 as u8;
 // they mirror the x86 backend's ABI and the `JitContext` layout in full, so the
 // assignment can be read in one place.  Several entries have no current call
 // site (`TRACE_BUF`, `GLOBAL_CLK`, `CLOCK_OR_SAVED_STACK_PTR`, and the
-// `PC`/`NEXT_PC`/`NEXT_NEXT_PC`/`CLK` offsets).  Do NOT delete the unused ones:
+// `PC`/`NEXT_PC`/`NEXT_NEXT_PC`/`CLK`/`GLOBAL_CLK`/`LAST_EXECUTED_PC`
+// offsets).  Do NOT delete the unused ones:
 // a PARTIAL offset map is a trap -- the next person adds `PC_OFFSET` back next
 // to a surviving `GLOBAL_CLK_OFFSET` and cannot tell which of the rest exist.
 mod _abi_map_is_complete_on_purpose {}
@@ -60,14 +61,13 @@ pub(crate) const NEXT_NEXT_PC_OFFSET: i32 = offset_of!(JitContext, next_next_pc)
 #[allow(dead_code)]
 pub(crate) const CLK_OFFSET: i32 = offset_of!(JitContext, clk) as i32;
 /// Offset of `global_clk`.
+#[allow(dead_code)]
 pub(crate) const GLOBAL_CLK_OFFSET: i32 = offset_of!(JitContext, global_clk) as i32;
 /// Offset of `memory` pointer.
 pub(crate) const MEMORY_OFFSET: i32 = offset_of!(JitContext, memory) as i32;
 /// Offset of `registers` array.
 pub(crate) const REGISTERS_OFFSET: i32 = offset_of!(JitContext, registers) as i32;
-/// Offset of `exit_code` — read by the per-instruction early-exit check
-/// emitted at the top of every block so a syscall handler that sets a
-/// non-zero exit code falls through to the shared epilogue.
+/// Offset of `exit_code`, the reason the function returned to the host.
 pub(crate) const EXIT_CODE_OFFSET: i32 = offset_of!(JitContext, exit_code) as i32;
 /// Bound for the indirect-dispatch index — see [`JitContext::jump_table_len`].
 pub(crate) const JUMP_TABLE_LEN_OFFSET: i32 = offset_of!(JitContext, jump_table_len) as i32;
@@ -82,8 +82,8 @@ pub const JIT_EXIT_BAD_JUMP: u32 = 0x4000_0BAD;
 /// the `JUMP_TABLE` GPR so indirect MIPS jumps can lookup their target.
 pub(crate) const JUMP_TABLE_OFFSET: i32 = offset_of!(JitContext, jump_table) as i32;
 /// Offset of the delayed branch / jump target (set by branch & jump
-/// instructions, rolled into [`JitContext::pending_jump_at_start`] by
-/// the next `start_instr`).
+/// instructions, rolled into [`JitContext::pending_jump_at_start`] at
+/// the start of the delay-slot instruction).
 pub(crate) const DELAYED_JUMP_TARGET_OFFSET: i32 =
     offset_of!(JitContext, delayed_jump_target) as i32;
 /// Offset of the snapshot taken at the start of the current
@@ -91,9 +91,8 @@ pub(crate) const DELAYED_JUMP_TARGET_OFFSET: i32 =
 /// 1-cycle delay-slot rolling discipline.
 pub(crate) const PENDING_JUMP_AT_START_OFFSET: i32 =
     offset_of!(JitContext, pending_jump_at_start) as i32;
-/// Offset of the "last executed PC" tracker.  Written at every
-/// SYSCALL emission so the host handler can recover the syscall's
-/// guest PC — ENTER_UNCONSTRAINED needs it to snapshot `state.pc`.
+/// Offset of the "last executed PC" tracker.
+#[allow(dead_code)]
 pub(crate) const LAST_EXECUTED_PC_OFFSET: i32 = offset_of!(JitContext, last_executed_pc) as i32;
 
 // The minimal-trace producer's fields (see [`producer`]).
@@ -212,49 +211,18 @@ pub struct TranspilerBackend {
     /// value = byte offset into the assembled buffer.
     pub(crate) jump_table: Vec<usize>,
 
-    /// Per-MIPS-PC dynasm dynamic labels.  Same indexing as
-    /// [`Self::jump_table`] (index = (PC - pc_base) / 4).  Branches
-    /// and direct jumps emit `jcc`/`jmp` to these labels so native
-    /// control flow tracks MIPS control flow.
-    pub(crate) instr_labels: Vec<dynasmrt::DynamicLabel>,
-
-    /// Shared "early exit" label.  Bound just before the spill /
-    /// epilogue that the driver appends.  The per-instruction
-    /// prologue jumps here when `ctx.exit_code != 0` so a HALT-style
-    /// syscall handler can short-circuit the program.
+    /// Shared exit label, bound just before the spill and epilogue.
     pub(crate) exit_label: Option<dynasmrt::DynamicLabel>,
 
-    /// True after [`Self::bind_exit_label`] has executed.  Used by
-    /// `finalize` to auto-bind the label when callers (smoke tests)
-    /// drive the assembler directly without invoking the
-    /// driver-orchestrated path that calls `bind_exit_label` itself.
+    /// True after [`Self::bind_exit_label`] has executed; `finalize`
+    /// binds the label if the caller did not.
     pub(crate) exit_label_bound: bool,
 
-    /// Base MIPS PC of the program — used to translate target PCs
-    /// from branches/jumps into [`Self::instr_labels`] indices.
+    /// Base MIPS PC of the program: the pc of jump table entry 0.
     pub(crate) pc_base: u32,
 
-    /// Cycles to bump `ctx.global_clk` by per executed MIPS
-    /// instruction.  Mirrors the executor's `state.clk += 5` pattern
-    /// (run_fast bumps clk by 5/cycle by default).  Set via
-    /// [`Self::set_clk_bump`] from the trait `new`.
-    pub(crate) clk_bump: u64,
-
-    /// Set when an instruction may exit early (load/store with
-    /// possible page fault) so the prologue knows to save state.
-    pub(crate) may_early_exit: bool,
-
-    /// Registered SYSCALL handler.  Stashed at register-time and
-    /// emitted as an absolute call in the syscall lowering.
+    /// The host function the producer's interpreter stub calls.
     pub(crate) syscall_handler: Option<crate::SyscallHandler>,
-
-    /// optional mem-read recorder. When set,
-    /// load instructions (LW today; LB/LBU/LH/LHU/LWL/LWR queued
-    /// behind validation) emit a SysV-ABI call to this fn after the
-    /// load, passing `(global_clk, guest_addr, value)`. Default
-    /// `None` keeps codegen byte-identical when no recorder is configured — every load
-    /// is a single mov, no register save/restore, no extra ops.
-    pub(crate) mem_read_recorder: Option<unsafe extern "C" fn(u64, u32, u32)>,
 }
 
 impl TranspilerBackend {
@@ -269,66 +237,17 @@ impl TranspilerBackend {
         Ok(Self {
             assembler,
             jump_table: Vec::new(),
-            instr_labels: Vec::new(),
             exit_label: Some(exit_label),
             exit_label_bound: false,
             pc_base: 0,
-            clk_bump: 0,
-            may_early_exit: false,
             syscall_handler: None,
-            mem_read_recorder: None,
         })
     }
 
-    /// Set the program's `pc_base` so branch/jump lowerings can
-    /// translate absolute target PCs into [`Self::instr_labels`]
-    /// indices.  Must be called before the first `start_instr`.
+    /// Set the program's `pc_base`, the pc of jump table entry 0. Must be
+    /// called before the first instruction is lowered.
     pub fn set_pc_base(&mut self, pc_base: u32) {
         self.pc_base = pc_base;
-    }
-
-    /// Set the per-instruction clock bump.  `start_instr` adds this
-    /// value to `ctx.global_clk` so the host can read a meaningful
-    /// cycle count post-JIT.  0 disables the bump (used by smoke
-    /// tests that don't care about timing).
-    pub fn set_clk_bump(&mut self, clk_bump: u64) {
-        self.clk_bump = clk_bump;
-    }
-
-    /// register a mem-read recorder. After
-    /// this is set, every JIT'd load instruction (LW today) emits a
-    /// post-load SysV-ABI call to `f(global_clk, guest_addr, value)`.
-    /// Default unset: codegen byte-identical to the no-recorder path.
-    ///
-    /// Caller is responsible for thread-safety of `f` — the standard
-    /// pattern is a thread-local `Vec<JitMemReadRecord>` (see
-    /// `executor::jit_runner::jit_record_mem_read`).
-    pub fn set_mem_read_recorder(&mut self, f: unsafe extern "C" fn(u64, u32, u32)) {
-        self.mem_read_recorder = Some(f);
-    }
-
-    /// Emit an indirect jump to the JIT entry corresponding to MIPS
-    /// `pc_start`.  Called once after the prologue + register-load
-    /// sequence so the JIT begins executing at the program's actual
-    /// entry point (which is normally `pc_base`-relative, e.g.
-    /// `0x22C40` for typical Ziren ELFs) rather than falling through
-    /// to instruction index 0.
-    pub fn emit_dispatch_to_pc(&mut self, pc_start: u32) {
-        use dynasmrt::{dynasm, DynasmApi, DynasmLabelApi};
-        let pc_base = self.pc_base;
-        let exit_lbl = self.exit_label.expect("exit label set in `new`");
-        dynasm!(self.assembler ; .arch x64
-            ; mov eax, DWORD pc_start as i32
-            ; sub eax, DWORD pc_base as i32
-            ; shr eax, 2
-            ; cmp eax, DWORD [Rq(CONTEXT) + JUMP_TABLE_LEN_OFFSET]
-            ; jae >bad_entry_dispatch
-            ; jmp QWORD [Rq(JUMP_TABLE) + rax * 8]
-            ; bad_entry_dispatch:
-            ; mov DWORD [Rq(CONTEXT) + BAD_JUMP_TARGET_OFFSET], DWORD pc_start as i32
-            ; mov DWORD [Rq(CONTEXT) + EXIT_CODE_OFFSET], DWORD JIT_EXIT_BAD_JUMP as i32
-            ; jmp =>exit_lbl
-        );
     }
 
     /// Emit an indirect jump to the JIT entry for the MIPS pc held in
@@ -353,13 +272,9 @@ impl TranspilerBackend {
         );
     }
 
-    /// Emit a "trap" stub for UNIMPL: write a sentinel exit_code so
-    /// the next per-instruction prologue's exit-code gate fires and
-    /// the JIT short-circuits to the shared exit label.  In the
-    /// typical case UNIMPL sits in unreachable code (compiler-emitted
-    /// poison after a tail call etc.) and this is never executed; if
-    /// hit at runtime, the host sees `ctx.exit_code = 0xDEAD_C0DE`
-    /// and surfaces it as `ExecutionError::UnsupportedInstruction`.
+    /// Emit a "trap" stub for UNIMPL: write the sentinel exit code
+    /// `0xDEAD_C0DE`. The producer runs UNIMPL in the interpreter and
+    /// never emits this stub.
     pub fn emit_unimpl_trap(&mut self) {
         use dynasmrt::{dynasm, DynasmApi};
         dynasm!(self.assembler ; .arch x64
@@ -473,92 +388,5 @@ impl TranspilerBackend {
             ; mov Rd(TEMP_A), DWORD [Rq(CONTEXT) + offset]
         );
         self.emit_register_store(reg, TEMP_A);
-    }
-
-    /// emit a post-load call to the registered
-    /// mem-read recorder. No-op if no recorder is set.
-    ///
-    /// Contract:
-    ///   - `addr_reg`: register holding the GUEST virtual address
-    ///     (lower 32 bits used). Caller is responsible for not having
-    ///     overwritten this between address compute and this call.
-    ///   - `value_reg`: register holding the LOADED value (lower 32
-    ///     bits used).
-    ///
-    /// SysV ABI: rdi=clk (u64), esi=addr (u32), edx=value (u32).
-    /// Reads `ctx.global_clk` for the clk arg. Caller-saved regs
-    /// (rax, rcx, rdx, rsi, rdi, r8-r11) may be clobbered by the
-    /// callee — we re-load `MEMORY_PTR` from `ctx.memory` after the
-    /// call since R10 is caller-saved. TEMP_A/B (rbx/rbp) and
-    /// CONTEXT/JUMP_TABLE (r12/r13) are callee-saved → safe.
-    ///
-    /// Stack alignment: SysV requires 16-byte at the `call` site.
-    /// Function entry pushed an odd number of qwords; we push one
-    /// more to realign and pop after.
-    pub(crate) fn emit_record_mem_read_call(&mut self, addr_reg: u8, value_reg: u8) {
-        use dynasmrt::{dynasm, DynasmApi};
-        let Some(recorder) = self.mem_read_recorder else { return };
-        let target = recorder as usize;
-        dynasm!(self.assembler ; .arch x64
-            ; mov edx, Rd(value_reg)
-            ; mov esi, Rd(addr_reg)
-            ; mov rdi, [Rq(CONTEXT) + GLOBAL_CLK_OFFSET]
-            ; push rax
-            ; mov rax, QWORD target as i64
-            ; call rax
-            ; pop rax
-            ; mov Rq(MEMORY_PTR), [Rq(CONTEXT) + MEMORY_OFFSET]
-        );
-    }
-
-    /// Emit the address-translation + 4-byte load shared by LWL/LWR/
-    /// SWL/SWR.  Computes `vaddr = reg[rs1] + imm` then:
-    ///   - aligns vaddr to 4 (MIPS word boundary),
-    ///   - resolves the host address under the doubled paired layout,
-    ///   - loads the 4-byte aligned word into `eax`,
-    ///   - leaves `i = vaddr & 3` in `edx` and the host address in
-    ///     `Rq(TEMP_A)` so SWL/SWR can use it for the write-back.
-    pub(crate) fn emit_lwl_lwr_load_mem(&mut self, rs1: crate::risc::MipsRegister, imm: i32) {
-        use dynasmrt::{dynasm, DynasmApi};
-        self.emit_register_load(rs1, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; add Rd(TEMP_A), DWORD imm
-            ; mov edx, Rd(TEMP_A)
-            ; and edx, 3
-            ; and Rd(TEMP_A), -4
-            ; mov ecx, Rd(TEMP_A)
-            ; and ecx, 7
-            ; and Rd(TEMP_A), -8
-            ; shl Rq(TEMP_A), 1
-            ; add Rq(TEMP_A), Rq(MEMORY_PTR)
-            ; add Rq(TEMP_A), 8
-            ; add Rq(TEMP_A), rcx
-            ; mov eax, DWORD [Rq(TEMP_A)]
-        );
-    }
-
-    /// Emit code that computes `addr = reg[rs1] + imm` into `dst_gpr`
-    /// and translates the MIPS guest physical address to the
-    /// JIT-side physical offset (`(addr & ~7) << 1 + (addr & 7)`).
-    /// Memory base ptr is in `MEMORY_PTR`; final dereference is
-    /// `[MEMORY_PTR + dst_gpr]`.
-    pub(crate) fn emit_address_translate(
-        &mut self,
-        rs1: crate::risc::MipsRegister,
-        imm: i32,
-        dst_gpr: u8,
-    ) {
-        use dynasmrt::{dynasm, DynasmApi};
-        self.emit_register_load(rs1, dst_gpr);
-        dynasm!(self.assembler ; .arch x64
-            ; add Rd(dst_gpr), DWORD imm
-            ; mov eax, Rd(dst_gpr)
-            ; and eax, 7
-            ; and Rd(dst_gpr), -8
-            ; shl Rq(dst_gpr), 1
-            ; add Rq(dst_gpr), Rq(MEMORY_PTR)
-            ; add Rq(dst_gpr), 8
-            ; add Rq(dst_gpr), rax
-        );
     }
 }

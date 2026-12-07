@@ -373,19 +373,6 @@ pub struct Executor<'a> {
     /// producer records only `addr >= NUM_REGISTERS`); they come from the
     /// chunk's `start_register_records`.
     pub replay_mem: Option<crate::minimal_trace::ReplayMem>,
-
-    /// Producer: when set, the JIT fast-path
-    /// (`try_run_fast_jit`) captures a whole-program
-    /// [`crate::minimal_trace::TraceChunk`] via
-    /// `jit_runner::run_jit_capture_trace_chunk` instead of the plain
-    /// `run_jit`. The captured chunk lands in `captured_trace_chunk`.
-    /// Default false — zero effect on the production JIT path.
-    pub capture_trace_chunk: bool,
-
-    /// Producer: the whole-program chunk captured
-    /// by the last `run_fast` under `capture_trace_chunk`. `None` unless a
-    /// capture just ran (or the program fell back to the interpreter).
-    pub captured_trace_chunk: Option<crate::minimal_trace::TraceChunk>,
 }
 
 /// A shard's local memory events of user addresses, in first-touch order.
@@ -535,10 +522,6 @@ pub enum ExecutionError {
     /// The execution failed with an unimplemented instruction.
     #[error("unimplemented instruction {0}")]
     UnsupportedInstruction(u32),
-    /// The JIT's indirect dispatch was handed a jump target outside the
-    /// program.  Carries `(target, last_executed_pc)`.
-    #[error("JIT jump target {0:#010x} is outside the program (last pc {1:#010x})")]
-    JitJumpTargetOutOfRange(u32, u32),
 
     /// The execution failed with a breakpoint.
     #[error("breakpoint encountered")]
@@ -724,8 +707,6 @@ impl<'a> Executor<'a> {
             flat_mem: None,
             recording_chunk_mem_reads: Vec::new(),
             replay_mem: None,
-            capture_trace_chunk: false,
-            captured_trace_chunk: None,
         }
     }
 
@@ -2621,12 +2602,12 @@ impl<'a> Executor<'a> {
         let addr = rs_raw.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
-        let mem = self.mr_cpu(aligned_addr);
-        let rs = addr;
-
         if aligned_addr + 3 > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
         }
+
+        let mem = self.mr_cpu(aligned_addr);
+        let rs = addr;
 
         let val = match instruction.opcode {
             Opcode::LH => {
@@ -2702,6 +2683,10 @@ impl<'a> Executor<'a> {
         let addr = rs.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
+        if aligned_addr + 3 > MAX_MEMORY as u32 {
+            return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
+        }
+
         let mem = match self.peek_replay_word() {
             Some(mem) => mem,
             None => self.word(aligned_addr),
@@ -2757,10 +2742,6 @@ impl<'a> Executor<'a> {
             }
             _ => unreachable!("unexpected store opcode: {:?}", instruction.opcode),
         };
-
-        if aligned_addr + 3 > MAX_MEMORY as u32 {
-            return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
-        }
 
         self.mw_cpu(aligned_addr, val);
         if instruction.opcode == Opcode::SC {
@@ -3265,22 +3246,13 @@ impl<'a> Executor<'a> {
     pub fn run_very_fast(&mut self) -> Result<(), ExecutionError> {
         self.executor_mode = ExecutorMode::Simple;
         self.print_report = false;
-        if self.try_run_fast_jit()? {
-            return Ok(());
-        }
-        while !self.execute()? {}
-        Ok(())
+        self.run_without_events()
     }
 
     /// Executes the program without tracing and without emitting events.
     ///
-    /// On Linux x86_64 the executor first attempts the JIT path
-    /// (`jit_runner::build_jit_function` + `run_jit`).  If the program
-    /// contains an opcode the JIT can't lower (LWL/LWR/SWL/SWR or
-    /// SYSCALL — see [`jit_runner::first_unsupported_opcode`]) the
-    /// executor falls back to the interpreter transparently.  Set the
-    /// env var `ZIREN_DISABLE_JIT=1` to force the interpreter
-    /// regardless.
+    /// On Linux x86_64 a fresh executor with no cycle limit runs on the native minimal-trace
+    /// producer (see [`crate::jit_producer`]); every other case runs in the interpreter.
     ///
     /// # Errors
     ///
@@ -3288,30 +3260,63 @@ impl<'a> Executor<'a> {
     pub fn run_fast(&mut self) -> Result<(), ExecutionError> {
         self.executor_mode = ExecutorMode::Simple;
         self.print_report = true;
-        if self.try_run_fast_jit()? {
-            return Ok(());
+        self.run_without_events()
+    }
+
+    /// Runs the program to its end in [`ExecutorMode::Simple`]: on the native producer when
+    /// it takes the program, in the interpreter otherwise.
+    fn run_without_events(&mut self) -> Result<(), ExecutionError> {
+        if !self.run_on_producer()? {
+            while !self.execute()? {}
         }
-        while !self.execute()? {}
         Ok(())
     }
 
-    /// Producer: run the whole program on the JIT
-    /// (`run_fast`) while capturing a whole-program
-    /// [`crate::minimal_trace::TraceChunk`]. This is the fast
-    /// "checkpoint pass" replacement — it fast-forwards execution on the
-    /// JIT (populating `state.public_values_stream` + the final cycle
-    /// count) and returns the chunk describing the run
-    /// (`start_registers` / `pc_start` / `clk_start=0` / `clk_end=total`).
-    ///
-    /// The returned chunk is the MinimalTrace product: the pipeline routes
-    /// byte-equivalent record reconstruction through the from-start
-    /// `trace_checkpoint`, which needs the executor's `input_stream` /
-    /// `proof_stream`.  The chunk's `mem_reads` oracle is captured for
-    /// diagnostics but not consumed.
-    ///
-    /// Falls back to the interpreter transparently for JIT-ineligible
-    /// programs; in that case a best-effort chunk header is synthesised
-    /// from the executor's pre/post state.
+    /// Runs the whole program on the native minimal-trace producer and drops the chunks it
+    /// emits, returning `false` (with the executor untouched) when the producer does not
+    /// take the program. The producer needs the minimal-trace configuration, so a collector
+    /// and the flat memory are installed for the run; the flat memory stays, as after
+    /// [`Self::execute_minimal`].
+    fn run_on_producer(&mut self) -> Result<bool, ExecutionError> {
+        if self.state.global_clk != 0
+            || self.minimal_trace_collector.is_some()
+            || self.flat_mem.is_some()
+        {
+            return Ok(false);
+        }
+        let Ok(flat) = crate::flat_mem::FlatMem::new() else {
+            return Ok(false);
+        };
+        self.flat_mem = Some(Box::new(flat));
+        self.minimal_trace_collector = Some(crate::minimal_trace::MinimalTrace::default());
+        if !crate::jit_producer::available(self) {
+            self.flat_mem = None;
+            self.minimal_trace_collector = None;
+            return Ok(false);
+        }
+        let emit_global_memory_events = self.emit_global_memory_events;
+        let result = loop {
+            match self.execute_minimal() {
+                Ok(done) => {
+                    drop(self.drain_sealed_chunks());
+                    if done {
+                        break Ok(true);
+                    }
+                }
+                Err(e) => break Err(e),
+            }
+        };
+        self.minimal_trace_collector = None;
+        self.recording_chunk_mem_reads = Vec::new();
+        self.emit_global_memory_events = emit_global_memory_events;
+        result
+    }
+
+    /// Runs the whole program with [`Self::run_fast`] and returns the header of a
+    /// whole-program [`crate::minimal_trace::TraceChunk`]: the start registers, the start pc
+    /// and the clock bounds. This is the checkpoint pass: it populates
+    /// `state.public_values_stream` and the final cycle count. Record reconstruction goes
+    /// through the from-start `trace_checkpoint`, so the chunk carries no memory oracle.
     pub fn run_fast_capture_whole_program_chunk(
         &mut self,
     ) -> Result<crate::minimal_trace::TraceChunk, ExecutionError> {
@@ -3325,196 +3330,30 @@ impl<'a> Executor<'a> {
             *slot = self.register(Register::from(i as u8));
         }
 
-        self.capture_trace_chunk = true;
-        self.captured_trace_chunk = None;
-        let res = self.run_fast();
-        self.capture_trace_chunk = false;
-        res?;
+        self.run_fast()?;
 
         let clk_end = self.state.global_clk;
-        let chunk =
-            self.captured_trace_chunk.take().unwrap_or_else(|| crate::minimal_trace::TraceChunk {
-                input_stream_slice: None,
-                shard_index: 0,
-                shape_fingerprint: 0,
-                shape_classes: Vec::new(),
-                shape_area: 0,
-                start_registers,
-                start_register_records: Vec::new(),
-                pc_start,
-                clk_start,
-                clk_end,
-                current_shard: 0,
-                input_stream_ptr: 0,
-                proof_stream_ptr: 0,
-                public_values_stream_ptr: 0,
-                final_memory: Vec::new(),
-                final_uninit_memory: Vec::new(),
-                mem_reads: std::sync::Arc::new(Vec::new()),
-                pieces: Vec::new(),
-            });
+        let chunk = crate::minimal_trace::TraceChunk {
+            input_stream_slice: None,
+            shard_index: 0,
+            shape_fingerprint: 0,
+            shape_classes: Vec::new(),
+            shape_area: 0,
+            start_registers,
+            start_register_records: Vec::new(),
+            pc_start,
+            clk_start,
+            clk_end,
+            current_shard: 0,
+            input_stream_ptr: 0,
+            proof_stream_ptr: 0,
+            public_values_stream_ptr: 0,
+            final_memory: Vec::new(),
+            final_uninit_memory: Vec::new(),
+            mem_reads: std::sync::Arc::new(Vec::new()),
+            pieces: Vec::new(),
+        };
         Ok(chunk)
-    }
-
-    /// Attempt to run the program through the JIT (`run_fast` semantics
-    /// only — no event emission).  Returns `Ok(true)` on success,
-    /// `Ok(false)` if the JIT skipped the program (unsupported opcode,
-    /// a cycle limit set, disabled by env, or non-x86_64-Linux build) so the
-    /// caller falls back to the interpreter loop, which enforces the limit per
-    /// cycle.  A guest HALT with exit code `c ≠ 0` is
-    /// `HaltWithNonZeroExitCode(c)`, as in the interpreter. The trampoline's `*mut` accesses are sound
-    /// because `self`, `mem_bridge` and `bridge_state` outlive the JIT call.
-    fn try_run_fast_jit(&mut self) -> Result<bool, ExecutionError> {
-        #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-        {
-            if std::env::var_os("ZIREN_DISABLE_JIT").is_some() {
-                return Ok(false);
-            }
-            if crate::jit_runner::first_unsupported_opcode(&self.program).is_some() {
-                return Ok(false);
-            }
-            if self.max_cycles.is_some() {
-                return Ok(false);
-            }
-            if self.state.global_clk == 0 {
-                self.initialize();
-            }
-
-            use crate::jit_runner::{build_context, run_jit, BuildParams};
-
-            let pc_start = self.state.pc;
-            let pc_base = self.program.pc_base;
-            const CLK_BUMP: u64 = 1;
-            let params = BuildParams {
-                program_size: self.program.instructions.len(),
-                memory_size: 4096,
-                max_trace_size: 4096,
-                pc_start,
-                pc_base,
-                clk_bump: CLK_BUMP,
-                mem_read_recorder: None,
-            };
-            let jit_fn_arc = match crate::jit_runner::cached_jit_function(
-                &self.program,
-                params,
-                Some(
-                    crate::jit_runner::jit_syscall_handler as crate::jit_runner::JitSyscallHandler,
-                ),
-            ) {
-                Ok(f) => f,
-                Err(_) => return Ok(false),
-            };
-            let jit_fn: &zkm_core_jit::JitFunction = &jit_fn_arc;
-
-            let mut mem_bridge = match crate::jit_runner::JitMemoryBridge::new() {
-                Ok(b) => b,
-                Err(_) => return Ok(false),
-            };
-            let prog_fp = crate::jit_runner::program_fingerprint_of(&self.program);
-            if mem_bridge.last_program_fingerprint != prog_fp {
-                for (&addr, &word) in &self.program.image {
-                    mem_bridge.store_word(addr, word);
-                }
-                mem_bridge.set_program_fingerprint(prog_fp);
-            }
-            let pre_seeded: Vec<u32> = self.state.memory.page_table.keys().collect();
-            for addr in pre_seeded {
-                if let Some(rec) = self.state.memory.page_table.get(addr) {
-                    mem_bridge.store_word(addr, rec.value);
-                }
-            }
-            let memory_ptr = mem_bridge.as_ptr();
-            let jump_table_ptr: *const *const u8 = jit_fn.jump_table.as_ptr();
-            let mut trace_buf = vec![0u8; 4096];
-
-            let mut regs = [0u32; 36];
-            for (i, slot) in regs.iter_mut().enumerate() {
-                *slot = self.register(crate::Register::from(i as u8));
-            }
-
-            let mut ctx = build_context(
-                pc_start,
-                memory_ptr,
-                jump_table_ptr,
-                jit_fn.jump_table.len(),
-                trace_buf.as_mut_ptr(),
-                regs,
-            );
-            let executor_ptr: *mut Self = self;
-            let bridge_ptr: *mut crate::jit_runner::JitMemoryBridge = &mut mem_bridge;
-            let mut bridge_state = crate::jit_runner::JitBridgeState {
-                executor: unsafe { &mut *executor_ptr },
-                bridge: unsafe { &mut *bridge_ptr },
-                unconstrained_reg_snapshot: None,
-                syscall_error: None,
-            };
-            ctx.user_data = &mut bridge_state as *mut _ as *mut std::ffi::c_void;
-
-            if self.capture_trace_chunk {
-                let chunk =
-                    unsafe { crate::jit_runner::run_jit_capture_trace_chunk(jit_fn, &mut ctx, 0) };
-                self.captured_trace_chunk = Some(chunk);
-            } else {
-                unsafe { run_jit(jit_fn, &mut ctx) };
-            }
-
-            ctx.user_data = std::ptr::null_mut();
-            if let Some(e) = bridge_state.syscall_error.take() {
-                return Err(e);
-            }
-
-            let raw_exit = ctx.exit_code;
-            let normalised_exit = if raw_exit == 0x8000_0000 { 0 } else { raw_exit };
-            if raw_exit == 0xDEAD_C0E0 || raw_exit == 0xDEAD_C0E1 {
-                // teq (register / immediate form) trapped: what the interpreter reports
-                return Err(ExecutionError::ExceptionOrTrap());
-            }
-            if raw_exit == 0xDEAD_C0DE {
-                return Err(ExecutionError::UnsupportedInstruction(0));
-            }
-            if raw_exit == zkm_core_jit::backends::x86::JIT_EXIT_BAD_JUMP {
-                tracing::error!(
-                    "JIT bad dispatch: target={:#x} pc_base={:#x} n_instr={} range=[{:#x},{:#x})",
-                    ctx.bad_jump_target,
-                    pc_base,
-                    self.program.instructions.len(),
-                    pc_base,
-                    pc_base as u64 + 4 * self.program.instructions.len() as u64,
-                );
-                return Err(ExecutionError::JitJumpTargetOutOfRange(
-                    ctx.bad_jump_target,
-                    ctx.last_executed_pc,
-                ));
-            }
-            if raw_exit != 0 && (raw_exit & 0x4000_0000) == 0 {
-                self.state.exited = true;
-            }
-            let _ = normalised_exit;
-
-            use crate::events::MemoryRecord;
-            for (i, &v) in ctx.registers[..36].iter().enumerate() {
-                self.state
-                    .memory
-                    .registers
-                    .insert(i as u32, MemoryRecord { value: v, shard: 0, timestamp: 0 });
-            }
-            self.state.pc = ctx.pc;
-            self.state.global_clk = ctx.global_clk;
-
-            if self.print_report && self.report.opcode_counts.values().all(|&v| v == 0) {
-                // the JIT counts no opcodes: report its clock, one bump per instruction
-                let cycles = (ctx.global_clk / CLK_BUMP).max(1);
-                self.report.opcode_counts[crate::Opcode::ADD] = cycles;
-            }
-            if raw_exit != 0 && raw_exit & 0xC000_0000 == 0 {
-                return Err(ExecutionError::HaltWithNonZeroExitCode(raw_exit));
-            }
-            Ok(true)
-        }
-        #[cfg(not(all(target_arch = "x86_64", target_os = "linux")))]
-        {
-            Ok(false)
-        }
     }
 
     /// Executes the program and prints the execution report.
@@ -4385,8 +4224,8 @@ mod tests {
     /// and `%` PANIC on it, so before the `wrapping_*` fix a guest containing
     /// this division took the prover down with "attempt to divide with
     /// overflow" -- on an operation the AIR is built to prove (`is_overflow`
-    /// in `alu/divrem`, quotient `-2^31`, remainder `0`) and the JIT already
-    /// returned `0x8000_0000` for.  `c == 0` is the separate, trapped case.
+    /// in `alu/divrem`, quotient `-2^31`, remainder `0`).  `c == 0` is the
+    /// separate, trapped case.
     #[test]
     #[allow(clippy::unreadable_literal)]
     fn signed_division_overflow_does_not_panic() {

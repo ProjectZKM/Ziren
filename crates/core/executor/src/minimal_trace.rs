@@ -23,15 +23,14 @@
 //! This module defines [`MinimalTrace`] and [`TraceChunk`], shaped for the
 //! MIPS register width and the Ziren executor's state layout.
 //!
-//! The checkpoint pass runs on the JIT
-//! (`run_fast_capture_whole_program_chunk`) and the consumer reconstructs
-//! full `ExecutionRecord`s byte-identically via `trace_checkpoint`.
+//! The checkpoint pass (`run_fast_capture_whole_program_chunk`) runs the
+//! program once without events and the consumer reconstructs full
+//! `ExecutionRecord`s byte-identically via `trace_checkpoint`.
 //!
 //! TraceChunk layout notes:
 //! - MIPS has 32 GPRs plus HI / LO / BRK / HEAP (36 slots in
-//!   `crates/core/executor/src/jit_runner.rs::JitContext::registers`) —
-//!   the snapshot mirrors that layout exactly so a future TracingVM can
-//!   `JitContext::registers = trace.start_registers` directly.
+//!   `zkm_core_jit::JitContext::registers`); the snapshot mirrors that
+//!   layout exactly.
 //! - Ziren uses `u32` for words, so the memory_reads oracle stays compact.
 //! - We carry the `shard_index` explicitly so a parallel collector can sort
 //!   the resulting [`ExecutionRecord`]s back into shard order without a

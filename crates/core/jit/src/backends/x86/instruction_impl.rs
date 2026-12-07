@@ -6,9 +6,7 @@
 use dynasmrt::{dynasm, DynasmApi, DynasmLabelApi};
 
 use super::{TranspilerBackend, CONTEXT, DELAYED_JUMP_TARGET_OFFSET, TEMP_A, TEMP_B};
-use crate::instructions::{
-    ComputeInstructions, ControlFlowInstructions, MemoryInstructions, SystemInstructions,
-};
+use crate::instructions::{ComputeInstructions, ControlFlowInstructions, SystemInstructions};
 use crate::risc::{MipsOperand, MipsRegister};
 
 impl ComputeInstructions for TranspilerBackend {
@@ -42,48 +40,6 @@ impl ComputeInstructions for TranspilerBackend {
         self.emit_register_load(rt, TEMP_B);
         dynasm!(self.assembler ; .arch x64
             ; mul Rd(TEMP_B)
-        );
-        self.emit_register_store(MipsRegister::Lo, dynasmrt::x64::Rq::RAX as u8);
-        dynasm!(self.assembler ; .arch x64 ; mov Rd(TEMP_A), edx);
-        self.emit_register_store(MipsRegister::Hi, TEMP_A);
-    }
-
-    fn div(&mut self, rs: MipsRegister, rt: MipsRegister) {
-        self.emit_register_load(rs, dynasmrt::x64::Rq::RAX as u8);
-        self.emit_register_load(rt, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; test Rd(TEMP_B), Rd(TEMP_B)
-            ; jz >div_zero
-            ; movsxd rax, eax
-            ; movsxd Rq(TEMP_B), Rd(TEMP_B)
-            ; cqo
-            ; idiv Rq(TEMP_B)
-            ; jmp >done
-            ; div_zero:
-            ; mov eax, -1
-            ; mov edx, eax
-            ; done:
-        );
-        self.emit_register_store(MipsRegister::Lo, dynasmrt::x64::Rq::RAX as u8);
-        dynasm!(self.assembler ; .arch x64 ; mov Rd(TEMP_A), edx);
-        self.emit_register_store(MipsRegister::Hi, TEMP_A);
-    }
-
-    fn divu(&mut self, rs: MipsRegister, rt: MipsRegister) {
-        self.emit_register_load(rs, dynasmrt::x64::Rq::RAX as u8);
-        self.emit_register_load(rt, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; test Rd(TEMP_B), Rd(TEMP_B)
-            ; jz >div_zero
-            ; mov eax, eax
-            ; mov Rd(TEMP_B), Rd(TEMP_B)
-            ; xor edx, edx
-            ; div Rq(TEMP_B)
-            ; jmp >done
-            ; div_zero:
-            ; mov eax, -1
-            ; xor edx, edx
-            ; done:
         );
         self.emit_register_store(MipsRegister::Lo, dynasmrt::x64::Rq::RAX as u8);
         dynasm!(self.assembler ; .arch x64 ; mov Rd(TEMP_A), edx);
@@ -210,44 +166,6 @@ impl ComputeInstructions for TranspilerBackend {
         self.emit_register_load(rs, TEMP_A);
         self.emit_register_load(rt, TEMP_B);
         dynasm!(self.assembler ; .arch x64 ; imul Rd(TEMP_A), Rd(TEMP_B));
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn mod_op(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister) {
-        self.emit_register_load(rs, dynasmrt::x64::Rq::RAX as u8);
-        self.emit_register_load(rt, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; test Rd(TEMP_B), Rd(TEMP_B)
-            ; jz >zero
-            ; movsxd rax, eax
-            ; movsxd Rq(TEMP_B), Rd(TEMP_B)
-            ; cqo
-            ; idiv Rq(TEMP_B)
-            ; mov Rd(TEMP_A), edx
-            ; jmp >done
-            ; zero:
-            ; mov Rd(TEMP_A), eax
-            ; done:
-        );
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn modu(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister) {
-        self.emit_register_load(rs, dynasmrt::x64::Rq::RAX as u8);
-        self.emit_register_load(rt, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; test Rd(TEMP_B), Rd(TEMP_B)
-            ; jz >zero
-            ; mov eax, eax
-            ; mov Rd(TEMP_B), Rd(TEMP_B)
-            ; xor edx, edx
-            ; div Rq(TEMP_B)
-            ; mov Rd(TEMP_A), edx
-            ; jmp >done
-            ; zero:
-            ; mov Rd(TEMP_A), eax
-            ; done:
-        );
         self.emit_register_store(rd, TEMP_A);
     }
 
@@ -425,215 +343,6 @@ impl ComputeInstructions for TranspilerBackend {
     }
 }
 
-impl MemoryInstructions for TranspilerBackend {
-    fn lb(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        if self.mem_read_recorder.is_some() {
-            self.emit_register_load(rs1, TEMP_B);
-            dynasm!(self.assembler ; .arch x64
-                ; add Rd(TEMP_B), DWORD imm
-            );
-        }
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; movsx Rd(TEMP_A), BYTE [Rq(TEMP_A)]
-        );
-        self.emit_record_mem_read_call(TEMP_B, TEMP_A);
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn lbu(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        if self.mem_read_recorder.is_some() {
-            self.emit_register_load(rs1, TEMP_B);
-            dynasm!(self.assembler ; .arch x64
-                ; add Rd(TEMP_B), DWORD imm
-            );
-        }
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; movzx Rd(TEMP_A), BYTE [Rq(TEMP_A)]
-        );
-        self.emit_record_mem_read_call(TEMP_B, TEMP_A);
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn lh(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        if self.mem_read_recorder.is_some() {
-            self.emit_register_load(rs1, TEMP_B);
-            dynasm!(self.assembler ; .arch x64
-                ; add Rd(TEMP_B), DWORD imm
-            );
-        }
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; movsx Rd(TEMP_A), WORD [Rq(TEMP_A)]
-        );
-        self.emit_record_mem_read_call(TEMP_B, TEMP_A);
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn lhu(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        if self.mem_read_recorder.is_some() {
-            self.emit_register_load(rs1, TEMP_B);
-            dynasm!(self.assembler ; .arch x64
-                ; add Rd(TEMP_B), DWORD imm
-            );
-        }
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; movzx Rd(TEMP_A), WORD [Rq(TEMP_A)]
-        );
-        self.emit_record_mem_read_call(TEMP_B, TEMP_A);
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn lw(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        if self.mem_read_recorder.is_some() {
-            self.emit_register_load(rs1, TEMP_B);
-            dynasm!(self.assembler ; .arch x64
-                ; add Rd(TEMP_B), DWORD imm
-            );
-        }
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; mov Rd(TEMP_A), DWORD [Rq(TEMP_A)]
-        );
-        self.emit_record_mem_read_call(TEMP_B, TEMP_A);
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn lwl(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        self.emit_lwl_lwr_load_mem(rs1, imm);
-        dynasm!(self.assembler ; .arch x64
-            ; mov ecx, edx
-            ; shl ecx, 3
-            ; neg ecx
-            ; add ecx, 24
-            ; shl eax, cl
-            ; mov edx, -1
-            ; shl edx, cl
-            ; not edx
-        );
-        self.emit_register_load(rd, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; and Rd(TEMP_B), edx
-            ; or eax, Rd(TEMP_B)
-            ; mov Rd(TEMP_A), eax
-        );
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn lwr(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        self.emit_lwl_lwr_load_mem(rs1, imm);
-        dynasm!(self.assembler ; .arch x64
-            ; mov ecx, edx
-            ; shl ecx, 3
-            ; shr eax, cl
-            ; mov edx, -1
-            ; shr edx, cl
-            ; not edx
-        );
-        self.emit_register_load(rd, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; and Rd(TEMP_B), edx
-            ; or eax, Rd(TEMP_B)
-            ; mov Rd(TEMP_A), eax
-        );
-        self.emit_register_store(rd, TEMP_A);
-    }
-
-    fn ll(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.lw(rd, rs1, imm);
-    }
-
-    fn sb(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        self.emit_register_load(rs2, TEMP_B);
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; mov BYTE [Rq(TEMP_A)], Rb(TEMP_B)
-        );
-    }
-
-    fn sh(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        self.emit_register_load(rs2, TEMP_B);
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; mov WORD [Rq(TEMP_A)], Rw(TEMP_B)
-        );
-    }
-
-    fn sw(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        self.emit_register_load(rs2, TEMP_B);
-        self.emit_address_translate(rs1, imm, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; mov DWORD [Rq(TEMP_A)], Rd(TEMP_B)
-        );
-    }
-
-    fn swl(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        self.emit_lwl_lwr_load_mem(rs1, imm);
-        dynasm!(self.assembler ; .arch x64
-            ; push Rq(TEMP_A)
-            ; push rax
-        );
-        self.emit_register_load(rs2, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; pop rax
-            ; mov ecx, edx
-            ; shl ecx, 3
-            ; neg ecx
-            ; add ecx, 24
-            ; shr Rd(TEMP_B), cl
-            ; mov edx, -1
-            ; shr edx, cl
-            ; not edx
-            ; and eax, edx
-            ; or eax, Rd(TEMP_B)
-            ; pop Rq(TEMP_A)
-            ; mov DWORD [Rq(TEMP_A)], eax
-        );
-    }
-
-    fn swr(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.may_early_exit = true;
-        self.emit_lwl_lwr_load_mem(rs1, imm);
-        dynasm!(self.assembler ; .arch x64
-            ; push Rq(TEMP_A)
-            ; push rax
-        );
-        self.emit_register_load(rs2, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; pop rax
-            ; mov ecx, edx
-            ; shl ecx, 3
-            ; shl Rd(TEMP_B), cl
-            ; mov edx, -1
-            ; shl edx, cl
-            ; not edx
-            ; and eax, edx
-            ; or eax, Rd(TEMP_B)
-            ; pop Rq(TEMP_A)
-            ; mov DWORD [Rq(TEMP_A)], eax
-        );
-    }
-
-    fn sc(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-        self.sw(rs2, rs1, imm);
-        dynasm!(self.assembler ; .arch x64 ; mov Rd(TEMP_A), 1);
-        self.emit_register_store(rs2, TEMP_A);
-    }
-}
-
 impl ControlFlowInstructions for TranspilerBackend {
     fn j(&mut self, target_pc: u32) {
         dynasm!(self.assembler ; .arch x64
@@ -745,24 +454,6 @@ impl SystemInstructions for TranspilerBackend {
         self.emit_unimpl_trap();
     }
 
-    fn syscall(&mut self, pc: u32) {
-        self.emit_spill_all_registers();
-        dynasm!(self.assembler ; .arch x64
-            ; mov DWORD [Rq(CONTEXT) + super::LAST_EXECUTED_PC_OFFSET], DWORD pc as i32
-        );
-        let handler = self.syscall_handler.expect("SYSCALL invoked without registered handler");
-        let target = handler as usize;
-        dynasm!(self.assembler ; .arch x64
-            ; push rax
-            ; mov rdi, Rq(CONTEXT)
-            ; mov rax, QWORD target as i64
-            ; call rax
-            ; pop rcx
-            ; mov Rq(super::JUMP_TABLE), [Rq(super::CONTEXT) + super::JUMP_TABLE_OFFSET]
-            ; mov Rq(super::MEMORY_PTR), [Rq(super::CONTEXT) + super::MEMORY_OFFSET]
-        );
-        self.emit_load_all_registers();
-    }
     fn mfhi(&mut self, rd: MipsRegister) {
         self.emit_register_load(MipsRegister::Hi, TEMP_A);
         self.emit_register_store(rd, TEMP_A);
@@ -779,26 +470,7 @@ impl SystemInstructions for TranspilerBackend {
         self.emit_register_load(rs, TEMP_A);
         self.emit_register_store(MipsRegister::Lo, TEMP_A);
     }
-    fn teq(&mut self, rs: MipsRegister, rt: MipsRegister) {
-        self.emit_register_load(rs, TEMP_A);
-        self.emit_register_load(rt, TEMP_B);
-        dynasm!(self.assembler ; .arch x64
-            ; cmp Rd(TEMP_A), Rd(TEMP_B)
-            ; jne >no_trap
-            ; mov DWORD [Rq(CONTEXT) + super::EXIT_CODE_OFFSET], DWORD 0xDEAD_C0E0u32 as i32
-            ; no_trap:
-        );
-    }
 
-    fn teq_imm(&mut self, rs: MipsRegister, imm: i32) {
-        self.emit_register_load(rs, TEMP_A);
-        dynasm!(self.assembler ; .arch x64
-            ; cmp Rd(TEMP_A), DWORD imm
-            ; jne >no_trap
-            ; mov DWORD [Rq(CONTEXT) + super::EXIT_CODE_OFFSET], DWORD 0xDEAD_C0E1u32 as i32
-            ; no_trap:
-        );
-    }
     fn movz(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister) {
         self.emit_register_load(rt, TEMP_B);
         self.emit_register_load(rs, TEMP_A);

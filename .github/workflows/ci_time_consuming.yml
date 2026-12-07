@@ -12,6 +12,10 @@ on:
     - cron: "0 2 * * *"
   workflow_dispatch:
 
+# Least privilege by default: nothing in this workflow writes to the repo.
+permissions:
+  contents: read
+
 # One run per branch. Without this a superseded push queues behind the run it
 # replaces, on a runner that has one slot.
 concurrency:

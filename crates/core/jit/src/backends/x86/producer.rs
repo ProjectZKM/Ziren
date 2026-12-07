@@ -57,7 +57,7 @@
 //! dispatches through the jump table at its end; the pending slot is
 //! never cleared, so nothing else may read it.
 //!
-//! Register/pinning conventions extend the block JIT's: `r15` =
+//! Register/pinning conventions extend the backend's: `r15` =
 //! clock+shard, `rsi` = oracle tail, `r8` = area budget; all three are
 //! saved to the context around every host call and on exit.
 

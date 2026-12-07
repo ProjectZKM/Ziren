@@ -5,7 +5,6 @@
 //! through `dynasm-rt`.
 
 use crate::risc::{MipsOperand, MipsRegister};
-use crate::{DebugFn, ExternFn, SyscallHandler};
 
 /// Compute (ALU + shift + bit-extract + multiply/divide) instructions.
 pub trait ComputeInstructions {
@@ -20,13 +19,6 @@ pub trait ComputeInstructions {
 
     /// `LO = (rs * rt)[31:0]; HI = (rs * rt)[63:32]` (unsigned).
     fn multu(&mut self, rs: MipsRegister, rt: MipsRegister);
-
-    /// `LO = rs / rt; HI = rs % rt` (signed; div-by-zero = 0/-1 per
-    /// MIPS spec).
-    fn div(&mut self, rs: MipsRegister, rt: MipsRegister);
-
-    /// `LO = rs / rt; HI = rs % rt` (unsigned).
-    fn divu(&mut self, rs: MipsRegister, rt: MipsRegister);
 
     /// Bitwise AND (32-bit).
     fn and(&mut self, rd: MipsRegister, rs: MipsOperand, rt: MipsOperand);
@@ -69,11 +61,6 @@ pub trait ComputeInstructions {
     /// 3-operand multiply (Ziren MUL — `rd = (rs * rt) & 0xFFFF_FFFF`).
     fn mul3(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister);
 
-    /// `rd = rs % rt` (signed; div-by-zero per Ziren convention).
-    fn mod_op(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister);
-    /// `rd = rs % rt` (unsigned).
-    fn modu(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister);
-
     /// Right-rotate by `shamt` bits.
     fn ror(&mut self, rd: MipsRegister, rt: MipsRegister, shamt: u8);
 
@@ -102,52 +89,6 @@ pub trait ComputeInstructions {
     fn sext_b(&mut self, rd: MipsRegister, rt: MipsRegister);
     /// Sign-extend half-word: `rd = sext_16(rt[15:0])`.
     fn sext_h(&mut self, rd: MipsRegister, rt: MipsRegister);
-}
-
-/// Memory load / store instructions.
-pub trait MemoryInstructions {
-    /// Load byte (sign-extended): `rd = sext_8(mem[rs1 + imm])`.
-    fn lb(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Load byte unsigned (zero-extended).
-    fn lbu(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Load half-word (sign-extended).
-    fn lh(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Load half-word unsigned.
-    fn lhu(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Load word (32-bit).
-    fn lw(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Load word left: with `a = rs1 + imm`, merges the `4 - (a mod 4)`
-    /// bytes at `a` into the high end of `rd`, leaving the low bytes intact.
-    fn lwl(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-    /// Load word right: merges the complementary `(a mod 4) + 1` bytes into
-    /// the low end of `rd`.  `lwl` then `lwr` load one unaligned word.
-    fn lwr(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Load linked.
-    fn ll(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Store byte: `mem[rs1 + imm] = rs2[7:0]`.
-    fn sb(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32);
-    /// Store half-word: `mem[rs1 + imm] = rs2[15:0]`.
-    fn sh(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32);
-    /// Store word: `mem[rs1 + imm] = rs2`.
-    fn sw(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Store word left: with `a = rs1 + imm`, writes the high
-    /// `4 - (a mod 4)` bytes of `rs2` at `a`.
-    fn swl(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32);
-    /// Store word right: writes the complementary low bytes of `rs2`.
-    fn swr(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32);
-
-    /// Store conditional.  Stores `rs2` and writes 1 to `rs2` on
-    /// success, 0 on failure (always succeeds in single-threaded
-    /// guests).
-    fn sc(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32);
 }
 
 /// Branch / jump instructions.  All MIPS branches have a delay slot —
@@ -201,18 +142,8 @@ pub trait ControlFlowInstructions {
 
 /// System / trap / move-co-processor instructions.
 pub trait SystemInstructions {
-    /// SYSCALL — call the registered Rust handler.  `pc` is the guest
-    /// PC of the SYSCALL instruction itself; the backend stashes it in
-    /// the JIT context so the host's handler can recover it (used by
-    /// ENTER_UNCONSTRAINED to snapshot `state.pc` for later rollback).
-    fn syscall(&mut self, pc: u32);
-
-    /// UNIMPL trap — set a sentinel exit_code so the next per-instr
-    /// prologue gates the JIT short-circuits.  Lowered via
-    /// `emit_unimpl_trap` on the x86 backend.  Compiler-emitted
-    /// UNIMPL bytes typically sit in unreachable code and never
-    /// execute; if reached, the host translates the sentinel into
-    /// `ExecutionError::UnsupportedInstruction`.
+    /// UNIMPL trap: set a sentinel exit code. Lowered via
+    /// `emit_unimpl_trap` on the x86 backend.
     fn unimpl_trap(&mut self);
 
     /// `rd = HI`.
@@ -227,16 +158,6 @@ pub trait SystemInstructions {
     /// `LO = rs`.
     fn mtlo(&mut self, rs: MipsRegister);
 
-    /// Trap if equal — emit a guard that jumps to a registered trap
-    /// handler if `rs == rt`.
-    fn teq(&mut self, rs: MipsRegister, rt: MipsRegister);
-
-    /// TEQ-with-immediate variant: trap if `rs == imm`.  Real Ziren
-    /// ELFs commonly emit `TEQ $rt, 0` after a DIV (div-by-zero
-    /// check); the driver routes those through here so the JIT
-    /// doesn't ignore the immediate operand and silently miscompare.
-    fn teq_imm(&mut self, rs: MipsRegister, imm: i32);
-
     /// Conditional move on zero: `if rt == 0: rd = rs`.
     fn movz(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister);
     /// Conditional move on non-zero: `if rt != 0: rd = rs`.
@@ -248,72 +169,12 @@ pub trait SystemInstructions {
     fn mne(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister);
 }
 
-/// Trace event recording — emitted alongside each instruction so the
-/// AIR trace generator sees the same events the interpreter would
-/// produce.  The x86 backend implements the methods as no-ops.
-pub trait TraceCollector {
-    /// Snapshot the full register file at the start of a trace chunk.
-    fn trace_registers(&mut self);
-
-    /// Record a memory-read at `rs1 + imm` (consumed by the
-    /// `MemoryRead` chip).
-    fn trace_mem_value(&mut self, rs1: MipsRegister, imm: i32);
-
-    /// Record the start PC of the current trace chunk.
-    fn trace_pc_start(&mut self);
-
-    /// Record the start clock of the current trace chunk.
-    fn trace_clk_start(&mut self);
-
-    /// Record the end clock of the current trace chunk.
-    fn trace_clk_end(&mut self);
-}
-
-/// Top-level transpiler trait — combines all per-class capabilities.
+/// The lowering API a backend implements: every per-class capability.
 ///
-/// One concrete implementation per backend (currently `x86`).  The
-/// driver code in `Executor::run_jit` walks the parsed program and
-/// calls these methods in order.
+/// One concrete implementation per backend (currently `x86`). Memory
+/// accesses, the division family, `TEQ` and `SYSCALL` are not part of it:
+/// the producer emits those itself, with its bound checks and trap sites.
 pub trait MipsTranspiler:
-    ComputeInstructions
-    + MemoryInstructions
-    + ControlFlowInstructions
-    + SystemInstructions
-    + TraceCollector
-    + Sized
+    ComputeInstructions + ControlFlowInstructions + SystemInstructions + Sized
 {
-    /// Construct a new transpiler with the given guest-memory and
-    /// program sizes.
-    ///
-    /// # Errors
-    ///
-    /// `Err` if memfd allocation or mmap fails.
-    fn new(
-        program_size: usize,
-        memory_size: usize,
-        max_trace_size: u64,
-        pc_start: u32,
-        pc_base: u32,
-        clk_bump: u64,
-    ) -> std::io::Result<Self>;
-
-    /// Register the SYSCALL handler.  Called once before transpiling.
-    fn register_syscall_handler(&mut self, handler: SyscallHandler);
-
-    /// Mark the start of a new MIPS instruction.  Records the current
-    /// native code offset in the jump table at index `pc / 4`.
-    fn start_instr(&mut self);
-
-    /// Mark the end of a MIPS instruction.  Bumps `clk` and advances
-    /// to the next sequential PC unless control flow has overridden it.
-    fn end_instr(&mut self);
-
-    /// Emit a debug print of register `reg` (calls Rust `handler`).
-    fn inspect_register(&mut self, reg: MipsRegister, handler: DebugFn);
-
-    /// Emit a debug print of immediate `imm` (calls Rust `handler`).
-    fn inspect_immediate(&mut self, imm: u64, handler: DebugFn);
-
-    /// Emit a `call` to a Rust `extern "C"` function.
-    fn call_extern_fn(&mut self, handler: ExternFn);
 }

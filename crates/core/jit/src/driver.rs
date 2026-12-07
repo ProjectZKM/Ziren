@@ -1,31 +1,15 @@
-//! End-to-end driver that translates a `zkm-core-executor`
-//! `Instruction` stream to `MipsTranspiler` calls and produces a
-//! callable [`crate::JitFunction`].
+//! Maps one `zkm-core-executor` instruction to the `MipsTranspiler`
+//! call that lowers it.
 //!
-//! This is the integration layer between the executor's symbolic
-//! instruction representation and the JIT crate's per-opcode lowering
-//! API.  The split keeps the JIT crate free of an executor dependency
-//! (driver pulls in only the small `Opcode`/`Instruction` types that
-//! the executor reexports) while the executor remains agnostic of the
-//! JIT backend.
+//! The split keeps the JIT crate free of an executor dependency: the
+//! driver mirrors only the executor's opcode discriminants and the
+//! operand fields of an instruction.
 //!
-//! # Pipeline
-//!
-//! Given an iterable of `(pc, Instruction)`:
-//!
-//! 1. Construct a fresh transpiler via `T::new(...)`.
-//! 2. Optionally `register_syscall_handler` so SYSCALL has a target.
-//! 3. For each instruction:
-//!    - `start_instr()` records the native offset → MIPS PC mapping
-//!    - dispatch on `Opcode` → corresponding `*Instructions` trait method
-//!    - `end_instr()` bumps clk and advances PC
-//! 4. `finalize(pc_start)` produces the [`crate::JitFunction`].
-//!
-//! The dispatch covers the **common-path** opcodes used by every
-//! Ziren guest (ALU, branches, jumps, loads/stores, SYSCALL, mul/div,
-//! and the ZKM-extension opcodes).  Opcodes that the JIT can't lower
-//! (e.g. `UNIMPL`) return [`DriverError::UnsupportedOpcode`] so the
-//! caller can fall back to the interpreter.
+//! [`lower_one`] covers the ALU, shift, multiply, branch, jump and
+//! ZKM-extension opcodes. Memory accesses, the division family, `TEQ`
+//! and `SYSCALL` return [`DriverError::UnsupportedOpcode`]: the
+//! producer (`backends::x86::producer`) emits those itself, with its
+//! bound checks and trap sites.
 //!
 //! # Operand encoding
 //!
@@ -36,7 +20,7 @@
 //! is always a register and the third is an i32 immediate (offset).
 
 use crate::risc::{MipsOperand, MipsRegister};
-use crate::{JitError, JitResult, MipsTranspiler};
+use crate::{JitError, MipsTranspiler};
 
 /// A minimal local mirror of `zkm_core_executor::Opcode`'s discriminants.
 ///
@@ -45,9 +29,7 @@ use crate::{JitError, JitResult, MipsTranspiler};
 /// executor's enum (see `crates/core/executor/src/opcode.rs`).
 ///
 /// The driver consumes these discriminants via [`Self::from_u8`]; the
-/// executor-side adapter (the `jit_runner` module landing in
-/// `zkm-core-executor`) converts `executor::Opcode` to this type with
-/// `JitOpcode::from_u8(opcode as u8)`.
+/// executor converts its `Opcode` with `JitOpcode::from_u8(opcode as u8)`.
 #[derive(Copy, Clone, Debug, PartialEq, Eq)]
 #[repr(u8)]
 pub enum JitOpcode {
@@ -272,9 +254,11 @@ pub enum DriverError {
 
 /// Lower a single MIPS instruction onto a transpiler.
 ///
-/// The caller is expected to wrap this with `start_instr()` /
-/// `end_instr()` brackets — see [`drive_instructions`] for the
-/// canonical loop.
+/// # Errors
+///
+/// `UnsupportedOpcode` for a memory access, a division, `TEQ` and
+/// `SYSCALL` (the caller emits those itself) and for an operand form
+/// the lowering does not have.
 pub(crate) fn lower_one<T: MipsTranspiler>(
     t: &mut T,
     ins: DriverInstruction,
@@ -288,7 +272,6 @@ pub(crate) fn lower_one<T: MipsTranspiler>(
         if ins.imm_b { MipsOperand::Imm(i64::from(ins.op_b as i32)) } else { MipsOperand::Reg(rs) };
     let op_c: MipsOperand =
         if ins.imm_c { MipsOperand::Imm(i64::from(ins.op_c as i32)) } else { MipsOperand::Reg(rt) };
-    let imm32 = ins.op_c as i32;
     let branch_target_pc = (current_pc.wrapping_add(4).wrapping_add(ins.op_c)) as i32;
 
     match op {
@@ -392,30 +375,6 @@ pub(crate) fn lower_one<T: MipsTranspiler>(
             }
             t.multu(rs, rt);
         }
-        JitOpcode::Div => {
-            if ins.imm_b || ins.imm_c {
-                return Err(DriverError::UnsupportedOpcode { opcode: ins.opcode });
-            }
-            t.div(rs, rt);
-        }
-        JitOpcode::Divu => {
-            if ins.imm_b || ins.imm_c {
-                return Err(DriverError::UnsupportedOpcode { opcode: ins.opcode });
-            }
-            t.divu(rs, rt);
-        }
-        JitOpcode::Mod => {
-            if ins.imm_b || ins.imm_c {
-                return Err(DriverError::UnsupportedOpcode { opcode: ins.opcode });
-            }
-            t.mod_op(rd, rs, rt);
-        }
-        JitOpcode::Modu => {
-            if ins.imm_b || ins.imm_c {
-                return Err(DriverError::UnsupportedOpcode { opcode: ins.opcode });
-            }
-            t.modu(rd, rs, rt);
-        }
         JitOpcode::Madd => {
             if ins.imm_b || ins.imm_c {
                 return Err(DriverError::UnsupportedOpcode { opcode: ins.opcode });
@@ -485,20 +444,28 @@ pub(crate) fn lower_one<T: MipsTranspiler>(
             }
         }
 
-        JitOpcode::Lb => t.lb(rd, rs, imm32),
-        JitOpcode::Lbu => t.lbu(rd, rs, imm32),
-        JitOpcode::Lh => t.lh(rd, rs, imm32),
-        JitOpcode::Lhu => t.lhu(rd, rs, imm32),
-        JitOpcode::Lw => t.lw(rd, rs, imm32),
-        JitOpcode::Lwl => t.lwl(rd, rs, imm32),
-        JitOpcode::Lwr => t.lwr(rd, rs, imm32),
-        JitOpcode::Ll => t.ll(rd, rs, imm32),
-        JitOpcode::Sb => t.sb(rd, rs, imm32),
-        JitOpcode::Sh => t.sh(rd, rs, imm32),
-        JitOpcode::Sw => t.sw(rd, rs, imm32),
-        JitOpcode::Swl => t.swl(rd, rs, imm32),
-        JitOpcode::Swr => t.swr(rd, rs, imm32),
-        JitOpcode::Sc => t.sc(rd, rs, imm32),
+        JitOpcode::Lb
+        | JitOpcode::Lbu
+        | JitOpcode::Lh
+        | JitOpcode::Lhu
+        | JitOpcode::Lw
+        | JitOpcode::Lwl
+        | JitOpcode::Lwr
+        | JitOpcode::Ll
+        | JitOpcode::Sb
+        | JitOpcode::Sh
+        | JitOpcode::Sw
+        | JitOpcode::Swl
+        | JitOpcode::Swr
+        | JitOpcode::Sc
+        | JitOpcode::Div
+        | JitOpcode::Divu
+        | JitOpcode::Mod
+        | JitOpcode::Modu
+        | JitOpcode::Teq
+        | JitOpcode::Syscall => {
+            return Err(DriverError::UnsupportedOpcode { opcode: ins.opcode });
+        }
 
         JitOpcode::Beq => t.beq(rd, rs, branch_target_pc),
         JitOpcode::Bne => t.bne(rd, rs, branch_target_pc),
@@ -538,15 +505,6 @@ pub(crate) fn lower_one<T: MipsTranspiler>(
             }
         }
 
-        JitOpcode::Syscall => t.syscall(current_pc),
-        JitOpcode::Teq => {
-            if ins.imm_b {
-                t.teq_imm(rd, ins.op_b as i32);
-            } else {
-                t.teq(rd, rs);
-            }
-        }
-
         JitOpcode::Meq => {
             if ins.imm_b || ins.imm_c {
                 return Err(DriverError::UnsupportedOpcode { opcode: ins.opcode });
@@ -566,93 +524,6 @@ pub(crate) fn lower_one<T: MipsTranspiler>(
     }
 
     Ok(())
-}
-
-/// Drive a transpiler over an instruction stream.
-///
-/// This is the canonical lowering loop: for each `Instruction`, mark
-/// the start (records the native offset → MIPS PC mapping), lower the
-/// opcode, then mark the end (bumps `clk` and PC).
-///
-/// # Errors
-///
-/// `Err` on the first opcode the driver can't lower; the caller either
-/// bails or falls back to the interpreter for the remainder.
-///
-/// # Panics
-///
-/// Panics if the transpiler cannot allocate (memfd / mmap failure)
-/// — surfaced via the `T::new` call site, not this function.
-pub fn drive_instructions<T: MipsTranspiler, I>(
-    t: &mut T,
-    instructions: I,
-) -> Result<(), DriverError>
-where
-    I: IntoIterator<Item = DriverInstruction>,
-{
-    drive_instructions_at(t, instructions, 0)
-}
-
-/// Variant that lets the caller supply `pc_base` so branch targets
-/// (which the executor encodes as `op_c = byte offset relative to
-/// next_pc`) can be resolved into the absolute target PC the
-/// transpiler lowering expects.  `pc_base` matches the program's
-/// `Program.pc_base` and is the PC of the first instruction.
-pub fn drive_instructions_at<T: MipsTranspiler, I>(
-    t: &mut T,
-    instructions: I,
-    pc_base: u32,
-) -> Result<(), DriverError>
-where
-    I: IntoIterator<Item = DriverInstruction>,
-{
-    let mut pc = pc_base;
-    for ins in instructions {
-        t.start_instr();
-        lower_one(t, ins, pc)?;
-        t.end_instr();
-        pc = pc.wrapping_add(4);
-    }
-    Ok(())
-}
-
-/// Top-level convenience: build a [`crate::JitFunction`] from an
-/// instruction stream + memory layout in one shot.
-///
-/// Splits into two phases:
-///   1. `T::new(...)` allocates the assembler + memfd-backed memory.
-///   2. [`drive_instructions`] lowers each opcode.
-///   3. `T::finalize(pc_start)` commits the executable buffer.
-///
-/// # Errors
-///
-/// Returns `Err` on memfd failure, oversized code buffer, or an
-/// unsupported opcode.
-#[cfg(all(target_arch = "x86_64", target_os = "linux"))]
-#[allow(clippy::too_many_arguments)]
-pub fn build_jit_function<T, I, F>(
-    program_size: usize,
-    memory_size: usize,
-    max_trace_size: u64,
-    pc_start: u32,
-    pc_base: u32,
-    clk_bump: u64,
-    syscall_handler: Option<crate::SyscallHandler>,
-    instructions: I,
-    finalize: F,
-) -> Result<crate::JitFunction, DriverError>
-where
-    T: MipsTranspiler,
-    I: IntoIterator<Item = DriverInstruction>,
-    F: FnOnce(T, u32) -> JitResult<crate::JitFunction>,
-{
-    let mut t: T = T::new(program_size, memory_size, max_trace_size, pc_start, pc_base, clk_bump)
-        .map_err(JitError::from)?;
-    if let Some(handler) = syscall_handler {
-        t.register_syscall_handler(handler);
-    }
-    drive_instructions_at(&mut t, instructions, pc_base)?;
-    finalize(t, pc_start).map_err(DriverError::Jit)
 }
 
 #[cfg(test)]
@@ -696,12 +567,6 @@ mod tests {
         fn multu(&mut self, rs: MipsRegister, rt: MipsRegister) {
             self.log.push(format!("multu {rs:?} {rt:?}"));
         }
-        fn div(&mut self, rs: MipsRegister, rt: MipsRegister) {
-            self.log.push(format!("div {rs:?} {rt:?}"));
-        }
-        fn divu(&mut self, rs: MipsRegister, rt: MipsRegister) {
-            self.log.push(format!("divu {rs:?} {rt:?}"));
-        }
         fn and(&mut self, rd: MipsRegister, rs: MipsOperand, rt: MipsOperand) {
             self.log.push(format!("and {rd:?} {rs:?} {rt:?}"));
         }
@@ -741,12 +606,6 @@ mod tests {
         fn mul3(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister) {
             self.log.push(format!("mul3 {rd:?} {rs:?} {rt:?}"));
         }
-        fn mod_op(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister) {
-            self.log.push(format!("mod {rd:?} {rs:?} {rt:?}"));
-        }
-        fn modu(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister) {
-            self.log.push(format!("modu {rd:?} {rs:?} {rt:?}"));
-        }
         fn ror(&mut self, rd: MipsRegister, rt: MipsRegister, shamt: u8) {
             self.log.push(format!("ror {rd:?} {rt:?} {shamt}"));
         }
@@ -779,51 +638,6 @@ mod tests {
         }
         fn sext_h(&mut self, rd: MipsRegister, rt: MipsRegister) {
             self.log.push(format!("sext_h {rd:?} {rt:?}"));
-        }
-    }
-
-    impl crate::MemoryInstructions for LogTranspiler {
-        fn lb(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("lb {rd:?} {rs1:?} {imm}"));
-        }
-        fn lbu(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("lbu {rd:?} {rs1:?} {imm}"));
-        }
-        fn lh(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("lh {rd:?} {rs1:?} {imm}"));
-        }
-        fn lhu(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("lhu {rd:?} {rs1:?} {imm}"));
-        }
-        fn lw(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("lw {rd:?} {rs1:?} {imm}"));
-        }
-        fn lwl(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("lwl {rd:?} {rs1:?} {imm}"));
-        }
-        fn lwr(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("lwr {rd:?} {rs1:?} {imm}"));
-        }
-        fn ll(&mut self, rd: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("ll {rd:?} {rs1:?} {imm}"));
-        }
-        fn sb(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("sb {rs2:?} {rs1:?} {imm}"));
-        }
-        fn sh(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("sh {rs2:?} {rs1:?} {imm}"));
-        }
-        fn sw(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("sw {rs2:?} {rs1:?} {imm}"));
-        }
-        fn swl(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("swl {rs2:?} {rs1:?} {imm}"));
-        }
-        fn swr(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("swr {rs2:?} {rs1:?} {imm}"));
-        }
-        fn sc(&mut self, rs2: MipsRegister, rs1: MipsRegister, imm: i32) {
-            self.log.push(format!("sc {rs2:?} {rs1:?} {imm}"));
         }
     }
 
@@ -876,9 +690,6 @@ mod tests {
         fn unimpl_trap(&mut self) {
             self.log.push("unimpl_trap".to_string());
         }
-        fn syscall(&mut self, pc: u32) {
-            self.log.push(format!("syscall {pc:#x}"));
-        }
         fn mfhi(&mut self, rd: MipsRegister) {
             self.log.push(format!("mfhi {rd:?}"));
         }
@@ -890,12 +701,6 @@ mod tests {
         }
         fn mtlo(&mut self, rs: MipsRegister) {
             self.log.push(format!("mtlo {rs:?}"));
-        }
-        fn teq(&mut self, rs: MipsRegister, rt: MipsRegister) {
-            self.log.push(format!("teq {rs:?} {rt:?}"));
-        }
-        fn teq_imm(&mut self, rs: MipsRegister, imm: i32) {
-            self.log.push(format!("teq_imm {rs:?} {imm}"));
         }
         fn movz(&mut self, rd: MipsRegister, rs: MipsRegister, rt: MipsRegister) {
             self.log.push(format!("movz {rd:?} {rs:?} {rt:?}"));
@@ -911,38 +716,7 @@ mod tests {
         }
     }
 
-    impl crate::TraceCollector for LogTranspiler {
-        fn trace_registers(&mut self) {}
-        fn trace_mem_value(&mut self, _rs1: MipsRegister, _imm: i32) {}
-        fn trace_pc_start(&mut self) {}
-        fn trace_clk_start(&mut self) {}
-        fn trace_clk_end(&mut self) {}
-    }
-
-    /// LogTranspiler is testing-only — `new` panics, `start_instr` /
-    /// `end_instr` no-op.  Used only to exercise the dispatch table.
-    impl crate::MipsTranspiler for LogTranspiler {
-        fn new(
-            _program_size: usize,
-            _memory_size: usize,
-            _max_trace_size: u64,
-            _pc_start: u32,
-            _pc_base: u32,
-            _clk_bump: u64,
-        ) -> std::io::Result<Self> {
-            Ok(Self::default())
-        }
-        fn register_syscall_handler(&mut self, _handler: crate::SyscallHandler) {}
-        fn start_instr(&mut self) {
-            self.log.push("start".to_string());
-        }
-        fn end_instr(&mut self) {
-            self.log.push("end".to_string());
-        }
-        fn inspect_register(&mut self, _reg: MipsRegister, _handler: crate::DebugFn) {}
-        fn inspect_immediate(&mut self, _imm: u64, _handler: crate::DebugFn) {}
-        fn call_extern_fn(&mut self, _handler: crate::ExternFn) {}
-    }
+    impl crate::MipsTranspiler for LogTranspiler {}
 
     #[test]
     fn dispatch_lowers_alu_add_to_correct_method() {
@@ -955,11 +729,8 @@ mod tests {
             imm_b: false,
             imm_c: false,
         };
-        drive_instructions(&mut t, [add]).unwrap();
-        assert_eq!(t.log.len(), 3);
-        assert_eq!(t.log[0], "start");
-        assert!(t.log[1].starts_with("add T0 Reg(T1) Reg(T2)"));
-        assert_eq!(t.log[2], "end");
+        lower_one(&mut t, add, 0).unwrap();
+        assert_eq!(t.log, ["add T0 Reg(T1) Reg(T2)"]);
     }
 
     #[test]
@@ -973,8 +744,8 @@ mod tests {
             imm_b: true,
             imm_c: false,
         };
-        drive_instructions(&mut t, [jal]).unwrap();
-        assert!(t.log[1].starts_with("jal"), "got {}", t.log[1]);
+        lower_one(&mut t, jal, 0).unwrap();
+        assert!(t.log[0].starts_with("jal"), "got {}", t.log[0]);
     }
 
     #[test]
@@ -988,8 +759,8 @@ mod tests {
             imm_b: true,
             imm_c: false,
         };
-        drive_instructions(&mut t, [j]).unwrap();
-        assert!(t.log[1].starts_with("j 0x2000"), "got {}", t.log[1]);
+        lower_one(&mut t, j, 0).unwrap();
+        assert!(t.log[0].starts_with("j 0x2000"), "got {}", t.log[0]);
     }
 
     #[test]
@@ -1003,7 +774,7 @@ mod tests {
             imm_b: false,
             imm_c: false,
         };
-        drive_instructions(&mut t, [bad]).expect("Unimpl lowers to a trap stub, not an error");
+        lower_one(&mut t, bad, 0).expect("Unimpl lowers to a trap stub, not an error");
         assert!(
             t.log.iter().any(|s| s == "unimpl_trap"),
             "expected unimpl_trap in log; got {:?}",
@@ -1022,7 +793,49 @@ mod tests {
             imm_b: false,
             imm_c: false,
         };
-        drive_instructions(&mut t, [meq]).unwrap();
-        assert!(t.log[1].starts_with("meq T0 T1 T2"), "got {}", t.log[1]);
+        lower_one(&mut t, meq, 0).unwrap();
+        assert!(t.log[0].starts_with("meq T0 T1 T2"), "got {}", t.log[0]);
+    }
+
+    /// The opcodes whose direct lowering would dereference a guest address,
+    /// divide natively or call into the host are refused: only the producer
+    /// emits them.
+    #[test]
+    fn memory_division_trap_and_syscall_are_not_lowered() {
+        for op in [
+            JitOpcode::Lb,
+            JitOpcode::Lbu,
+            JitOpcode::Lh,
+            JitOpcode::Lhu,
+            JitOpcode::Lw,
+            JitOpcode::Lwl,
+            JitOpcode::Lwr,
+            JitOpcode::Ll,
+            JitOpcode::Sb,
+            JitOpcode::Sh,
+            JitOpcode::Sw,
+            JitOpcode::Swl,
+            JitOpcode::Swr,
+            JitOpcode::Sc,
+            JitOpcode::Div,
+            JitOpcode::Divu,
+            JitOpcode::Mod,
+            JitOpcode::Modu,
+            JitOpcode::Teq,
+            JitOpcode::Syscall,
+        ] {
+            let mut t = LogTranspiler::default();
+            let ins = DriverInstruction {
+                opcode: op as u8,
+                op_a: MipsRegister::T0 as u8,
+                op_b: MipsRegister::T1 as u8 as u32,
+                op_c: 8,
+                imm_b: false,
+                imm_c: true,
+            };
+            let res = lower_one(&mut t, ins, 0);
+            assert!(matches!(res, Err(DriverError::UnsupportedOpcode { .. })), "{op:?}: {res:?}");
+            assert!(t.log.is_empty(), "{op:?} emitted {:?}", t.log);
+        }
     }
 }
