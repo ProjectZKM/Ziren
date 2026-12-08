@@ -164,3 +164,72 @@ impl<F: PrimeField32> MachineAir<F> for LoadWordChip {
         !shard.memory_load_word_events.is_empty()
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use std::borrow::BorrowMut;
+
+    use p3_field::PrimeCharacteristicRing;
+    use p3_koala_bear::KoalaBear;
+    use zkm_core_executor::{
+        events::ByteLookupMap, Executor, Instruction, Opcode, Program, Register, MAX_MEMORY,
+    };
+    use zkm_pcs::ZKMCoreOpts;
+
+    use super::{LoadWordChip, LoadWordColumns, NUM_LOAD_WORD_COLS};
+
+    type F = KoalaBear;
+    type EF = p3_field::extension::QuinticTrinomialExtensionField<F>;
+
+    /// The rows of `lw t1, 0(t0)` with `t0 = MAX_MEMORY - 4`, as the executor runs it, and
+    /// with `t0` raised by 4 so that the address is `MAX_MEMORY`, the field's `p - 1`.
+    fn rows() -> (Vec<F>, Vec<F>) {
+        let program = Program::new(
+            vec![
+                Instruction::new(
+                    Opcode::ADD,
+                    Register::T0 as u8,
+                    0,
+                    MAX_MEMORY as u32 - 4,
+                    false,
+                    true,
+                ),
+                Instruction::new(
+                    Opcode::LW,
+                    Register::T1 as u8,
+                    Register::T0 as u32,
+                    0,
+                    false,
+                    true,
+                ),
+            ],
+            0,
+            0,
+        );
+        let mut runtime = Executor::new(program, ZKMCoreOpts::default());
+        runtime.run().unwrap();
+        let record = &runtime.records[0];
+        let honest = record.memory_load_word_events[0];
+        let mut top = honest;
+        top.b += 4;
+        top.b_record.value += 4;
+        let row = |event| {
+            let mut row = vec![F::ZERO; NUM_LOAD_WORD_COLS];
+            let cols: &mut LoadWordColumns<F> = row.as_mut_slice().borrow_mut();
+            LoadWordChip.event_to_row(&event, cols, &mut ByteLookupMap::default(), &record.program);
+            row
+        };
+        (row(honest), row(top))
+    }
+
+    /// A load at `MAX_MEMORY - 4` satisfies the constraints; the same row at `MAX_MEMORY`
+    /// does not, although the address is a canonical field element.
+    #[test]
+    fn a_load_at_max_memory_breaks_the_constraints() {
+        let (below, top) = rows();
+        let holds =
+            |row: &[F]| zkm_pcs::constraints_hold_on_row::<F, EF, _>(&LoadWordChip, row, row, &[]);
+        assert!(holds(&below));
+        assert!(!holds(&top));
+    }
+}

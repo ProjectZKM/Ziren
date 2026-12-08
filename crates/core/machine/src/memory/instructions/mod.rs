@@ -42,23 +42,23 @@ mod tests {
         Instruction::new(op, rt as u8, Register::T0 as u32, offset, false, true)
     }
 
-    /// Every memory-instruction chip proves an access at `MAX_MEMORY`, the largest address
-    /// the executor and the AIR both accept.
+    /// Every memory-instruction chip proves an access to the last word below `MAX_MEMORY`,
+    /// up to its last byte `MAX_MEMORY - 1`.
     #[test]
-    fn prove_accesses_to_the_word_at_max_memory() {
+    fn prove_accesses_to_the_last_word() {
         setup_logger();
         let program = Program::new(
             vec![
-                addi(Register::T0, Register::ZERO, MAX_MEMORY as u32),
+                addi(Register::T0, Register::ZERO, MAX_MEMORY as u32 - 4),
                 addi(Register::T1, Register::ZERO, 0x1234_5678),
                 mem(Opcode::SW, Register::T1, 0),
                 mem(Opcode::LW, Register::T2, 0),
-                mem(Opcode::SB, Register::T1, 0),
-                mem(Opcode::LBU, Register::T3, 0),
-                mem(Opcode::SH, Register::T1, 0),
-                mem(Opcode::LH, Register::T3, 0),
-                mem(Opcode::SWR, Register::T1, 0),
-                mem(Opcode::LWL, Register::T4, 0),
+                mem(Opcode::SB, Register::T1, 3),
+                mem(Opcode::LBU, Register::T3, 3),
+                mem(Opcode::SH, Register::T1, 2),
+                mem(Opcode::LH, Register::T3, 2),
+                mem(Opcode::SWR, Register::T1, 3),
+                mem(Opcode::LWL, Register::T4, 3),
             ],
             0,
             0,

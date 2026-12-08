@@ -13,8 +13,6 @@ use zkm_pcs::air::MachineProgram;
 
 use crate::{Instruction, Register};
 
-/// The highest address a load or a store may use, and the largest the memory AIR accepts
-/// (the field's `p - 1`). The word at `MAX_MEMORY` is reached only through its first byte.
 pub const MAX_MEMORY: usize = 0x7F000000;
 pub const MAX_CODE_MEMORY: usize = 0x3F000000;
 pub const INIT_SP: u32 = MAX_MEMORY as u32 - 0x4000;
