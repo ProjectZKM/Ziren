@@ -390,11 +390,9 @@ where
                 }
                 HostEvalProof::Bytes(b) => {
                     let bundle = blake3_whir_bundle_from_bytes(b).expect(
-                        "an inner-ring shard proof's bytes carry the Blake3 ring's jagged-WHIR bundle",
-                    );
-                    let whir_host = crate::whir_circuit::host_stacked_whir_to_recursive_blake3(
-                        &bundle.whir_proof,
-                    );
+                            "an inner-ring shard proof's bytes carry the Blake3 ring's jagged-WHIR bundle",
+                        );
+                    let whir_host = crate::whir_circuit::blake3_whir_mirror(&bundle);
                     let whir_proof = crate::whir_circuit::read_stacked_whir_from_stream::<C, _>(
                         &whir_host, builder,
                     );
@@ -489,9 +487,7 @@ where
         if let zkm_pcs::shard_level::shard_proof::EvaluationProof::Bytes(b) = &self.evaluation_proof
         {
             if let (false, Some(bundle)) = (handled_outer, blake3_whir_bundle_from_bytes(b)) {
-                let whir_host = crate::whir_circuit::host_stacked_whir_to_recursive_blake3(
-                    &bundle.whir_proof,
-                );
+                let whir_host = crate::whir_circuit::blake3_whir_mirror(&bundle);
                 crate::whir_circuit::write_stacked_whir_to_stream::<C, _>(&whir_host, witness);
                 write_sumcheck_to_stream::<C>(
                     &jagged_reduction_to_partial_sumcheck(&bundle.reduction),
