@@ -167,6 +167,8 @@ where
         SKIP_BITS, SKIP_SIZE,
     };
     use p3_challenger::CanObserve;
+    let instances = crate::chip::chip_instances(chips);
+    let shard_public_values = public_values;
 
     struct ChipPrep<'c, F: p3_field::Field, EF> {
         main_cells: &'c [F],
@@ -185,6 +187,8 @@ where
         let chip = chips[chip_idx];
         let pm = &shared_trace_mles[chip_idx];
         let name = chip.name().to_string();
+        let public_values =
+            crate::chip::instance_public_values(shard_public_values, chip.instance(), instances);
         let opening = logup_evaluations
             .chip_openings
             .get(&name)
@@ -277,7 +281,11 @@ where
                         zk_real: p.zk_real,
                     },
                     alpha,
-                    public_values,
+                    crate::chip::instance_public_values(
+                        shard_public_values,
+                        chips[chip_idx].instance(),
+                        instances,
+                    ),
                     &zeta,
                 )
             })
@@ -343,7 +351,11 @@ where
             });
             let poly = ZeroCheckPoly::<Val<SC>, Challenge<SC>, Challenge<SC>, A>::new(
                 chips[chip_idx],
-                public_values,
+                crate::chip::instance_public_values(
+                    shard_public_values,
+                    chips[chip_idx].instance(),
+                    instances,
+                ),
                 alpha,
                 p.gkr_powers,
                 zeta_anchor_hi.clone(),

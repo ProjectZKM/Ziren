@@ -81,7 +81,7 @@ impl<SC: StarkGenericConfig, A: MachineAir<Val<SC>>> Verifier<SC, A> {
         }
         let shard_verifier =
             crate::shard_level::verifier::JaggedShardVerifier::with_params(max_log_row_count);
-        let num_pv_elts = proof.public_values.len();
+        let num_pv_elts = proof.public_values.len() / crate::chip::chip_instances(chips).max(1);
         shard_verifier
             .verify_shard::<SC, A>(
                 vk,

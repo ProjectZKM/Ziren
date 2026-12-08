@@ -64,6 +64,57 @@ where
     prove_with_context::<SC, _>(&prover, &pk, program, stdin, opts, Default::default())
 }
 
+/// How many consecutive core shards of one chip set are proved as one shard
+/// proof: `ZIREN_CORE_GROUP`, one by default.
+fn core_group_size() -> usize {
+    std::env::var("ZIREN_CORE_GROUP")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .filter(|&size| size > 0)
+        .unwrap_or(1)
+}
+
+/// Runs of at most `group_size` records with consecutive shard numbers and
+/// the same `chip_set` (the shard cluster), each with its prepared payload and
+/// cluster widths.  The leaf chains a proof's instances by shard number, so a
+/// run never skips one.
+#[allow(clippy::type_complexity)]
+fn group_prepared_records<T>(
+    items: Vec<(ExecutionRecord, T, std::collections::BTreeMap<String, usize>)>,
+    group_size: usize,
+) -> Vec<(
+    Vec<ExecutionRecord>,
+    Vec<T>,
+    Vec<Option<std::collections::BTreeMap<String, usize>>>,
+)> {
+    let mut groups: Vec<(
+        Vec<ExecutionRecord>,
+        Vec<T>,
+        Vec<Option<std::collections::BTreeMap<String, usize>>>,
+    )> = Vec::new();
+    let mut last_chips: Option<Vec<String>> = None;
+    for (record, prepared, cluster_widths) in items {
+        let chips: Vec<String> = cluster_widths.keys().cloned().collect();
+        let extend = last_chips.as_ref() == Some(&chips)
+            && groups.last().is_some_and(|(records, _, _)| {
+                records.len() < group_size
+                    && records.last().is_some_and(|last| {
+                        last.public_values.shard + 1 == record.public_values.shard
+                    })
+            });
+        if extend {
+            let group = groups.last_mut().expect("a group to extend");
+            group.0.push(record);
+            group.1.push(prepared);
+            group.2.push(Some(cluster_widths));
+        } else {
+            groups.push((vec![record], vec![prepared], vec![Some(cluster_widths)]));
+        }
+        last_chips = Some(chips);
+    }
+    groups
+}
+
 pub fn prove_with_context<SC: StarkGenericConfig, P: MachineProver<SC, MipsAir<SC::Val>>>(
     prover: &P,
     pk: &P::DeviceProvingKey,
@@ -101,15 +152,19 @@ where
     };
     let dump_shapes = std::env::var_os("ZIREN_CORE_SHAPE_DUMP").is_some();
     let dump_clusters = ShardClusters::<SC::Val>::new();
-    let prove_shard = |record, traces, cluster_widths| {
+    let prove_shard_group = |records: Vec<ExecutionRecord>,
+                             traces: Vec<zkm_pcs::Traces<Val<SC>>>,
+                             cluster_widths: Vec<Option<std::collections::BTreeMap<String, usize>>>| {
         if dump_shapes {
-            dump_shape(&record, &traces, &dump_clusters);
+            for (record, trace) in records.iter().zip(traces.iter()) {
+                dump_shape(record, trace, &dump_clusters);
+            }
         }
-        Ok(prove_shard_and_keep_global_round::<SC, P>(
+        Ok(prove_shards_and_keep_global_round::<SC, P>(
             prover,
             pk,
             &challenger,
-            record,
+            records,
             traces,
             cluster_widths,
         ))
@@ -120,8 +175,9 @@ where
             &program,
             opts,
             checkpoint,
+            core_group_size(),
             &prepare_traces,
-            &prove_shard,
+            &prove_shard_group,
             all_records_tx,
         )
     })?;
@@ -277,31 +333,32 @@ where
         program,
         opts,
         checkpoint,
+        1,
         &|_| Ok(()),
-        &|_, (), _| Ok(()),
+        &|_, _, _| Ok(()),
         Some(records_tx),
     )?;
     Ok(records_rx.into_iter().flatten().collect())
 }
 
-/// Proves one shard on its own, and keeps the tables of its global round for
-/// the global proof made once every shard has committed.
-fn prove_shard_and_keep_global_round<
+/// Proves a shard group as one shard proof, and keeps the tables of its global
+/// round for the global proof made once every shard has committed.
+fn prove_shards_and_keep_global_round<
     SC: StarkGenericConfig,
     P: MachineProver<SC, MipsAir<SC::Val>>,
 >(
     prover: &P,
     pk: &P::DeviceProvingKey,
     challenger: &SC::Challenger,
-    record: ExecutionRecord,
-    main_traces: zkm_pcs::Traces<Val<SC>>,
-    cluster_widths: Option<std::collections::BTreeMap<String, usize>>,
+    records: Vec<ExecutionRecord>,
+    main_traces: Vec<zkm_pcs::Traces<Val<SC>>>,
+    cluster_widths: Vec<Option<std::collections::BTreeMap<String, usize>>>,
 ) -> (zkm_pcs::ShardProof<SC>, Option<zkm_pcs::Traces<Val<SC>>>)
 where
     SC::Val: PrimeField32,
 {
     let t_commit = std::time::Instant::now();
-    let main_data = prover.commit(&record, main_traces, cluster_widths);
+    let main_data = prover.commit_group(&records, main_traces, cluster_widths);
     let tables = prover.global_round_tables(&main_data);
     let commit_ms = t_commit.elapsed().as_millis();
 
@@ -319,19 +376,17 @@ where
     );
 
     rayon::spawn(move || {
-        drop(record);
+        drop(records);
     });
 
     (proof, tables)
 }
 
 /// Replays the program from `checkpoint` and cuts it into shard records.
-/// `prepare_shard` runs on each record in the trace workers; `consume_shard`
-/// runs in the prover worker on the record and the value `prepare_shard`
-/// returned for it. The type parameter `T` guarantees only that: the
-/// consuming stage receives the result prepared for its own shard. That
-/// result is the shard's traces in [`prove_with_context`] and `()` in
-/// [`shard_records`]. Results preserve shard order across both stages.
+/// `prepare_shard` runs on each record in the trace workers; `consume_group`
+/// runs in the prover worker on consecutive grouped records and the values
+/// `prepare_shard` returned for them. Results preserve shard order across both
+/// stages.
 #[allow(clippy::too_many_arguments)]
 #[allow(clippy::type_complexity)]
 fn run_shard_pipeline<
@@ -344,11 +399,12 @@ fn run_shard_pipeline<
     program: &Program,
     opts: ZKMCoreOpts,
     checkpoint: Checkpoint,
+    group_size: usize,
     prepare_shard: &(impl Fn(&ExecutionRecord) -> Result<T, ZKMCoreProverError> + Sync),
-    consume_shard: &(impl Fn(
-        ExecutionRecord,
-        T,
-        Option<std::collections::BTreeMap<String, usize>>,
+    consume_group: &(impl Fn(
+        Vec<ExecutionRecord>,
+        Vec<T>,
+        Vec<Option<std::collections::BTreeMap<String, usize>>>,
     ) -> Result<R, ZKMCoreProverError>
           + Sync),
     all_records_tx: Option<std::sync::mpsc::Sender<Vec<ExecutionRecord>>>,
@@ -543,22 +599,35 @@ where
                 for batch in prepared_records_rx.into_iter() {
                     tracing::debug_span!("batch").in_scope(|| {
                         let span = tracing::Span::current().clone();
-                        let results = batch
+                        let mut clustered = Vec::new();
+                        for (record, prepared) in batch {
+                            if !shard_limit
+                                .is_none_or(|limit| record.public_values.shard <= limit)
+                            {
+                                continue;
+                            }
+                            let Some(cluster_widths) = shard_clusters.cluster_widths(&record)
+                            else {
+                                outputs.push(Err(ZKMCoreProverError::NoChipSet(
+                                    shard_clusters.included_chips(&record),
+                                )));
+                                return;
+                            };
+                            clustered.push((record, prepared, cluster_widths));
+                        }
+                        let groups = group_prepared_records(clustered, group_size);
+                        if group_size > 1 {
+                            tracing::info!(
+                                "core: {} shards in {} grouped proofs",
+                                groups.iter().map(|(records, _, _)| records.len()).sum::<usize>(),
+                                groups.len()
+                            );
+                        }
+                        let results = groups
                             .into_par_iter()
-                            .filter(|(record, _)| {
-                                shard_limit.is_none_or(|limit| record.public_values.shard <= limit)
-                            })
-                            .map(|(record, prepared)| {
+                            .map(|(records, prepared, cluster_widths)| {
                                 let _span = span.enter();
-
-                                let Some(cluster_widths) = shard_clusters.cluster_widths(&record)
-                                else {
-                                    return Err(ZKMCoreProverError::NoChipSet(
-                                        shard_clusters.included_chips(&record),
-                                    ));
-                                };
-
-                                consume_shard(record, prepared, Some(cluster_widths))
+                                consume_group(records, prepared, cluster_widths)
                             })
                             .collect::<Vec<_>>();
                         outputs.extend(results);

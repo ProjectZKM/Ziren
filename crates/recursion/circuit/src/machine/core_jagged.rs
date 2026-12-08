@@ -193,7 +193,7 @@ pub fn verify_core_jagged<C, SC, A>(
         Vec<Felt<C::F>>,
         [Felt<C::F>; zkm_recursion_core::air::GLOBAL_SUM_NUM_ELTS],
         Option<([Felt<C::F>; DIGEST_SIZE], Vec<(String, Felt<C::F>)>)>,
-        [Felt<C::F>; 3],
+        Vec<[Felt<C::F>; 3]>,
     )> = shard_proof_tuples.into_iter().ir_par_map_collect::<Vec<_>, _, _>(
         builder,
         |builder, proof_tuple| {
@@ -218,21 +218,34 @@ pub fn verify_core_jagged<C, SC, A>(
                 .preceding_commitments
                 .first()
                 .map(|commitment| (*commitment, shard.round_chips[0].clone()));
-            let flags = {
-                let of = |pick: &dyn Fn(&str) -> bool| -> Vec<Felt<C::F>> {
+            let instances = shard
+                .chip_heights
+                .iter()
+                .map(|(name, _)| zkm_pcs::split_instance_name(name).1 as usize + 1)
+                .max()
+                .unwrap_or(1);
+            let flags: Vec<[Felt<C::F>; 3]> = {
+                let of = |instance: u32, pick: &dyn Fn(&str) -> bool| -> Vec<Felt<C::F>> {
                     shard
                         .chip_heights
                         .iter()
-                        .filter(|(name, _)| pick(name.as_str()))
+                        .filter(|(name, _)| {
+                            let (base, i) = zkm_pcs::split_instance_name(name);
+                            i == instance && pick(base)
+                        })
                         .map(|(_, h)| *h)
                         .collect()
                 };
-                [
-                    of(&|n| zkm_pcs::EXECUTION_CHIP_NAMES.contains(&n)),
-                    of(&|n| n == "MemoryGlobalInit"),
-                    of(&|n| n == "MemoryGlobalFinalize"),
-                ]
-                .map(|heights| any_rows::<C>(builder, &heights, max_log_row_count))
+                (0..instances as u32)
+                    .map(|instance| {
+                        [
+                            of(instance, &|n| zkm_pcs::EXECUTION_CHIP_NAMES.contains(&n)),
+                            of(instance, &|n| n == "MemoryGlobalInit"),
+                            of(instance, &|n| n == "MemoryGlobalFinalize"),
+                        ]
+                        .map(|heights| any_rows::<C>(builder, &heights, max_log_row_count))
+                    })
+                    .collect()
             };
 
             (shard.public_values, shard.global_sum, round, flags)
@@ -279,14 +292,31 @@ pub fn verify_core_jagged<C, SC, A>(
 
     builder.cycle_tracker_v2_enter("leaf_seq_chain".to_string());
     global_chain_end = shards_chain_end;
-    for (i, (public_values_raw, shard_global_sum, _, [cpu, memory_init, memory_finalize])) in
-        verify_outputs.into_iter().enumerate()
-    {
-        if i == 0 {
-            global_sum = shard_global_sum;
-            contains_execution_shard = cpu;
+    for (p, (_, shard_global_sum, _, _)) in verify_outputs.iter().enumerate() {
+        if p == 0 {
+            global_sum = *shard_global_sum;
         } else {
             global_sum = array::from_fn(|k| builder.eval(global_sum[k] + shard_global_sum[k]));
+        }
+    }
+    let shard_outputs: Vec<(Vec<Felt<C::F>>, [Felt<C::F>; 3])> = verify_outputs
+        .into_iter()
+        .flat_map(|(public_values, _, _, flags)| {
+            let instances = flags.len().max(1);
+            let stride = public_values.len() / instances;
+            flags
+                .into_iter()
+                .enumerate()
+                .map(|(j, flag)| (public_values[j * stride..(j + 1) * stride].to_vec(), flag))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    for (i, (public_values_raw, [cpu, memory_init, memory_finalize])) in
+        shard_outputs.into_iter().enumerate()
+    {
+        if i == 0 {
+            contains_execution_shard = cpu;
+        } else {
             contains_execution_shard = builder.eval(
                 contains_execution_shard + cpu * (SymbolicFelt::ONE - contains_execution_shard),
             );
@@ -639,12 +669,18 @@ where
     let chip_names: Vec<String> =
         logup_gkr_proof.logup_evaluations.chip_openings.keys().cloned().collect();
 
-    let mut shard_chips_pre: Vec<&zkm_pcs::MachineChip<SC, A>> =
-        chips.iter().filter(|c| chip_names.iter().any(|n| n.as_str() == c.name())).collect();
-    shard_chips_pre.sort_by(|a, b| {
-        MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(*a)
-            .cmp(&MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(*b))
+    let mut shard_chips_owned: Vec<zkm_pcs::MachineChip<SC, A>> = chip_names
+        .iter()
+        .filter_map(|name| {
+            let (base, instance) = zkm_pcs::split_instance_name(name);
+            let chip = chips.iter().find(|c| c.name() == base)?;
+            Some(if instance == 0 { chip.clone() } else { chip.with_instance(instance) })
+        })
+        .collect();
+    shard_chips_owned.sort_by_key(|chip| {
+        MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(chip)
     });
+    let shard_chips_pre: Vec<&zkm_pcs::MachineChip<SC, A>> = shard_chips_owned.iter().collect();
     let layout = zkm_pcs::shard_level::round_layout::TraceRoundLayout::for_rounds(
         &shard_chips_pre,
         preceding_rounds,
@@ -780,12 +816,7 @@ where
     let chip_height_bits = crate::shard_proof_variable_lift::chip_height_bits_from_opened_degrees::<
         C,
     >(builder, &chip_names, &proof_opened_values, max_log_row_count);
-    let mut shard_chips: Vec<&zkm_pcs::MachineChip<SC, A>> =
-        chips.iter().filter(|c| chip_names.iter().any(|n| n.as_str() == c.name())).collect();
-    shard_chips.sort_by(|a, b| {
-        MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(*a)
-            .cmp(&MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(*b))
-    });
+    let shard_chips: Vec<&zkm_pcs::MachineChip<SC, A>> = shard_chips_owned.iter().collect();
     use p3_air::BaseAir;
     let _preprocessed_widths: Vec<usize> = shard_chips
         .iter()
@@ -841,9 +872,8 @@ where
 
     {
         use crate::challenger::CanObserveVariable;
-        let num_pv = num_pv_elts;
         vk_legacy.observe_into(builder, &mut challenger);
-        for &pv in public_values_raw[0..num_pv].iter() {
+        for &pv in public_values_raw.iter() {
             CanObserveVariable::observe(&mut challenger, builder, pv);
         }
     }

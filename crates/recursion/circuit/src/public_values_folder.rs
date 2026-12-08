@@ -61,6 +61,9 @@ pub struct RecursivePublicValuesConstraintFolder<'a, C: Config> {
     /// zero, so a zero denominator under a zero multiplicity would leave
     /// the digest free.
     pub denominators: Vec<SymbolicExt<C::F, C::EF>>,
+    /// The chip instance whose public values these are; its lookups carry
+    /// the instance in their argument index.
+    pub instance: u32,
     /// Phantom for the circuit-config parameter.
     pub _marker: PhantomData<C>,
 }
@@ -143,8 +146,10 @@ where
     ) -> SymbolicExt<C::F, C::EF> {
         let mut denominator: SymbolicExt<C::F, C::EF> = (*self.perm_challenges.0).into();
         let mut betas = self.perm_challenges.1.iter();
+        let argument_index =
+            message.kind as usize + zkm_pcs::INSTANCE_STRIDE * self.instance as usize;
         denominator +=
-            *betas.next().expect("beta_0 (kind term)") * C::F::from_usize(message.kind as usize);
+            *betas.next().expect("beta_0 (kind term)") * C::F::from_usize(argument_index);
         for value in message.values {
             denominator += value * *betas.next().expect("beta_i (value term)");
         }
@@ -201,6 +206,7 @@ mod tests {
             public_values: &public_values,
             local_interaction_digest: SymbolicExt::ZERO,
             denominators: Vec::new(),
+            instance: 0,
             _marker: PhantomData,
         };
 

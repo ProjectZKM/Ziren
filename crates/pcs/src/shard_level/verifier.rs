@@ -217,9 +217,12 @@ impl JaggedShardVerifier {
             + p3_challenger::GrindingChallenger<Witness = crate::jagged_pcs::JaggedVal>
             + p3_challenger::CanObserve<crate::WhirRingCommitment<SC>>,
     {
-        if proof.public_values.len() != num_pv_elts {
+        let instances = crate::chip::chip_instances(chips);
+        if !proof.public_values.len().is_multiple_of(instances)
+            || proof.public_values.len() / instances < num_pv_elts
+        {
             return Err(JaggedShardVerifyError::PublicValuesLengthMismatch {
-                expected: num_pv_elts,
+                expected: num_pv_elts * instances,
                 got: proof.public_values.len(),
             });
         }
@@ -232,7 +235,7 @@ impl JaggedShardVerifier {
         }
 
         for (chip, opening) in chips.iter().zip(proof.opened_values.chips.iter()) {
-            let expected_main = <A as p3_air::BaseAir<Val<SC>>>::width(&chip.air);
+            let expected_main = <A as p3_air::BaseAir<Val<SC>>>::width(chip.air.as_ref());
             if opening.main.local.len() != expected_main {
                 return Err(JaggedShardVerifyError::OpeningWidthMismatch {
                     chip: chip.name(),
@@ -271,6 +274,26 @@ impl JaggedShardVerifier {
                     round: "LogUp-GKR preprocessed",
                     expected: expected_prep,
                     got: logup_prep,
+                });
+            }
+        }
+
+        for (i, chip) in chips.iter().enumerate() {
+            if chip.instance() == 0 || p3_air::BaseAir::<Val<SC>>::preprocessed_width(chip) == 0 {
+                continue;
+            }
+            let base = chip.base_name();
+            let first = chips.iter().position(|c| c.instance() == 0 && c.name() == base);
+            let shared = first.is_some_and(|j| {
+                proof.opened_values.chips[j].preprocessed.local
+                    == proof.opened_values.chips[i].preprocessed.local
+            });
+            if !shared {
+                return Err(JaggedShardVerifyError::OpeningWidthMismatch {
+                    chip: chip.name(),
+                    round: "preprocessed (instance)",
+                    expected: 0,
+                    got: proof.opened_values.chips[i].preprocessed.local.len(),
                 });
             }
         }
@@ -1007,7 +1030,9 @@ where
 
     let n_prep = chips
         .iter()
-        .filter(|c| <_ as p3_air::BaseAir<Val<SC>>>::preprocessed_width(**c) > 0)
+        .filter(|c| {
+            c.instance() == 0 && <_ as p3_air::BaseAir<Val<SC>>>::preprocessed_width(**c) > 0
+        })
         .count();
     let combined_packing = &bundle.packing;
     let log_stack = bundle.commit.log_stacking_height as usize;
@@ -1677,7 +1702,7 @@ where
             .iter()
             .map(|chip| {
                 <_ as BaseAir<Val<SC>>>::width(*chip)
-                    + <A as p3_air::BaseAir<Val<SC>>>::preprocessed_width(&chip.air)
+                    + <A as p3_air::BaseAir<Val<SC>>>::preprocessed_width(chip.air.as_ref())
             })
             .max()
             .unwrap_or(0);
@@ -1802,7 +1827,7 @@ where
         .iter()
         .map(|chip| {
             <_ as BaseAir<Val<SC>>>::width(*chip)
-                + <A as p3_air::BaseAir<Val<SC>>>::preprocessed_width(&chip.air)
+                + <A as p3_air::BaseAir<Val<SC>>>::preprocessed_width(chip.air.as_ref())
         })
         .max()
         .unwrap_or(0);
@@ -1821,7 +1846,11 @@ where
 
     let mut rlc_eval = Challenge::<SC>::ZERO;
 
+    let instances = crate::chip::chip_instances(chips);
+    let shard_public_values = public_values;
     for (i, (chip, opening)) in chips.iter().zip(opened_values.chips.iter()).enumerate() {
+        let public_values =
+            crate::chip::instance_public_values(shard_public_values, chip.instance(), instances);
         let ce = eval_constraints_shard_host::<Val<SC>, Challenge<SC>, A>(
             chip,
             opening,
@@ -2279,6 +2308,7 @@ where
                 &beta_powers,
                 alpha,
                 public_values,
+                crate::chip::chip_instances(chips),
             )
         } else {
             Challenge::<SC>::ZERO
@@ -2468,7 +2498,7 @@ where
     let mut denominator_values: Vec<Challenge<SC>> = Vec::new();
 
     for (i, (chip, opening)) in chips.iter().zip(opened_values.chips.iter()).enumerate() {
-        let name = <A as MachineAir<Val<SC>>>::name(&chip.air);
+        let name = chip.name();
 
         let degree: &[Challenge<SC>] =
             opening.quotient.first().map(|v| v.as_slice()).unwrap_or(&[]);
