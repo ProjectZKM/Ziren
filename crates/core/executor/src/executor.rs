@@ -2602,7 +2602,7 @@ impl<'a> Executor<'a> {
         let addr = rs_raw.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
-        if aligned_addr + 3 > MAX_MEMORY as u32 {
+        if addr > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
         }
 
@@ -2683,7 +2683,7 @@ impl<'a> Executor<'a> {
         let addr = rs.wrapping_add(offset_ext);
         let aligned_addr = addr & 0xFFFF_FFFC;
 
-        if aligned_addr + 3 > MAX_MEMORY as u32 {
+        if addr > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
         }
 
