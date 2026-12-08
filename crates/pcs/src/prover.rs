@@ -578,11 +578,20 @@ where
         let retained: Option<RetainedJaggedCommit<SC>> = {
             use core::any::TypeId;
             if TypeId::of::<Val<SC>>() == TypeId::of::<crate::InnerVal>() {
+                let global_round = self.machine().global_round();
+                let main_cells: usize = named_traces
+                    .iter()
+                    .filter(|(name, _)| !global_round.is_some_and(|g| g.contains(*name)))
+                    .map(|(_, t)| t.real_trace_ref().map_or(0, |r| r.values.len()))
+                    .sum();
                 let (preceding, main_commitment, precomputed) =
                     crate::shard_level::prover::commit_trace_rounds::<SC>(
                         &named_traces,
-                        self.machine().global_round().as_slice(),
-                        record.area_pins().map(|p| p.main).or(self.machine().main_area_pin()),
+                        global_round.as_slice(),
+                        record
+                            .area_pins()
+                            .map(|p| p.main)
+                            .or_else(|| self.machine().main_area_pin_for(main_cells)),
                     );
                 Some(RetainedJaggedCommit {
                     main_commitment,

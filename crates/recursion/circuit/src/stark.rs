@@ -91,14 +91,28 @@ where
          fixed cube {max_log_row_count}",
     );
 
-    let proof = crate::dummy::dummy_jagged_shard_proof::<KoalaBear, InnerChallenge, A>(
-        &chips,
-        &chip_heights_pairs,
-        max_log_row_count,
-        machine.pins_for_rows(&chip_heights_pairs),
-        <SC as zkm_pcs::WhirRing>::WHIR_PROFILE,
-        machine.global_round(),
-    );
+    let blake3 = core::any::TypeId::of::<<SC as zkm_pcs::WhirRing>::WhirMmcs>()
+        == core::any::TypeId::of::<zkm_pcs::kb31_blake3::Blake3Mmcs>();
+    let pins = machine.pins_for_rows(&chip_heights_pairs);
+    let profile = <SC as zkm_pcs::WhirRing>::WHIR_PROFILE;
+    let global_round = machine.global_round();
+    let proof = if blake3 {
+        crate::dummy::dummy_jagged_shard_proof::<
+            KoalaBear,
+            InnerChallenge,
+            A,
+            zkm_pcs::kb31_blake3::Blake3Mmcs,
+            [u8; 32],
+        >(&chips, &chip_heights_pairs, max_log_row_count, pins, profile, global_round)
+    } else {
+        crate::dummy::dummy_jagged_shard_proof::<
+            KoalaBear,
+            InnerChallenge,
+            A,
+            zkm_pcs::jagged_pcs::JaggedMmcs,
+            [KoalaBear; 8],
+        >(&chips, &chip_heights_pairs, max_log_row_count, pins, profile, global_round)
+    };
 
     let chip_ordering = chip_heights_pairs
         .iter()

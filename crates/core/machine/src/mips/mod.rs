@@ -241,6 +241,7 @@ impl<F: PrimeField32> MipsAir<F> {
             .with_global_round(Some(global_round))
             .with_global_families(global_families)
             .with_deferred_global_lookups()
+            .with_core_main_pins()
     }
 
     /// The families of chips a shard's global round commits
