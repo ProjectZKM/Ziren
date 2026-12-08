@@ -505,7 +505,8 @@ pub fn blake3_whir_config(lsh: usize) -> WhirConfig {
             .collect();
         log_dim -= rp.folding_factor;
     }
-    config.final_queries = min_queries_johnson_for_target(rate + 3 * num_rounds, pow, m, target);
+    config.final_queries =
+        min_queries_johnson_for_target(rate + 3 * (num_rounds - 1), pow, m, target);
     config.final_pow_bits = pow;
     config.batch_pow_bits = blake3_batch_grinding_bits();
     config
@@ -1120,10 +1121,11 @@ where
 #[cfg(test)]
 mod tests {
     use super::{
-        bits_per_query, bits_per_query_johnson, compress_johnson_m, compress_whir_config,
-        core_round_johnson_m, core_whir_config, fold_soundness_bits, min_queries_johnson,
-        per_component_target_bits, size_tuned_whir_config_for_target, wrap_whir_config,
-        SizeTunedParams, DEFAULT_PER_COMPONENT_TARGET_BITS,
+        bits_per_query, bits_per_query_johnson, blake3_johnson_m, blake3_whir_config,
+        compress_johnson_m, compress_whir_config, core_round_johnson_m, core_whir_config,
+        fold_soundness_bits, min_queries_johnson, per_component_target_bits,
+        size_tuned_whir_config_for_target, wrap_whir_config, SizeTunedParams,
+        DEFAULT_PER_COMPONENT_TARGET_BITS,
     };
     use crate::whir::config::WhirConfig;
 
@@ -1229,6 +1231,18 @@ mod tests {
             let config = compress_whir_config(lsh);
             check_query_counts(&format!("compress lsh {lsh}"), &config, |_| m);
             check_fold_grinding(&format!("compress lsh {lsh}"), lsh, &config, |_| m);
+        }
+    }
+
+    /// The same for the core Blake3 schedule, under its own multiplicity: the final
+    /// queries open the oracle the second-to-last round committed.
+    #[test]
+    fn blake3_query_counts_are_the_johnson_minimum() {
+        let m = blake3_johnson_m();
+        for lsh in [16usize, 19, 21] {
+            let config = blake3_whir_config(lsh);
+            check_query_counts(&format!("blake3 lsh {lsh}"), &config, |_| m);
+            check_fold_grinding(&format!("blake3 lsh {lsh}"), lsh, &config, |_| m);
         }
     }
 
