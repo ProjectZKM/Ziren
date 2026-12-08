@@ -36,6 +36,11 @@ pub enum PublicValuesOutputDigest {
     /// ([`zkm_recursion_core::air::RecursionPublicValues::root_statement`]):
     /// the zk compress, whose proof must not say how the execution ran.
     ReduceToRootStatement,
+    /// The digest is carried from the verified proof's public values and
+    /// not recomputed: the stage whose ring has no Poseidon2 (the binary
+    /// stage over the Blake3 ring) relies on the digest having been
+    /// constrained by the stage that produced the proof it verifies.
+    Carried,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

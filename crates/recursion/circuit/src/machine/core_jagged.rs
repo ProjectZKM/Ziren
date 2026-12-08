@@ -115,12 +115,8 @@ pub fn verify_core_jagged<C, SC, A>(
     machine: &zkm_pcs::StarkMachine<SC, A>,
     max_log_row_count: usize,
 ) where
-    SC: KoalaBearFriParametersVariable<
-        C,
-        FriChallengerVariable = crate::challenger::DuplexChallengerVariable<C>,
-        DigestVariable = [Felt<p3_koala_bear::KoalaBear>; DIGEST_SIZE],
-        Val = InnerVal,
-    >,
+    SC: KoalaBearFriParametersVariable<C, Val = InnerVal> + crate::hash::FieldHasherVariable<C>,
+    <SC as crate::hash::FieldHasherVariable<C>>::DigestVariable: IntoIterator<Item = Felt<C::F>>,
     C: CircuitConfig<F = InnerVal, EF = InnerChallenge, Bit = Felt<p3_koala_bear::KoalaBear>>,
     A: MachineAir<SC::Val>
         + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, C>>,
@@ -534,7 +530,7 @@ pub fn verify_core_jagged<C, SC, A>(
     recursion_public_values.last_init_addr_bits = current_init_addr_bits;
     recursion_public_values.previous_finalize_addr_bits = initial_previous_finalize_addr_bits;
     recursion_public_values.last_finalize_addr_bits = current_finalize_addr_bits;
-    recursion_public_values.zkm_vk_digest = vk_digest;
+    recursion_public_values.zkm_vk_digest = SC::digest_public_felts(builder, &vk_digest);
     recursion_public_values.global_chain_start = global_chain_start;
     recursion_public_values.global_chain_end = global_chain_end;
     recursion_public_values.global_sum = global_sum;
@@ -626,12 +622,8 @@ pub fn verify_shard_tuple<C, SC, A>(
     max_log_row_count: usize,
 ) -> VerifiedShard<C>
 where
-    SC: KoalaBearFriParametersVariable<
-        C,
-        FriChallengerVariable = crate::challenger::DuplexChallengerVariable<C>,
-        DigestVariable = [Felt<p3_koala_bear::KoalaBear>; DIGEST_SIZE],
-        Val = InnerVal,
-    >,
+    SC: KoalaBearFriParametersVariable<C, Val = InnerVal> + crate::hash::FieldHasherVariable<C>,
+    <SC as crate::hash::FieldHasherVariable<C>>::DigestVariable: IntoIterator<Item = Felt<C::F>>,
     C: CircuitConfig<F = InnerVal, EF = InnerChallenge, Bit = Felt<p3_koala_bear::KoalaBear>>,
     A: MachineAir<SC::Val>
         + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, C>>,
@@ -731,7 +723,7 @@ where
                 host.packing.offsets.len().saturating_sub(1),
                 host.packing.padding_heights.iter().map(|p| p.len()).sum::<usize>(),
             );
-            let lifted = crate::shard_level_witness::lift_jagged_bundle_generic::<C, SC, _>(
+            let lifted = <SC as crate::hash::FieldHasherVariable<C>>::lift_whir_bundle_dispatch(
                 builder,
                 host,
                 whir_proof.as_ref().clone(),
@@ -748,6 +740,39 @@ where
                 None,
                 cps_heights,
             );
+            (lifted, pack_info)
+        }
+        LiftedEvalProof::WhirBundleBlake3 {
+            host,
+            whir_proof,
+            sumcheck,
+            jagged_eval,
+            expected_eval,
+            commit_root,
+            main_commitment,
+        } => {
+            let pack_info = (
+                host.packing.offsets.len().saturating_sub(1),
+                host.packing.padding_heights.iter().map(|p| p.len()).sum::<usize>(),
+            );
+            let preceding_roots: Vec<<SC as crate::hash::FieldHasherVariable<C>>::DigestVariable> =
+                if prep_widths_pre.is_empty() { Vec::new() } else { vec![vk_legacy.commitment] };
+            let lifted =
+                <SC as crate::hash::FieldHasherVariable<C>>::lift_whir_bundle_blake3_dispatch(
+                    builder,
+                    host,
+                    whir_proof.clone(),
+                    sumcheck.clone(),
+                    jagged_eval.clone(),
+                    *expected_eval,
+                    *commit_root,
+                    *main_commitment,
+                    &preceding_roots,
+                    &rounds_witness.padding_heights,
+                    max_log_row_count,
+                    &column_counts_by_round_pre,
+                    cps_heights,
+                );
             (lifted, pack_info)
         }
         LiftedEvalProof::OuterBundle { .. } => {
@@ -840,6 +865,20 @@ where
                 .collect::<Vec<usize>>();
             (lsh, areas)
         }
+        LiftedEvalProof::WhirBundleBlake3 { host, whir_proof, .. } => {
+            let lsh = host.commit.log_stacking_height;
+            let stripes = &whir_proof.batch_evaluations;
+            let trace_rounds = layout.rounds().len();
+            assert!(
+                trace_rounds <= stripes.len(),
+                "the opening covers every trace round of the proof"
+            );
+            let areas = stripes[stripes.len() - trace_rounds..]
+                .iter()
+                .map(|round| round.len() << lsh)
+                .collect::<Vec<usize>>();
+            (lsh, areas)
+        }
         _ => unreachable!("whir proof variable implies a WhirBundle"),
     };
     let whir_verifier = crate::shard::JaggedShardVerifier::<
@@ -904,7 +943,14 @@ where
 /// program cache.
 const CORE_SHAPE_KEY_DOMAIN: u32 = 0xC0_FE_BA_12;
 
-impl ZKMCoreWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2> {
+impl<SC> ZKMCoreWitnessValues<SC>
+where
+    SC: zkm_pcs::WhirRing
+        + zkm_pcs::StarkGenericConfig<Val = p3_koala_bear::KoalaBear, Challenge = InnerChallenge>,
+    SC::Pcs: zkm_pcs::ZeroCommitment<SC>,
+    zkm_core_machine::mips::MipsAir<p3_koala_bear::KoalaBear>:
+        for<'b> p3_air::Air<zkm_pcs::folder::VerifierConstraintFolder<'b, SC>>,
+{
     /// Construct a dummy witness for a given recursion shape.
     /// Drives the multi-chip whir dummy helper for each shard
     /// in `shape.proof_shapes`, producing a witness whose
@@ -916,7 +962,7 @@ impl ZKMCoreWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2> {
     /// programs from cached shapes.
     pub fn dummy(
         machine: &zkm_pcs::StarkMachine<
-            zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2,
+            SC,
             zkm_core_machine::mips::MipsAir<p3_koala_bear::KoalaBear>,
         >,
         shape: &super::core::ZKMRecursionShape,
@@ -942,7 +988,7 @@ impl ZKMCoreWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2> {
     /// normalize program compared with an enumerated representative's.
     pub fn dummy_rows(
         machine: &zkm_pcs::StarkMachine<
-            zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2,
+            SC,
             zkm_core_machine::mips::MipsAir<p3_koala_bear::KoalaBear>,
         >,
         rows: &[(String, usize)],
@@ -984,7 +1030,7 @@ impl ZKMCoreWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2> {
             .map(|(i, (name, _, _))| (name.clone(), i))
             .collect::<hashbrown::HashMap<_, _>>();
         let vk = StarkVerifyingKey {
-            commit: crate::fri::dummy_commit(),
+            commit: zkm_pcs::ZeroCommitment::<SC>::zero_commitment(machine.config().pcs()),
             pc_start: p3_koala_bear::KoalaBear::ZERO,
             chip_information,
             chip_ordering,

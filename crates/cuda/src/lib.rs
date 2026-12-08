@@ -23,8 +23,7 @@ use twirp::{
 };
 use zkm_core_machine::{io::ZKMStdin, reduce::ZKMReduceProof, utils::ZKMCoreProverError};
 use zkm_prover::{
-    CompressedSC, NativeShrink, OuterSC, ShrinkSC, ShrinkStrategy, ZKMCoreProof, ZKMProvingKey,
-    ZKMRecursionProverError, ZKMVerifyingKey,
+    OuterSC, ShrinkSC, ZKMCoreProof, ZKMProvingKey, ZKMRecursionProverError, ZKMVerifyingKey,
 };
 
 use crate::api::{ProverServiceClient, ReadyRequest};
@@ -109,38 +108,15 @@ pub struct StatelessProveCoreRequestPayload {
     pub retain_for_compress: bool,
 }
 
-/// The payload for the [zkm_prover::ZKMProver::compress] method.
+/// The payload for the [zkm_prover::ZKMProver::compress_binary] method.
 ///
 /// This object is used to serialize and deserialize the payloads for the GPU server.
 #[derive(Serialize, Deserialize)]
-pub struct CompressRequestPayload {
+pub struct CompressBinaryRequestPayload {
     /// The verifying key.
     pub vk: ZKMVerifyingKey,
-    /// The core proof.
+    /// The core proof, every shard proof included.
     pub proof: ZKMCoreProof,
-    /// The deferred proofs.
-    pub deferred_proofs: Vec<ZKMReduceProof<CompressedSC>>,
-}
-
-/// The payload for the [zkm_prover::ZKMProver::shrink] method.
-///
-/// This object is used to serialize and deserialize the payloads for the GPU server.
-#[derive(Serialize, Deserialize)]
-pub struct ShrinkRequestPayload {
-    pub reduced_proof: ZKMReduceProof<CompressedSC>,
-}
-
-/// The payload for a compact shrink: [zkm_prover::ZKMProver::shrink_with] with
-/// `CompactShrink<S>`, where `suite` is the `HashSuite::ID` of `S` (for example
-/// `keccak256-v1`). The server proves it only with recursion-key admission on
-/// (`VERIFY_VK`, the default); a payload that does not decode or names an
-/// unknown suite is refused as an invalid argument.
-///
-/// This object is used to serialize and deserialize the payloads for the GPU server.
-#[derive(Serialize, Deserialize)]
-pub struct CompactShrinkRequestPayload {
-    pub reduced_proof: ZKMReduceProof<CompressedSC>,
-    pub suite: String,
 }
 
 /// The payload for the [zkm_prover::ZKMProver::wrap_bn254] method.
@@ -444,10 +420,10 @@ impl ZKMCudaProver {
         self.prove_core_stateless_retaining(pk, stdin, false)
     }
 
-    /// [`Self::prove_core_stateless`] for a caller that will [`Self::compress`]
-    /// the result next: with `retain_for_compress` the server keeps the shard
+    /// [`Self::prove_core_stateless`] for a caller that will compress the
+    /// result next on the server: with `retain_for_compress` the server keeps the shard
     /// proofs and the returned [`ZKMCoreProof`] carries an empty proof body
-    /// (public values and cycles are real).  Hand that value to `compress`
+    /// (public values and cycles are real).  Hand that value to the compress
     /// unchanged; the server substitutes what it kept.
     pub fn prove_core_stateless_retaining(
         &self,
@@ -471,64 +447,22 @@ impl ZKMCudaProver {
         Ok(proof)
     }
 
-    /// Executes the [zkm_prover::ZKMProver::compress] method inside the container.
-    ///
-    /// You will need at least 24GB of VRAM to run this method.
-    pub fn compress(
+    /// Executes the [zkm_prover::ZKMProver::compress_binary] method inside the container, with
+    /// the server's own binary key store.
+    pub fn compress_binary(
         &self,
         vk: &ZKMVerifyingKey,
         proof: ZKMCoreProof,
-        deferred_proofs: Vec<ZKMReduceProof<CompressedSC>>,
-    ) -> Result<ZKMReduceProof<CompressedSC>, ZKMRecursionProverError> {
-        let payload = CompressRequestPayload { vk: vk.clone(), proof, deferred_proofs };
+    ) -> Result<zkm_prover::binary_tree::BinaryCompressedProof, ZKMRecursionProverError> {
+        let payload = CompressBinaryRequestPayload { vk: vk.clone(), proof };
         let data = bincode::serialize(&payload)
-            .map_err(|e| rec_codec("compress", "encode the request", e))?;
+            .map_err(|e| rec_codec("compress_binary", "encode the request", e))?;
         let request = crate::api::CompressRequest { data };
-        let response = block_on(async { self.client.compress(request).await })
-            .map_err(|e| rec_transport("compress", e))?;
+        let response = block_on(async { self.client.compress_binary(request).await })
+            .map_err(|e| rec_transport("compress_binary", e))?;
         self.record_server_prove_ms(response.prove_ms);
-        let proof: ZKMReduceProof<CompressedSC> = bincode::deserialize(&response.result)
-            .map_err(|e| rec_codec("compress", "decode the response", e))?;
-        Ok(proof)
-    }
-
-    /// Executes [zkm_prover::ZKMProver::shrink_with] inside the container. The
-    /// strategy picks the server call: [NativeShrink] the native shrink, and
-    /// `CompactShrink<S>` a compact byte-hash shrink,
-    /// whose output is terminal and not accepted by [Self::wrap_bn254]. A compact
-    /// shrink is proved on the server's host and needs recursion-key admission
-    /// (`VERIFY_VK`, the default) on the server.
-    pub fn shrink_with<T: CudaShrinkStrategy>(
-        &self,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
-    ) -> Result<ZKMReduceProof<T::Config>, ZKMRecursionProverError> {
-        T::shrink_on_server(self, reduced_proof)
-    }
-
-    /// Executes the [zkm_prover::ZKMProver::shrink] method inside the container:
-    /// [Self::shrink_with] with [NativeShrink].
-    ///
-    /// You will need at least 24GB of VRAM to run this method.
-    pub fn shrink(
-        &self,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
-    ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
-        self.shrink_with::<NativeShrink>(reduced_proof)
-    }
-
-    fn native_shrink(
-        &self,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
-    ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
-        let payload = ShrinkRequestPayload { reduced_proof };
-        let data = bincode::serialize(&payload)
-            .map_err(|e| rec_codec("shrink", "encode the request", e))?;
-        let request = crate::api::ShrinkRequest { data };
-        let response = block_on(async { self.client.shrink(request).await })
-            .map_err(|e| rec_transport("shrink", e))?;
-        let proof: ZKMReduceProof<ShrinkSC> = bincode::deserialize(&response.result)
-            .map_err(|e| rec_codec("shrink", "decode the response", e))?;
-        Ok(proof)
+        bincode::deserialize(&response.result)
+            .map_err(|e| rec_codec("compress_binary", "decode the response", e))
     }
 
     /// Executes the [zkm_prover::ZKMProver::wrap_bn254] method inside the container.
@@ -547,47 +481,6 @@ impl ZKMCudaProver {
         let proof: ZKMReduceProof<OuterSC> = bincode::deserialize(&response.result)
             .map_err(|e| rec_codec("wrap_bn254", "decode the response", e))?;
         Ok(proof)
-    }
-}
-
-mod sealed {
-    pub trait Sealed {}
-    impl Sealed for zkm_prover::NativeShrink {}
-    impl<S: zkm_prover::HashSuite> Sealed for zkm_prover::CompactShrink<S> {}
-}
-
-/// A shrink strategy the GPU server proves: which server call carries it.
-/// Implemented for [NativeShrink] and `CompactShrink<S>`; other crates cannot
-/// implement it.
-pub trait CudaShrinkStrategy: ShrinkStrategy + sealed::Sealed {
-    fn shrink_on_server(
-        prover: &ZKMCudaProver,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
-    ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError>;
-}
-
-impl CudaShrinkStrategy for NativeShrink {
-    fn shrink_on_server(
-        prover: &ZKMCudaProver,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
-    ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
-        prover.native_shrink(reduced_proof)
-    }
-}
-
-impl<S: zkm_prover::HashSuite> CudaShrinkStrategy for zkm_prover::CompactShrink<S> {
-    fn shrink_on_server(
-        prover: &ZKMCudaProver,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
-    ) -> Result<ZKMReduceProof<Self>, ZKMRecursionProverError> {
-        let payload = CompactShrinkRequestPayload { reduced_proof, suite: S::ID.to_string() };
-        let data = bincode::serialize(&payload)
-            .map_err(|e| rec_codec("compact_shrink", "encode the request", e))?;
-        let request = crate::api::CompactShrinkRequest { data };
-        let response = block_on(async { prover.client.compact_shrink(request).await })
-            .map_err(|e| rec_transport("compact_shrink", e))?;
-        bincode::deserialize(&response.result)
-            .map_err(|e| rec_codec("compact_shrink", "decode the response", e))
     }
 }
 
@@ -742,12 +635,13 @@ mod tests {
         let msg = format!("{e}");
         assert!(msg.contains("prove_core") && msg.contains("version mismatch"), "got: {msg}");
 
-        let Err(e) = bincode::deserialize::<ZKMReduceProof<zkm_prover::InnerSC>>(&garbage)
-            .map_err(|e| rec_codec("compress", "decode the response", e))
+        let Err(e) =
+            bincode::deserialize::<zkm_prover::binary_tree::BinaryCompressedProof>(&garbage)
+                .map_err(|e| rec_codec("compress_binary", "decode the response", e))
         else {
             panic!("garbage must not decode")
         };
         assert!(matches!(e, ZKMRecursionProverError::RuntimeError(_)), "got: {e}");
-        assert!(format!("{e}").contains("compress"), "got: {e}");
+        assert!(format!("{e}").contains("compress_binary"), "got: {e}");
     }
 }
