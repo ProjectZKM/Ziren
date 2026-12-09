@@ -50,6 +50,8 @@ rayon = "1.10.0"
 eyre = "0.6.12"
 
 [dev-dependencies]
+p3-binary-field = { workspace = true }
+postcard = { version = "1.0", default-features = false, features = ["alloc"] }
 test-artifacts = { workspace = true }
 serial_test = "3.1.1"
 
