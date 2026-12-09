@@ -29,7 +29,7 @@ Referring to the above diagram, Ziren follows a structured pipeline composed of 
    The trace is the data the proof is about. Each row of a chip's table records one operation, and the constraints of every chip check that the rows follow the semantics of the MIPS instructions.
 
 6. **Prover**
-   The prover takes the execution trace and generates a proof that the program ran from its entry point to a halt and produced the committed public values. The proof is not hiding. The optional `zk` build feature adds a zero-knowledge shrink proof of the same statement; the [paper](https://eprint.iacr.org/2026/2330) describes it in the section on zero knowledge.
+   The prover takes the execution trace and generates a proof that the program ran from its entry point to a halt and produced the committed public values. The proof is not hiding. The optional `zk` build feature adds a zero-knowledge compressed proof of the same statement; the [paper](https://eprint.iacr.org/2026/2330) describes it in the section on zero knowledge.
 
 7. **Verifier**
    Proofs can be verified natively with the `zkm-verifier` crate (also in `no_std` and WASM builds), or on EVM-compatible chains with the Solidity verifier contracts shipped with each release.
