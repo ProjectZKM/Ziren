@@ -131,10 +131,9 @@ impl ArithAir {
     /// it, and its operands `a` and `b`, zero where the row reads none.
     #[must_use]
     pub fn row_operands(program: &Program, values: &[F]) -> (Vec<u8>, Vec<[u128; 2]>) {
-        let value = |read: Option<Read>| read.map_or(0, |r| Program::value(values, r.cell).to_repr());
-        arith_rows(program)
-            .map(|op| (Self::kind_code(op.kind), [value(op.a), value(op.b)]))
-            .unzip()
+        let value =
+            |read: Option<Read>| read.map_or(0, |r| Program::value(values, r.cell).to_repr());
+        arith_rows(program).map(|op| (Self::kind_code(op.kind), [value(op.a), value(op.b)])).unzip()
     }
 
     /// A row kind's number on the device: what its `c` holds is `a + b`, `a * b`, `a * a`,

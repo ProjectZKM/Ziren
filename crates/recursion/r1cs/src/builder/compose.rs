@@ -132,7 +132,10 @@ impl Builder {
         let relations: Vec<_> =
             owners.relations.iter().map(|owner_of| by_owner(owner_of, gadgets)).collect();
         let unowned = (words.0[gadgets + 1] - words.0[gadgets]) as usize
-            + relations.iter().map(|(start, _)| (start[gadgets + 1] - start[gadgets]) as usize).sum::<usize>();
+            + relations
+                .iter()
+                .map(|(start, _)| (start[gadgets + 1] - start[gadgets]) as usize)
+                .sum::<usize>();
         if unowned > 0 {
             return Err(ComposeError::Unowned(unowned));
         }
@@ -186,7 +189,8 @@ impl Builder {
             template_of[gadget] = id as u32;
             instance_of[gadget] = templates[id].instances as u32;
             templates[id].instances += 1;
-            sources.extend(canon.imports.iter().enumerate().map(|(k, &word)| (own + k as u32, word)));
+            sources
+                .extend(canon.imports.iter().enumerate().map(|(k, &word)| (own + k as u32, word)));
             sources.extend(canon.links.iter().copied());
             source_start[gadget + 1] = sources.len() as u32;
         }
@@ -195,7 +199,9 @@ impl Builder {
             if template_of[gadget] == u32::MAX {
                 continue;
             }
-            for &(slot, word) in &sources[source_start[gadget] as usize..source_start[gadget + 1] as usize] {
+            for &(slot, word) in
+                &sources[source_start[gadget] as usize..source_start[gadget + 1] as usize]
+            {
                 templates[template_of[gadget] as usize].ports[slot as usize] = true;
                 let producer = template_of[owner[word as usize] as usize] as usize;
                 templates[producer].ports[layout.slot_of[word as usize] as usize] = true;
@@ -206,7 +212,8 @@ impl Builder {
         }
 
         let mut order: Vec<usize> = (0..templates.len()).collect();
-        order.sort_by_key(|&t| (!templates[t].outputs, !templates[t].constant, templates[t].gadget));
+        order
+            .sort_by_key(|&t| (!templates[t].outputs, !templates[t].constant, templates[t].gadget));
         let mut call_of = vec![0_usize; templates.len()];
         for (call, &t) in order.iter().enumerate() {
             call_of[t] = call;
@@ -223,26 +230,35 @@ impl Builder {
                 template.own + template.imports,
                 zero.into_iter()
                     .map(|relation| {
-                        let [value] = operands(relation).collect::<Vec<_>>().try_into().expect("one operand");
+                        let [value] =
+                            operands(relation).collect::<Vec<_>>().try_into().expect("one operand");
                         ZeroConstraint::new(value)
                     })
                     .collect(),
                 and.into_iter()
                     .map(|relation| {
-                        let [l, r, o] = operands(relation).collect::<Vec<_>>().try_into().expect("three operands");
+                        let [l, r, o] = operands(relation)
+                            .collect::<Vec<_>>()
+                            .try_into()
+                            .expect("three operands");
                         AndConstraint::new(l, r, o)
                     })
                     .collect(),
                 mul.into_iter()
                     .map(|relation| {
-                        let [l, r, lo, hi] =
-                            operands(relation).collect::<Vec<_>>().try_into().expect("four operands");
+                        let [l, r, lo, hi] = operands(relation)
+                            .collect::<Vec<_>>()
+                            .try_into()
+                            .expect("four operands");
                         IntegerMulConstraint::new(l, r, lo, hi)
                     })
                     .collect(),
             )?;
             let (inputs, written) = if template.outputs { (0, outputs) } else { (public, 0) };
-            calls.push(ComponentCall::new(Component::new(body, inputs, written)?, template.instances));
+            calls.push(ComponentCall::new(
+                Component::new(body, inputs, written)?,
+                template.instances,
+            ));
         }
         let composition = Composition::interleaved(calls)?;
 
@@ -250,17 +266,26 @@ impl Builder {
             .iter()
             .map(|t| {
                 let mut next = 0;
-                t.ports.iter().map(|&port| {
-                    let index = next;
-                    next += u32::from(port);
-                    index
-                }).collect()
+                t.ports
+                    .iter()
+                    .map(|&port| {
+                        let index = next;
+                        next += u32::from(port);
+                        index
+                    })
+                    .collect()
             })
             .collect();
         let ports: Vec<Vec<u32>> = order
             .iter()
             .map(|&t| {
-                templates[t].ports.iter().enumerate().filter(|(_, &p)| p).map(|(s, _)| s as u32).collect()
+                templates[t]
+                    .ports
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, &p)| p)
+                    .map(|(s, _)| s as u32)
+                    .collect()
             })
             .collect();
         let port_ref = |gadget: usize, slot: u32| {
@@ -278,30 +303,37 @@ impl Builder {
         let mut public_of = vec![0_u32; composition.public_len()];
         let place = |gadget: usize, index: ValueIndex| -> Result<usize, CompositionError> {
             let t = template_of[gadget] as usize;
-            Ok(composition.resolve(call_of[t], instance_of[gadget] as usize, index)?.position() as usize)
+            Ok(composition.resolve(call_of[t], instance_of[gadget] as usize, index)?.position()
+                as usize)
         };
         for gadget in 0..gadgets {
             let t = template_of[gadget] as usize;
             if t == u32::MAX as usize {
                 continue;
             }
-            let own = &layout.words.1[layout.words.0[gadget] as usize..layout.words.0[gadget + 1] as usize];
+            let own = &layout.words.1
+                [layout.words.0[gadget] as usize..layout.words.0[gadget + 1] as usize];
             for (slot, &word) in own.iter().enumerate() {
                 let at = place(gadget, ValueIndex::witness(slot).expect("a slot index"))?;
                 witness[at] = Word64::new(self.witness[word as usize]);
                 witness_of[at] = word;
             }
-            for &(slot, word) in &sources[source_start[gadget] as usize..source_start[gadget + 1] as usize] {
+            for &(slot, word) in
+                &sources[source_start[gadget] as usize..source_start[gadget + 1] as usize]
+            {
                 let at = place(gadget, ValueIndex::witness(slot as usize).expect("a slot index"))?;
                 witness[at] = Word64::new(self.witness[word as usize]);
                 witness_of[at] = word;
                 let producer = owner[word as usize] as usize;
-                links.push((port_ref(gadget, slot), port_ref(producer, layout.slot_of[word as usize])));
+                links.push((
+                    port_ref(gadget, slot),
+                    port_ref(producer, layout.slot_of[word as usize]),
+                ));
             }
             if templates[t].outputs {
-                for index in 0..outputs {
+                for (index, &value) in self.public[..outputs].iter().enumerate() {
                     let at = place(gadget, ValueIndex::public(index).expect("an output index"))?;
-                    public[at] = Word64::new(self.public[index]);
+                    public[at] = Word64::new(value);
                     public_of[at] = index as u32;
                 }
             }
@@ -475,7 +507,11 @@ mod tests {
             builder.begin_gadget("Blake3");
             let mut cv = [Val::ZERO; 8];
             for (i, word) in cv.iter_mut().enumerate() {
-                *word = if i < 5 { values[(i + round) % 12] } else { builder.constant(0x6A09_E667 + i as u64) };
+                *word = if i < 5 {
+                    values[(i + round) % 12]
+                } else {
+                    builder.constant(0x6A09_E667 + i as u64)
+                };
             }
             let mut block = [Val::ZERO; 16];
             for (i, word) in block.iter_mut().enumerate().take(10) {
@@ -500,8 +536,16 @@ mod tests {
         let (composed, flat, tape) = lowering().compose(2).unwrap();
         assert_eq!(composed.public[..2], built.public[..2]);
         assert_eq!(tape.len(), flat.witness.len());
-        assert!(composed.witness_of.iter().zip(&composed.witness).all(|(&w, v)| flat.witness[w as usize] == *v));
-        assert!(composed.public_of.iter().zip(&composed.public).all(|(&p, v)| flat.public[p as usize] == *v));
+        assert!(composed
+            .witness_of
+            .iter()
+            .zip(&composed.witness)
+            .all(|(&w, v)| flat.witness[w as usize] == *v));
+        assert!(composed
+            .public_of
+            .iter()
+            .zip(&composed.public)
+            .all(|(&p, v)| flat.public[p as usize] == *v));
         let lowered = composed.composition.lower().unwrap();
         lowered.verify(&composed.public, &composed.witness).unwrap();
         assert!(
@@ -513,8 +557,10 @@ mod tests {
         let key = WordProofKey::with_ports(composed.composition.clone(), composed.routing.clone())
             .unwrap();
         let pcs = bit_commitment(key.trace_variables(), &schedule()).unwrap();
-        let values = PackedWitness::new(key.statement(), &composed.public, &composed.witness).unwrap();
-        let (commitment, proof) = key.prove::<F, F, _, _>(&pcs, &values, &mut challenger()).unwrap();
+        let values =
+            PackedWitness::new(key.statement(), &composed.public, &composed.witness).unwrap();
+        let (commitment, proof) =
+            key.prove::<F, F, _, _>(&pcs, &values, &mut challenger()).unwrap();
         let routing = key.port_commitment::<F, _, _>(&pcs, &mut challenger()).unwrap().unwrap();
         key.verify_routed::<F, F, _, _>(
             &pcs,
@@ -528,7 +574,14 @@ mod tests {
         let mut wrong = composed.public.clone();
         wrong[0] = Word64::new(wrong[0].get() ^ 1);
         assert!(key
-            .verify_routed::<F, F, _, _>(&pcs, &commitment, &routing, &wrong, &proof, &mut challenger())
+            .verify_routed::<F, F, _, _>(
+                &pcs,
+                &commitment,
+                &routing,
+                &wrong,
+                &proof,
+                &mut challenger()
+            )
             .is_err());
     }
 }

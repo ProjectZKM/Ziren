@@ -49,6 +49,9 @@ pub type PackedChallenge<SC> =
     <<SC as StarkGenericConfig>::Challenge as ExtensionField<Val<SC>>>::ExtensionPacking;
 
 pub trait StarkGenericConfig: 'static + Send + Sync + Serialize + DeserializeOwned + Clone {
+    /// Blake3 recursion adds chips and needs wider main commitments.
+    const BLAKE3_RECURSION: bool = false;
+
     type Val: PrimeField + p3_field::PrimeField32 + p3_field::TwoAdicField + 'static;
     type Domain: PolynomialSpace<Val = Self::Val> + Sync;
 

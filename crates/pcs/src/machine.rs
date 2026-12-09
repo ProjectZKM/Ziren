@@ -688,14 +688,16 @@ impl<SC: StarkGenericConfig, A: MachineAir<Val<SC>>> StarkMachine<SC, A> {
                 main: crate::jagged::core_main_pin(main),
             });
         }
-        let class = crate::jagged::RecursionPins::class_for_committed(main_c, prep_c)
+        let pins = crate::jagged::RecursionPins::classes_for::<SC>()
+            .iter()
+            .find(|p| main_c <= p.main.area && prep_c <= p.prep.area)
             .unwrap_or_else(|| {
                 panic!(
                     "area pin: rows commit {main_c} main / {prep_c} preprocessed cells, past \
                      every pin class (zkm_pcs::jagged::RECURSION_PIN_CLASSES)"
                 )
             });
-        Some(crate::jagged::RecursionPins::class(class))
+        Some(*pins)
     }
 
     /// Get an array containing a `ChipRef` for all the chips of this MIPS STARK machine.

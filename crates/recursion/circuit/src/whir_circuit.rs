@@ -283,11 +283,11 @@ where
                             }
                         } else {
                             use p3_field::BasedVectorSpace;
-                            const EXT_DEGREE: usize = 4;
                             assert_eq!(l.values.len(), 1, "whir ef leaf is one matrix");
-                            let ef_values = l.values[0]
-                                .as_chunks::<EXT_DEGREE>()
-                                .0
+                            let (coefficients, remainder) =
+                                l.values[0].as_chunks::<{ zkm_pcs::air::EXTENSION_DEGREE }>();
+                            assert!(remainder.is_empty(), "whir ef leaf holds whole elements");
+                            let ef_values = coefficients
                                 .iter()
                                 .map(|c| {
                                     <InnerChallenge as BasedVectorSpace<InnerVal>>::

@@ -35,9 +35,8 @@ use zkm_recursion_r1cs::prove::{
 
 use crate::binary_tree::{plan, root_schedule};
 use crate::components::ZKMProverComponents;
-use crate::{CoreSC, ZKMCoreProof, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey};
+use crate::{ZKMCoreProof, ZKMLeafWitness, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey};
 use rayon::prelude::*;
-use zkm_recursion_circuit::machine::core_jagged::ZKMCoreWitnessValues;
 use zkm_recursion_core::RecursionProgram;
 
 /// A core proof compressed over word proofs: the root of the tree and the
@@ -235,7 +234,7 @@ fn prove_leaf(
         leaf;
     let constants: Vec<u64> = key.tape_constants().iter().map(|w| w.get()).collect();
     let public =
-        tape.public(&constants, &|addr, coefficient| u64::from(memory[4 * addr + coefficient]));
+        tape.public(&constants, &|addr, coefficient| u64::from(memory[5 * addr + coefficient]));
     let devices = backend.word_devices(key.cap_height());
     let held = devices.is_some() && key.routing().is_some();
     let witness = backend.witness(&tape, &public, &memory, held);
@@ -243,7 +242,7 @@ fn prove_leaf(
         let words = match &witness {
             LeafWitness::Host(words) => words.clone(),
             LeafWitness::Held(_) => tape
-                .evaluate(&public, &|addr, coefficient| u64::from(memory[4 * addr + coefficient])),
+                .evaluate(&public, &|addr, coefficient| u64::from(memory[5 * addr + coefficient])),
         };
         check_tape(shard, &tape, lowered, &public, &words)?;
     }
@@ -413,10 +412,11 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             return Err(stage("deferred proofs are not supported by the word compress"));
         }
         let started = std::time::Instant::now();
-        let inputs = self.get_recursion_core_inputs(&vk.vk, &proof.proof.0, leaf_shards(), false);
+        let inputs = self.get_recursion_leaf_inputs(&vk.vk, &proof.proof, leaf_shards(), false)?;
         tracing::info!(
-            "word compress: {} leaves over {} shards on {} devices",
+            "word compress: {} leaves ({} global + shards) over {} shards on {} devices",
             inputs.len(),
+            proof.proof.1.len(),
             proof.proof.0.len(),
             backends.len()
         );
@@ -519,7 +519,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
     /// first, while the known leaves are proved.
     fn leaves_word_ready(
         &self,
-        inputs: &[ZKMCoreWitnessValues<CoreSC>],
+        inputs: &[ZKMLeafWitness],
         keys: &mut WordKeys,
         check: bool,
         send: &dyn Fn(usize, ReadyLeaf) -> bool,
@@ -531,10 +531,10 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let firsts: Vec<usize> = shapes.into_values().collect();
         tracing::info_span!("leaf programs", shapes = firsts.len()).in_scope(|| {
             firsts.par_iter().for_each(|&shard| {
-                self.recursion_program(&inputs[shard]);
+                self.leaf_program(&inputs[shard]);
             })
         });
-        let programs: Vec<_> = inputs.iter().map(|input| self.recursion_program(input)).collect();
+        let programs: Vec<_> = inputs.iter().map(|input| self.leaf_program(input)).collect();
 
         let mut groups: Vec<([u8; 32], Vec<usize>)> = Vec::new();
         for (shard, (_, digest)) in programs.iter().enumerate() {
@@ -641,7 +641,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
     fn leaf_word_known(
         &self,
         shard: usize,
-        input: &ZKMCoreWitnessValues<CoreSC>,
+        input: &ZKMLeafWitness,
         program: &Arc<RecursionProgram<KoalaBear>>,
         key: usize,
         tape: Arc<zkm_recursion_r1cs::tape::Tape>,
@@ -649,7 +649,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         check: bool,
     ) -> Result<ReadyLeaf, ZKMRecursionProverError> {
         let begun = std::time::Instant::now();
-        let (blocks, public_values) = self.leaf_word_execute(program, input)?;
+        let (blocks, public_values) = self.leaf_word_witness_execute(program, input)?;
         let ran = begun.elapsed().as_secs_f64();
         let lowered = if check { Some(lower_leaf(program, &blocks)?) } else { None };
         Ok(ReadyLeaf {
@@ -670,13 +670,13 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
     /// kept as that leaf's.
     fn leaf_word_key(
         &self,
-        input: &ZKMCoreWitnessValues<CoreSC>,
+        input: &ZKMLeafWitness,
         program: &Arc<RecursionProgram<KoalaBear>>,
         maker: &KeyMaker,
         check: bool,
     ) -> Result<MadeKey, ZKMRecursionProverError> {
         let begun = std::time::Instant::now();
-        let (blocks, public_values) = self.leaf_word_execute(program, input)?;
+        let (blocks, public_values) = self.leaf_word_witness_execute(program, input)?;
         let ran = begun.elapsed().as_secs_f64();
         let mut lowered = lower_leaf(program, &blocks)?;
         let key = if lowered.composed.is_some() {

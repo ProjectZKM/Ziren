@@ -294,7 +294,10 @@ impl HashAir {
             }
             let row = ROWS_PER_COMPRESSION * c + 2;
             for (pair, words) in last.chunks(4).enumerate() {
-                let packed = words.iter().enumerate().fold(0u128, |acc, (w, &x)| acc | (u128::from(x) << (32 * w)));
+                let packed = words
+                    .iter()
+                    .enumerate()
+                    .fold(0u128, |acc, (w, &x)| acc | (u128::from(x) << (32 * w)));
                 rows.put(row, 128 * pair, packed, 32 * words.len());
             }
         }

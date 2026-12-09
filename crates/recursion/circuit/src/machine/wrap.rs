@@ -364,10 +364,10 @@ pub fn verify_wrap_jagged_core_with<C, SC, A>(
             jagged_eval,
             expected_eval,
             commit_root,
+            preceding_roots,
             main_commitment,
         } => {
-            let preceding_roots: Vec<<SC as FieldHasherVariable<C>>::DigestVariable> =
-                if prep_widths.is_empty() { Vec::new() } else { vec![vk_legacy.commitment] };
+            let vk_preprocessed_root = (!prep_widths.is_empty()).then_some(vk_legacy.commitment);
             <SC as FieldHasherVariable<C>>::lift_whir_bundle_blake3_dispatch(
                 builder,
                 host,
@@ -377,8 +377,10 @@ pub fn verify_wrap_jagged_core_with<C, SC, A>(
                 *expected_eval,
                 *commit_root,
                 *main_commitment,
-                &preceding_roots,
-                &preprocessed_round.padding_heights,
+                preceding_roots,
+                vk_preprocessed_root,
+                &[],
+                &rounds_witness.padding_heights,
                 max_log_row_count,
                 &column_counts_by_round,
                 Some(&chip_height_felts_pre),

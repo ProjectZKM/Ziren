@@ -35,7 +35,7 @@ use zkm_recursion_compiler::config::InnerConfig;
 use zkm_recursion_core::{air::RecursionPublicValues, RecursionProgram, Runtime};
 
 use super::CompressVariant;
-use crate::{
+use crate::poseidon2::{
     components::ZKMProverComponents, utils::is_root_public_values_valid, CompressedSC, HashableKey,
     InnerSC, ShrinkAir, ZKMCoreProof, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey,
 };
@@ -43,7 +43,7 @@ use crate::{
 /// The configuration the zk compress is proven and verified on.
 pub type ZkCompressSC = zkm_pcs::zk::KoalaBearPoseidon2ZkCompress;
 
-impl crate::CompressedConfig for ZkCompressSC {}
+impl crate::poseidon2::CompressedConfig for ZkCompressSC {}
 
 /// The zk compress variant; see the module documentation.
 #[derive(Clone, Copy, Debug, Default)]
@@ -138,10 +138,10 @@ impl ZkCompress {
 /// statement.  The compact proof is a plain one: what it opens is of a run
 /// that verified a hiding proof.  A verifier trusts the compact key built
 /// over the zk compress key it trusts.
-impl<S: zkm_pcs::shrink::HashSuite> crate::ShrinkStrategy<ZkCompressSC>
-    for crate::CompactShrink<S>
+impl<S: zkm_pcs::shrink::HashSuite> crate::poseidon2::ShrinkStrategy<ZkCompressSC>
+    for crate::poseidon2::CompactShrink<S>
 {
-    type Config = crate::CompactShrink<S>;
+    type Config = crate::poseidon2::CompactShrink<S>;
 
     fn shrink<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,
@@ -172,7 +172,7 @@ impl<S: zkm_pcs::shrink::HashSuite> crate::ShrinkStrategy<ZkCompressSC>
         ));
         let mut witness_stream = Vec::new();
         Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
-        crate::shrink::prove_compact::<S, C>(prover, program, witness_stream, opts)
+        crate::poseidon2::shrink::prove_compact::<S, C>(prover, program, witness_stream, opts)
     }
 }
 
@@ -313,7 +313,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::components::DefaultProverComponents;
+    use crate::poseidon2::components::DefaultProverComponents;
     use anyhow::Result;
     use std::time::Instant;
     use zkm_core_executor::ZKMContext;
@@ -437,7 +437,7 @@ mod tests {
     #[test]
     #[ignore]
     fn test_e2e_compact_shrink_of_zk_compress() -> Result<()> {
-        use crate::{CompactShrink, Keccak256Suite};
+        use crate::poseidon2::{CompactShrink, Keccak256Suite};
         use zkm_pcs::shrink::ShrinkVerifierData;
         setup_logger();
         let elf = test_artifacts::FIBONACCI_ELF;

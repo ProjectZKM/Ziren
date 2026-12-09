@@ -1,12 +1,12 @@
 //! The word backend's verifier, run over traced values on a real word proof,
 //! accepts it and records the verification as a program.
 
+use p3_field::PrimeCharacteristicRing;
 use rand::{rngs::StdRng, Rng, SeedableRng};
 use zkm_binary_recursion::word::record_word_verification;
-use p3_field::PrimeCharacteristicRing;
 use zkm_binary_recursion::{Tape, F};
 use zkm_binary_stark::challenger;
-use zkm_recursion_r1cs::builder::{Built, Builder};
+use zkm_recursion_r1cs::builder::{Builder, Built};
 use zkm_recursion_r1cs::kb::P;
 use zkm_recursion_r1cs::prove::{schedule, WordKey};
 
@@ -55,8 +55,15 @@ fn the_traced_verifier_accepts_a_word_proof() {
     let deferred = verdict.unwrap();
     assert_eq!(deferred.len(), 2);
     assert!(deferred.iter().all(|claim| claim.holds(&key.key, &built.public, 1)));
-    let (native, _) =
-        record_word_verification(&key.key, &schedule(), &commitment, &built.public, 1, &proof, None);
+    let (native, _) = record_word_verification(
+        &key.key,
+        &schedule(),
+        &commitment,
+        &built.public,
+        1,
+        &proof,
+        None,
+    );
     let native = native.unwrap();
     assert!(native.iter().zip(&deferred).all(|(n, h)| n.value.value() == h.value.value()));
     report("64 products", &tape);
@@ -72,10 +79,10 @@ fn the_traced_verifier_accepts_a_word_proof() {
 #[test]
 #[ignore]
 fn word_verifier_cost() {
-    let sizes: Vec<usize> = std::env::var("ZIREN_WORD_SIZES")
-        .map_or_else(|_| vec![1 << 8, 1 << 12, 1 << 16], |s| {
-            s.split(',').map(|n| n.parse().unwrap()).collect()
-        });
+    let sizes: Vec<usize> = std::env::var("ZIREN_WORD_SIZES").map_or_else(
+        |_| vec![1 << 8, 1 << 12, 1 << 16],
+        |s| s.split(',').map(|n| n.parse().unwrap()).collect(),
+    );
     for n in sizes {
         let built = built(n, 7);
         let key = WordKey::new(&built, &schedule()).unwrap();
@@ -91,7 +98,11 @@ fn word_verifier_cost() {
         );
         assert!(verdict.unwrap().iter().all(|claim| claim.holds(&key.key, &built.public, 1)));
         report(
-            &format!("{n} products, {} words, {} vars", built.witness.len(), key.key.trace_variables()),
+            &format!(
+                "{n} products, {} words, {} vars",
+                built.witness.len(),
+                key.key.trace_variables()
+            ),
             &tape,
         );
     }

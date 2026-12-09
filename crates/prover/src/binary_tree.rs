@@ -28,7 +28,6 @@ use zkm_binary_stark::machine::{leaf_class, ProvedProgram, RecursionMachine, LEA
 use zkm_binary_stark::BinarySchedule;
 use zkm_recursion_circuit::blake3_circuit::{digest_limbs, limbs_digest};
 use zkm_recursion_circuit::hash::FieldHasher;
-use zkm_recursion_circuit::machine::ZKMCoreWitnessValues;
 use zkm_recursion_circuit::merkle_tree::MerkleTree;
 use zkm_recursion_core::air::RecursionPublicValues;
 use zkm_recursion_core::VK_MERKLE_TREE_HEIGHT;
@@ -36,8 +35,8 @@ use zkm_recursion_core::VK_MERKLE_TREE_HEIGHT;
 use crate::components::ZKMProverComponents;
 use crate::types::RingDigests;
 use crate::{
-    BinaryLeafProof, CoreSC, InnerSC, VkDigest, ZKMCoreProof, ZKMProver, ZKMRecursionProverError,
-    ZKMVerifyingKey,
+    BinaryLeafProof, CoreSC, InnerSC, VkDigest, ZKMCoreProof, ZKMLeafWitness, ZKMProver,
+    ZKMRecursionProverError, ZKMVerifyingKey,
 };
 
 /// A core proof compressed over bits: the root of the tree, and the place of
@@ -206,7 +205,7 @@ impl BinaryKeyStore {
             },
             PathBuf::from,
         );
-        Self { dir }
+        Self::new(dir)
     }
 
     #[must_use]
@@ -374,29 +373,45 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         if last.deferred_proofs_digest.iter().any(|x| x.as_canonical_u32() != 0) {
             return Err(stage("deferred proofs are not supported by the binary compress"));
         }
+        // Sample names encode a shape class, so separate different protocol profiles.
+        let store =
+            &BinaryKeyStore::new(store.dir.join(zkm_pcs::profile::transcript_profile_digest_hex()));
         let schedule = BinarySchedule::default();
-        let mut inputs = self.get_recursion_core_inputs(&vk.vk, &proof.proof.0, 1, false);
+        let mut inputs = self.get_recursion_leaf_inputs(&vk.vk, &proof.proof, 1, false)?;
         let started = std::time::Instant::now();
         let mut programs: BTreeMap<[u8; 32], LeafProgram> = BTreeMap::new();
         let mut of_shard = Vec::with_capacity(inputs.len());
         for (shard, input) in inputs.iter().enumerate() {
-            let (program, digest) = self.recursion_program(input);
+            let (program, digest) = self.leaf_program(input);
             if let Some(known) = programs.get_mut(&digest) {
                 known.last = shard;
             } else {
-                let class = leaf_class(&program).map_err(stage)?.ok_or_else(|| {
-                    stage(format!("no leaf class covers the program of shard {shard}"))
-                })?;
-                let (key, machine) = match store.key("leaf", &hex(&digest)) {
-                    Some(key) => (key, None),
+                let Some(class) = leaf_class(&program).map_err(stage)? else {
+                    let heights = RecursionMachine::table_heights(&program).map_err(stage)?;
+                    return Err(stage(format!(
+                        "no leaf class covers leaf {shard} ({}): {heights:?}",
+                        if matches!(input, ZKMLeafWitness::Global(_)) {
+                            "global round"
+                        } else {
+                            "core shard"
+                        }
+                    )));
+                };
+                // Keep only the digest while sampling. Holding every cold proving key
+                // here duplicates the sample machines and scales with the program count.
+                let key = match store.key("leaf", &hex(&digest)) {
+                    Some(key) => key,
                     None => {
                         let machine = self.binary_machine(&program, LEAF_CLASSES[class])?;
                         let key = leaf_key_digest(&machine);
                         store.put_key("leaf", &hex(&digest), &key).map_err(stage)?;
-                        (key, Some(machine))
+                        key
                     }
                 };
-                programs.insert(digest, LeafProgram { program, class, key, machine, last: shard });
+                programs.insert(
+                    digest,
+                    LeafProgram { program, class, key, machine: None, last: shard },
+                );
             }
             of_shard.push(digest);
         }
@@ -420,7 +435,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
 
         let keys = KeyTree::new(&self.recursion_vk_map, &store.all_keys());
         for input in &mut inputs {
-            input.vk_root = keys.root_felts();
+            input.set_vk_root(keys.root_felts());
         }
         let mut order: Vec<usize> = (0..inputs.len()).collect();
         order.sort_by_key(|&shard| (of_shard[shard], shard));
@@ -434,7 +449,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                     Some(self.binary_machine(&entry.program, LEAF_CLASSES[entry.class])?);
             }
             let machine = entry.machine.as_mut().expect("the machine was just set up");
-            let proof = self.leaf_binary_on(machine, entry.program.clone(), input)?;
+            let proof = self.leaf_binary_witness_on(machine, entry.program.clone(), input)?;
             if entry.last == shard {
                 machine.drop_proving_key();
             }
@@ -603,7 +618,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
     fn binary_samples(
         &self,
         store: &BinaryKeyStore,
-        inputs: &mut [ZKMCoreWitnessValues<CoreSC>],
+        inputs: &mut [ZKMLeafWitness],
         classes: &[usize],
         families: &[Vec<Family>],
     ) -> Result<(), ZKMRecursionProverError> {
@@ -616,7 +631,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             }
             let shard = classes.iter().position(|&c| c == class).expect("a leaf of the class");
             let started = std::time::Instant::now();
-            let leaf = self.leaf_binary(&inputs[shard])?;
+            let leaf = self.leaf_binary_witness(&inputs[shard])?;
             store.put_leaf_sample(class, leaf).map_err(stage)?;
             tracing::info!(
                 "binary compress: sample leaf of class {class} in {:.1} s",
@@ -647,8 +662,8 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             .iter()
             .map(|&i| {
                 let mut input = inputs[i].clone();
-                input.vk_root = keys.root_felts();
-                let (machine, proof) = self.leaf_binary_with_machine(&input)?;
+                input.set_vk_root(keys.root_felts());
+                let (machine, proof) = self.leaf_binary_witness_with_machine(&input)?;
                 let key = leaf_key_digest(&machine);
                 Ok((machine, proof, key))
             })

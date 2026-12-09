@@ -415,11 +415,8 @@ impl<C: CircuitConfig<F = KoalaBear, Bit = Felt<KoalaBear>>> FieldChallengerVari
     for Blake3ChallengerVariable<C>
 {
     fn sample_ext(&mut self, builder: &mut Builder<C>) -> Ext<C::F, C::EF> {
-        let a = self.sample(builder);
-        let b = self.sample(builder);
-        let c = self.sample(builder);
-        let d = self.sample(builder);
-        builder.ext_from_base_slice(&[a, b, c, d])
+        let coefficients: [Felt<C::F>; D] = core::array::from_fn(|_| self.sample(builder));
+        builder.ext_from_base_slice(&coefficients)
     }
 
     fn check_witness(

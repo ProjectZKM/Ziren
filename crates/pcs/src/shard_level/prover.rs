@@ -172,7 +172,8 @@ pub fn split_trace_rounds<F: Clone>(
     let mut preceding = vec![std::collections::BTreeMap::new(); rounds.len()];
     let mut local = std::collections::BTreeMap::new();
     for (name, pm) in main_traces.iter() {
-        match rounds.iter().position(|set| set.contains(name.as_str())) {
+        let (base, _) = crate::chip::split_instance_name(name);
+        match rounds.iter().position(|set| set.contains(name.as_str()) || set.contains(base)) {
             Some(r) => preceding[r].insert(name.clone(), pm.clone()),
             None => local.insert(name.clone(), pm.clone()),
         };
@@ -228,7 +229,6 @@ where
         let (commitment, precomputed) = commit_traces::<SC>(main_traces, pin);
         return (Vec::new(), commitment, precomputed);
     }
-    assert!(pin.is_none(), "a shard that commits a global round is never pinned");
     let preceding = preceding
         .iter()
         .map(|round| {
@@ -236,7 +236,7 @@ where
             crate::prover::RetainedRound { commitment, precomputed, device_dense_q: None }
         })
         .collect();
-    let (commitment, precomputed) = commit_traces::<SC>(&local, None);
+    let (commitment, precomputed) = commit_traces::<SC>(&local, pin);
     (preceding, commitment, precomputed)
 }
 

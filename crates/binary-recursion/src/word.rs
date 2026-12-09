@@ -17,8 +17,8 @@
 
 use core::cell::RefCell;
 
-use p3_binary_pcs::BooleanBackend;
 use p3_binary_field::TowerLevel;
+use p3_binary_pcs::BooleanBackend;
 use p3_field::PrimeCharacteristicRing;
 use p3_word::{Word, Word64};
 use p3_word_backend::{Deferred, WiringQuery, WordProof, WordProofKey};
@@ -58,7 +58,8 @@ impl DeferredClaim {
     /// it.
     #[must_use]
     pub fn holds(&self, key: &WordProofKey<Word64>, public: &[Word64], inputs: usize) -> bool {
-        key.deferred(self.kind, public, inputs, &self.query.map(Traced::value)) == self.value.value()
+        key.deferred(self.kind, public, inputs, &self.query.map(Traced::value))
+            == self.value.value()
     }
 }
 
@@ -93,7 +94,10 @@ pub(crate) fn seed_inputs(bytes: &[u8]) -> Option<Vec<Traced>> {
         let positions = (0..words.inputs.len()).map(|i| start + 12 * i);
         let matches = positions.clone().zip(&words.inputs).all(|(at, word)| {
             bytes[at..at + 4] == 8u32.to_be_bytes()
-                && word.iter().zip(&bytes[at + 4..at + 12]).all(|(t, &b)| t.value() == byte_field(b))
+                && word
+                    .iter()
+                    .zip(&bytes[at + 4..at + 12])
+                    .all(|(t, &b)| t.value() == byte_field(b))
         });
         if !matches {
             return None;
@@ -177,8 +181,9 @@ pub fn verify_word_routed(
     let count = inputs.len();
     assert!(count <= public.len(), "more inputs than public words");
     let input_bytes: Vec<[Traced; 8]> = inputs.iter().map(|&x| word_bytes(x)).collect();
-    let pcs = tracing::info_span!("word traced pcs")
-        .in_scope(|| bit_commitment(key.trace_variables(), schedule).expect("the traced commitment"));
+    let pcs = tracing::info_span!("word traced pcs").in_scope(|| {
+        bit_commitment(key.trace_variables(), schedule).expect("the traced commitment")
+    });
     let commitment: TracedCommitment = reread(commitment);
     let proof: TracedProof = tracing::info_span!("word reread").in_scope(|| reread(proof));
     let mut challenger = TracedChallenger::new(TRANSCRIPT_DOMAIN);
@@ -189,31 +194,31 @@ pub fn verify_word_routed(
     });
     let _span = tracing::info_span!("word traced verify").entered();
     let mut answer = |kind, query: &WiringQuery<Traced>| match kind {
-            Deferred::Inputs => {
-                let weights = tracing::info_span!("word input weights")
-                    .in_scope(|| key.input_bit_weights(count, query));
-                let mut share = Traced::ZERO;
-                for (bytes, weights) in input_bytes.iter().zip(&weights) {
-                    let bits = bytes.iter().flat_map(|&b| byte_bits(b));
-                    for (bit, &weight) in bits.zip(weights).take(Word64::BITS as usize) {
-                        share += select(bit, Traced::ZERO, weight);
-                    }
+        Deferred::Inputs => {
+            let weights = tracing::info_span!("word input weights")
+                .in_scope(|| key.input_bit_weights(count, query));
+            let mut share = Traced::ZERO;
+            for (bytes, weights) in input_bytes.iter().zip(&weights) {
+                let bits = bytes.iter().flat_map(|&b| byte_bits(b));
+                for (bit, &weight) in bits.zip(weights).take(Word64::BITS as usize) {
+                    share += select(bit, Traced::ZERO, weight);
                 }
-                share
             }
-            _ => {
-                let native = tracing::info_span!("word deferred", ?kind).in_scope(|| {
-                    let evaluate = |kind| key.deferred(kind, public, count, &query.map(Traced::value));
-                    match (hints, kind) {
-                        (Some(hints), Deferred::Wiring) => hints.wiring,
-                        (Some(hints), _) => hints.public - evaluate(Deferred::Inputs),
-                        (None, _) => evaluate(kind),
-                    }
-                });
-                let value = Traced::input(native);
-                deferred.push(DeferredClaim { kind, query: query.clone(), value });
-                value
-            }
+            share
+        }
+        _ => {
+            let native = tracing::info_span!("word deferred", ?kind).in_scope(|| {
+                let evaluate = |kind| key.deferred(kind, public, count, &query.map(Traced::value));
+                match (hints, kind) {
+                    (Some(hints), Deferred::Wiring) => hints.wiring,
+                    (Some(hints), _) => hints.public - evaluate(Deferred::Inputs),
+                    (None, _) => evaluate(kind),
+                }
+            });
+            let value = Traced::input(native);
+            deferred.push(DeferredClaim { kind, query: query.clone(), value });
+            value
+        }
     };
     let verdict = match routing {
         Some(routing) => key.verify_routed_with::<Traced, Traced, _, _>(

@@ -72,7 +72,7 @@ where
     SC: KoalaBearFriParametersVariable<C, Val = InnerVal>,
     A: MachineAir<C::F> + for<'b> Air<ShardConstraintFolder<'b, C>>,
     FC: FieldChallengerVariable<C, C::Bit>,
-    EVPV: FnOnce(&mut RecursivePublicValuesConstraintFolder<C>),
+    EVPV: Fn(&mut RecursivePublicValuesConstraintFolder<C>),
     SymbolicExt<C::F, C::EF>: Algebra<C::EF>,
 {
     let crate::logup_proof::LogupGkrProof {
@@ -106,6 +106,7 @@ where
         &alpha,
         &beta_seed,
         public_values,
+        zkm_pcs::chip_instances(shard_chips),
         eval_public_values_fn,
     );
     let mut sum: SymbolicExt<C::F, C::EF> = SymbolicExt::ZERO;

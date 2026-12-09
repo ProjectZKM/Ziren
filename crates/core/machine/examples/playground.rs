@@ -299,7 +299,7 @@ fn main() {
                     let mut per_shard: Vec<(String, usize, usize, usize)> = vec![];
                     for c in machine.shard_chips(rec) {
                         let name = MachineAir::<KoalaBear>::name(c);
-                        let h = MachineAir::<KoalaBear>::num_rows(&c.air, rec).unwrap_or(0);
+                        let h = MachineAir::<KoalaBear>::num_rows(c.air.as_ref(), rec).unwrap_or(0);
                         let h = if h > 0 {
                             h
                         } else {

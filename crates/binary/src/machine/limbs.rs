@@ -127,7 +127,7 @@ impl LimbsAir {
                     .iter()
                     .zip(outputs)
                     .filter(|(_, &(_, reads))| reads > 0)
-                    .map(|(value, _)| [value.as_canonical_u32(), 0, 0, 0])
+                    .map(|(value, _)| [value.as_canonical_u32(), 0, 0, 0, 0])
                     .collect::<Vec<_>>()
             })
             .collect()

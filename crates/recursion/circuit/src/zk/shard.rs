@@ -142,7 +142,7 @@ pub fn verify_zk_shard<C, SC, A, FC, HV, EVPV, JE>(
     SymbolicExt<C::F, C::EF>: Algebra<C::EF>,
     HV: FieldHasherVariable<C>,
     HV::DigestVariable: Copy,
-    EVPV: FnOnce(&mut RecursivePublicValuesConstraintFolder<C>),
+    EVPV: Fn(&mut RecursivePublicValuesConstraintFolder<C>),
     JE: FnOnce(
         &mut Builder<C>,
         &JaggedDimensionMetadata<Felt<C::F>>,

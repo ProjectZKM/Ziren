@@ -1,9 +1,10 @@
-//! KoalaBear's quartic extension over bits.
+//! KoalaBear's quintic extension over bits.
 //!
-//! An element is four words, `c_0 + c_1 X + c_2 X^2 + c_3 X^3` with
-//! `X^4 = 3`.  A product is computed by Karatsuba on `A_0 + A_1 X^2`, nine
+//! An element is five words, `c_0 + c_1 X + c_2 X^2 + c_3 X^3 + c_4 X^4` with
+//! `X^5 + X^2 - 1 = 0` (`X^5 = 1 - X^2`).  A product is computed by Karatsuba
+//! on `A_0 + A_1 X^3` (`A_0` of degree two, `A_1` of degree one), fourteen
 //! products of words from the multiply table, and each coefficient is a
-//! signed sum of them reduced once, kept non-negative by an offset of `p`.
+//! signed sum of them reduced once, kept non-negative by an offset in `p`.
 
 use core::array;
 
@@ -18,10 +19,7 @@ use crate::word::{
 use crate::BinaryBase;
 
 /// Words of an extension element.
-pub const EXT_DEGREE: usize = 4;
-
-/// The binomial constant: `X^4 = W`.
-pub const W: u64 = 3;
+pub const EXT_DEGREE: usize = 5;
 
 /// An extension element as words.
 pub type ExtWord<T> = [Word<T>; EXT_DEGREE];
@@ -65,54 +63,37 @@ pub fn fill_ext_add(a: [u32; EXT_DEGREE], b: [u32; EXT_DEGREE], cols: &mut ExtAd
 /// way, so vanishing modulo `2^37` is vanishing.
 pub const COEFFICIENT_BITS: usize = 37;
 /// Bits of a coefficient's quotient by `p`, the coefficient being below
-/// `13 p`.
+/// `14 p`.
 pub const QUOTIENT_BITS: usize = 4;
 /// Full adders of `c_0`'s zero sum, fixed by its terms.
-pub const C0_ADDERS: usize = 324;
+pub const C0_ADDERS: usize = 261;
 /// Full adders of `c_1`'s zero sum, fixed by its terms.
-pub const C1_ADDERS: usize = 302;
+pub const C1_ADDERS: usize = 229;
 /// Full adders of `c_2`'s zero sum, fixed by its terms.
-pub const C2_ADDERS: usize = 207;
+pub const C2_ADDERS: usize = 355;
 /// Full adders of `c_3`'s zero sum, fixed by its terms.
-pub const C3_ADDERS: usize = 325;
+pub const C3_ADDERS: usize = 298;
+/// Full adders of `c_4`'s zero sum, fixed by its terms.
+pub const C4_ADDERS: usize = 332;
 
 /// The witness of a coefficient of the product: its terms reduced once.
 pub type CoefficientCols<T, const ADDERS: usize> =
     ReduceSumCols<T, COEFFICIENT_BITS, ADDERS, QUOTIENT_BITS>;
 
 /// The witness of an extension multiplication by Karatsuba: the element is
-/// `A_0 + A_1 X^2` with `A_0`, `A_1` of degree one, each of the three
-/// degree-one products is three products of words from the multiply table,
-/// and `X^4 = 3` folds the result into four coefficients.
-///
-/// With `m_0, s, m_2` the products of `A_0 B_0`, `n_0, t, n_2` of `A_1 B_1`
-/// and `q_0, w, q_2` of `(A_0 + A_1)(B_0 + B_1)`, the middle terms are
-/// `m_1 = s - m_0 - m_2`, `n_1 = t - n_0 - n_2`, `q_1 = w - q_0 - q_2`, the
-/// cross terms `d_k = q_k - m_k - n_k`, and the coefficients
-///
-/// ```text
-///     c_0 = m_0 + 3 d_2 + 3 n_0 = m_0 + 3 q_2 - 3 m_2 - 3 n_2 + 3 n_0
-///     c_1 = m_1 + 3 n_1         = s + 3 t - m_0 - m_2 - 3 n_0 - 3 n_2
-///     c_2 = m_2 + d_0 + 3 n_2   = m_2 + q_0 - m_0 - n_0 + 3 n_2
-///     c_3 = d_1                 = w - q_0 - q_2 - s - t + m_0 + m_2 + n_0 + n_2
-/// ```
-///
-/// each a signed sum of the nine products, reduced in one zero sum with an
-/// offset of `6p`, `8p`, `2p`, `4p` keeping it non-negative.
+/// `A_0 + A_1 X^3` with `A_0` of degree two and `A_1` of degree one.
+/// `A_0 B_0` takes six products, `A_1 B_1` takes three, and
+/// `(A_0 + A_1)(B_0 + B_1)` takes five more (reusing `a_2 * b_2`), fourteen
+/// products in all, folded modulo `X^5 + X^2 - 1 = 0`.
 #[derive(Clone, Copy, Debug)]
 #[repr(C)]
 pub struct ExtMulCols<T> {
-    /// `a_0 + a_1`, `b_0 + b_1`, `a_2 + a_3`, `b_2 + b_3` mod `p`.
-    pub inner_sums: [AddCols<T>; 4],
-    /// `a_0 + a_2`, `a_1 + a_3`, `b_0 + b_2`, `b_1 + b_3` mod `p`: the
-    /// coefficients of `A_0 + A_1` and `B_0 + B_1`.
-    pub outer_sums: [AddCols<T>; 4],
-    /// The sums of those coefficients: `u_0 + u_1`, `v_0 + v_1` mod `p`.
-    pub outer_inner_sums: [AddCols<T>; 2],
-    /// The nine products, from the multiply table: `m_0, m_2, s` of
-    /// `A_0 B_0`, `n_0, n_2, t` of `A_1 B_1`, `q_0, q_2, w` of
-    /// `(A_0 + A_1)(B_0 + B_1)`.
-    pub products: [Word<T>; 9],
+    /// Pairwise and outer sums of coefficients mod `p`:
+    /// `a01, b01, a02, b02, a12, b12, a34, b34, u0, u1, v0, v1, u01, v01, u02, v02, u12, v12`.
+    pub sums: [AddCols<T>; 18],
+    /// The fourteen products from the multiply table:
+    /// `0..6` for `A_0 B_0`, `6..9` for `A_1 B_1`, `9..14` for `(A_0 + A_1)(B_0 + B_1)`.
+    pub products: [Word<T>; 14],
     /// `c_0` reduced.
     pub c0: CoefficientCols<T, C0_ADDERS>,
     /// `c_1` reduced.
@@ -121,6 +102,8 @@ pub struct ExtMulCols<T> {
     pub c2: CoefficientCols<T, C2_ADDERS>,
     /// `c_3` reduced.
     pub c3: CoefficientCols<T, C3_ADDERS>,
+    /// `c_4` reduced.
+    pub c4: CoefficientCols<T, C4_ADDERS>,
 }
 
 impl<T> ExtMulCols<T> {
@@ -131,7 +114,8 @@ impl<T> ExtMulCols<T> {
             0 => &self.c0.out,
             1 => &self.c1.out,
             2 => &self.c2.out,
-            _ => &self.c3.out,
+            3 => &self.c3.out,
+            _ => &self.c4.out,
         }
     }
 }
@@ -140,7 +124,7 @@ impl<T> ExtMulCols<T> {
 pub const NUM_EXT_MUL_COLS: usize = core::mem::size_of::<ExtMulCols<u8>>();
 
 /// Products an extension multiplication asks the multiply table for.
-pub const EXT_MUL_REQUESTS: usize = 9;
+pub const EXT_MUL_REQUESTS: usize = 14;
 
 /// The pairs of words an extension multiplication multiplies.
 type Factors<'a, AB> =
@@ -148,55 +132,68 @@ type Factors<'a, AB> =
         EXT_MUL_REQUESTS];
 
 /// The terms of one coefficient as `(product, shift, subtracted)` over the
-/// products `[m_0, m_2, s, n_0, n_2, t, q_0, q_2, w]`, and its offset in
-/// multiples of `p`.
+/// fourteen Karatsuba products, and its offset in multiples of `p`.
 type CoefficientTerms = (&'static [(usize, usize, bool)], i128);
 
-/// The terms of each coefficient, a tripled product being the product and
-/// the product shifted up once.
+/// The terms of each coefficient modulo `X^5 + X^2 - 1 = 0`, a doubled
+/// product being the product shifted up once.
 const COEFFICIENT_TERMS: [CoefficientTerms; EXT_DEGREE] = [
     (
         &[
-            (0, 0, false),
-            (7, 0, false),
-            (7, 1, false),
-            (3, 0, false),
-            (3, 1, false),
+            (0, 1, false),
+            (10, 0, false),
+            (12, 0, false),
             (1, 0, true),
-            (1, 1, true),
             (4, 0, true),
-            (4, 1, true),
+            (7, 1, true),
+            (9, 0, true),
+        ],
+        5,
+    ),
+    (&[(3, 0, false), (6, 0, false), (13, 0, false), (0, 0, true), (5, 0, true), (10, 0, true)], 3),
+    (
+        &[
+            (1, 1, false),
+            (4, 1, false),
+            (7, 0, false),
+            (8, 0, false),
+            (9, 0, false),
+            (0, 1, true),
+            (2, 0, true),
+            (6, 0, true),
+            (10, 0, true),
+            (12, 0, true),
         ],
         6,
     ),
     (
         &[
-            (2, 0, false),
-            (5, 0, false),
             (5, 1, false),
+            (7, 0, false),
+            (9, 0, false),
+            (10, 0, false),
             (0, 0, true),
-            (1, 0, true),
-            (3, 0, true),
-            (3, 1, true),
-            (4, 0, true),
-            (4, 1, true),
+            (1, 1, true),
+            (2, 0, true),
+            (6, 1, true),
+            (13, 0, true),
         ],
-        8,
+        7,
     ),
-    (&[(1, 0, false), (6, 0, false), (4, 0, false), (4, 1, false), (0, 0, true), (3, 0, true)], 2),
     (
         &[
-            (8, 0, false),
             (0, 0, false),
             (1, 0, false),
-            (3, 0, false),
-            (4, 0, false),
-            (6, 0, true),
-            (7, 0, true),
-            (2, 0, true),
-            (5, 0, true),
+            (2, 0, false),
+            (6, 1, false),
+            (7, 1, false),
+            (11, 0, false),
+            (3, 0, true),
+            (8, 1, true),
+            (9, 0, true),
+            (10, 0, true),
         ],
-        4,
+        5,
     ),
 ];
 
@@ -231,26 +228,39 @@ pub fn eval_ext_mul<AB: MachineBuilder<F: BinaryBase>>(
         eval_add(builder, x, y, cols);
         exprs::<AB, KB_BITS>(&cols.out)
     };
-    let a01 = sum(builder, &a[0], &a[1], &cols.inner_sums[0]);
-    let b01 = sum(builder, &b[0], &b[1], &cols.inner_sums[1]);
-    let a23 = sum(builder, &a[2], &a[3], &cols.inner_sums[2]);
-    let b23 = sum(builder, &b[2], &b[3], &cols.inner_sums[3]);
-    let u0 = sum(builder, &a[0], &a[2], &cols.outer_sums[0]);
-    let u1 = sum(builder, &a[1], &a[3], &cols.outer_sums[1]);
-    let v0 = sum(builder, &b[0], &b[2], &cols.outer_sums[2]);
-    let v1 = sum(builder, &b[1], &b[3], &cols.outer_sums[3]);
-    let u01 = sum(builder, &u0, &u1, &cols.outer_inner_sums[0]);
-    let v01 = sum(builder, &v0, &v1, &cols.outer_inner_sums[1]);
+    let a01 = sum(builder, &a[0], &a[1], &cols.sums[0]);
+    let b01 = sum(builder, &b[0], &b[1], &cols.sums[1]);
+    let a02 = sum(builder, &a[0], &a[2], &cols.sums[2]);
+    let b02 = sum(builder, &b[0], &b[2], &cols.sums[3]);
+    let a12 = sum(builder, &a[1], &a[2], &cols.sums[4]);
+    let b12 = sum(builder, &b[1], &b[2], &cols.sums[5]);
+    let a34 = sum(builder, &a[3], &a[4], &cols.sums[6]);
+    let b34 = sum(builder, &b[3], &b[4], &cols.sums[7]);
+    let u0 = sum(builder, &a[0], &a[3], &cols.sums[8]);
+    let u1 = sum(builder, &a[1], &a[4], &cols.sums[9]);
+    let v0 = sum(builder, &b[0], &b[3], &cols.sums[10]);
+    let v1 = sum(builder, &b[1], &b[4], &cols.sums[11]);
+    let u01 = sum(builder, &u0, &u1, &cols.sums[12]);
+    let v01 = sum(builder, &v0, &v1, &cols.sums[13]);
+    let u02 = sum(builder, &u0, &a[2], &cols.sums[14]);
+    let v02 = sum(builder, &v0, &b[2], &cols.sums[15]);
+    let u12 = sum(builder, &u1, &a[2], &cols.sums[16]);
+    let v12 = sum(builder, &v1, &b[2], &cols.sums[17]);
     let factors: Factors<'_, AB> = [
         (&a[0], &b[0]),
         (&a[1], &b[1]),
-        (&a01, &b01),
         (&a[2], &b[2]),
+        (&a01, &b01),
+        (&a02, &b02),
+        (&a12, &b12),
         (&a[3], &b[3]),
-        (&a23, &b23),
+        (&a[4], &b[4]),
+        (&a34, &b34),
         (&u0, &v0),
         (&u1, &v1),
         (&u01, &v01),
+        (&u02, &v02),
+        (&u12, &v12),
     ];
     let products: [[AB::Expr; KB_BITS]; EXT_MUL_REQUESTS] = array::from_fn(|i| {
         for bit in cols.products[i].iter() {
@@ -268,6 +278,8 @@ pub fn eval_ext_mul<AB: MachineBuilder<F: BinaryBase>>(
     eval_reduce_sum(builder, &terms, offset, &cols.c2);
     let (terms, offset) = coefficient_terms(&products, 3);
     eval_reduce_sum(builder, &terms, offset, &cols.c3);
+    let (terms, offset) = coefficient_terms(&products, 4);
+    eval_reduce_sum(builder, &terms, offset, &cols.c4);
 }
 
 /// The witness of [`eval_ext_mul`] for `a * b`, the products it asks the
@@ -280,26 +292,39 @@ pub fn fill_ext_mul(
 ) -> [u32; EXT_DEGREE] {
     let p = u64::from(KB_PRIME);
     let add = |x: u32, y: u32, cols: &mut AddCols<u8>| fill_add(x, y, cols);
-    let a01 = add(a[0], a[1], &mut cols.inner_sums[0]);
-    let b01 = add(b[0], b[1], &mut cols.inner_sums[1]);
-    let a23 = add(a[2], a[3], &mut cols.inner_sums[2]);
-    let b23 = add(b[2], b[3], &mut cols.inner_sums[3]);
-    let u0 = add(a[0], a[2], &mut cols.outer_sums[0]);
-    let u1 = add(a[1], a[3], &mut cols.outer_sums[1]);
-    let v0 = add(b[0], b[2], &mut cols.outer_sums[2]);
-    let v1 = add(b[1], b[3], &mut cols.outer_sums[3]);
-    let u01 = add(u0, u1, &mut cols.outer_inner_sums[0]);
-    let v01 = add(v0, v1, &mut cols.outer_inner_sums[1]);
+    let a01 = add(a[0], a[1], &mut cols.sums[0]);
+    let b01 = add(b[0], b[1], &mut cols.sums[1]);
+    let a02 = add(a[0], a[2], &mut cols.sums[2]);
+    let b02 = add(b[0], b[2], &mut cols.sums[3]);
+    let a12 = add(a[1], a[2], &mut cols.sums[4]);
+    let b12 = add(b[1], b[2], &mut cols.sums[5]);
+    let a34 = add(a[3], a[4], &mut cols.sums[6]);
+    let b34 = add(b[3], b[4], &mut cols.sums[7]);
+    let u0 = add(a[0], a[3], &mut cols.sums[8]);
+    let u1 = add(a[1], a[4], &mut cols.sums[9]);
+    let v0 = add(b[0], b[3], &mut cols.sums[10]);
+    let v1 = add(b[1], b[4], &mut cols.sums[11]);
+    let u01 = add(u0, u1, &mut cols.sums[12]);
+    let v01 = add(v0, v1, &mut cols.sums[13]);
+    let u02 = add(u0, a[2], &mut cols.sums[14]);
+    let v02 = add(v0, b[2], &mut cols.sums[15]);
+    let u12 = add(u1, a[2], &mut cols.sums[16]);
+    let v12 = add(v1, b[2], &mut cols.sums[17]);
     let factors: [(u32, u32); EXT_MUL_REQUESTS] = [
         (a[0], b[0]),
         (a[1], b[1]),
-        (a01, b01),
         (a[2], b[2]),
+        (a01, b01),
+        (a02, b02),
+        (a12, b12),
         (a[3], b[3]),
-        (a23, b23),
+        (a[4], b[4]),
+        (a34, b34),
         (u0, v0),
         (u1, v1),
         (u01, v01),
+        (u02, v02),
+        (u12, v12),
     ];
     for (i, &(x, y)) in factors.iter().enumerate() {
         let product = (u64::from(x) * u64::from(y) % p) as u32;
@@ -315,44 +340,46 @@ pub fn fill_ext_mul(
     let c2 = fill_reduce_sum(&terms, offset, &mut cols.c2);
     let (terms, offset) = coefficient_terms(&products, 3);
     let c3 = fill_reduce_sum(&terms, offset, &mut cols.c3);
-    [c0, c1, c2, c3]
+    let (terms, offset) = coefficient_terms(&products, 4);
+    let c4 = fill_reduce_sum(&terms, offset, &mut cols.c4);
+    [c0, c1, c2, c3, c4]
 }
 
-/// `a * b` in the extension, as integers, by the schoolbook.
+/// `a * b` in the extension (`X^5 + X^2 - 1 = 0`), as integers, by the schoolbook.
 #[must_use]
 pub fn ext_mul(a: [u32; EXT_DEGREE], b: [u32; EXT_DEGREE]) -> [u32; EXT_DEGREE] {
-    let p = u128::from(crate::word::KB_PRIME);
-    array::from_fn(|k| {
-        let mut sum = 0u128;
-        for (i, &ai) in a.iter().enumerate() {
-            for (j, &bj) in b.iter().enumerate() {
-                let product = u128::from(ai) * u128::from(bj);
-                if i + j == k {
-                    sum += product;
-                } else if i + j == k + EXT_DEGREE {
-                    sum += u128::from(W) * product;
-                }
-            }
+    let p = i128::from(crate::word::KB_PRIME);
+    let mut c = [0i128; 2 * EXT_DEGREE - 1];
+    for (i, &ai) in a.iter().enumerate() {
+        for (j, &bj) in b.iter().enumerate() {
+            c[i + j] += i128::from(ai) * i128::from(bj);
         }
-        (sum % p) as u32
-    })
+    }
+    let folded = [
+        c[0] + c[5] - c[8],
+        c[1] + c[6],
+        c[2] - c[5] + c[7] + c[8],
+        c[3] - c[6] + c[8],
+        c[4] - c[7],
+    ];
+    folded.map(|v| v.rem_euclid(p) as u32)
 }
 
 #[cfg(test)]
 mod tests {
-    use p3_field::extension::BinomialExtensionField;
+    use p3_field::extension::QuinticTrinomialExtensionField;
     use p3_field::{BasedVectorSpace, PrimeCharacteristicRing, PrimeField32};
     use p3_koala_bear::KoalaBear;
 
     use super::*;
 
-    type EF = BinomialExtensionField<KoalaBear, 4>;
+    type EF = QuinticTrinomialExtensionField<KoalaBear>;
 
-    fn element(words: [u32; 4]) -> EF {
+    fn element(words: [u32; EXT_DEGREE]) -> EF {
         EF::from_basis_coefficients_fn(|k| KoalaBear::from_u32(words[k]))
     }
 
-    fn words(e: EF) -> [u32; 4] {
+    fn words(e: EF) -> [u32; EXT_DEGREE] {
         let coefficients: &[KoalaBear] = e.as_basis_coefficients_slice();
         array::from_fn(|k| coefficients[k].as_canonical_u32())
     }
@@ -362,9 +389,12 @@ mod tests {
     fn ext_mul_matches_the_field() {
         let mut cols: Box<ExtMulCols<u8>> = Box::new(unsafe { core::mem::zeroed() });
         let samples = [
-            ([1, 2, 3, 4], [5, 6, 7, 8]),
-            ([0x7eff_ffff; 4], [0x7f00_0000; 4]),
-            ([0x1234_5678, 0, 0x0fed_cba9, 1], [0x7000_0001, 0x0ff0_0ff0, 7, 0x7eff_fffe]),
+            ([1, 2, 3, 4, 5], [6, 7, 8, 9, 10]),
+            ([0x7eff_ffff; 5], [0x7f00_0000; 5]),
+            (
+                [0x1234_5678, 0, 0x0fed_cba9, 1, 0x7abc_def0],
+                [0x7000_0001, 0x0ff0_0ff0, 7, 0x7eff_fffe, 0x0102_0304],
+            ),
         ];
         for (a, b) in samples {
             let expected = words(element(a) * element(b));

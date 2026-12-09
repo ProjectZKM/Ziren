@@ -671,6 +671,7 @@ where
                 &beta_powers,
                 alpha,
                 public_values,
+                crate::chip::chip_instances(chips),
             )
         } else {
             EF::<SC>::ZERO

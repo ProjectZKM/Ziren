@@ -203,7 +203,7 @@ where
 /// ([`zkm_pcs::jagged::global_round_pin`]), the last slot the main round.
 /// `view_heights_pairs` holds each view's (name, rows). A global proof has
 /// no public values and no preprocessed round.
-pub fn dummy_global_jagged_shard_proof<F, EF, A>(
+pub fn dummy_global_jagged_shard_proof<F, EF, A, MT, Dg>(
     views: &[&Chip<F, A>],
     view_heights_pairs: &[(String, usize)],
     max_log_row_count: usize,
@@ -214,9 +214,17 @@ where
     F: Field + Copy + PrimeCharacteristicRing,
     EF: ExtensionField<F> + Copy + PrimeCharacteristicRing,
     A: MachineAir<F>,
+    MT: p3_commit::Mmcs<
+            zkm_pcs::InnerVal,
+            Commitment = p3_symmetric::MerkleCap<zkm_pcs::InnerVal, Dg>,
+            Proof = Vec<Dg>,
+        > + 'static,
+    MT::Commitment: serde::Serialize + for<'d> serde::Deserialize<'d>,
+    MT::Proof: serde::Serialize + for<'d> serde::Deserialize<'d>,
+    Dg: Copy + Default + 'static,
 {
     let (_, preceding) = slots.split_last().expect("a global proof opens at least one round");
-    dummy_proof_of_rounds::<F, EF, A, zkm_pcs::jagged_pcs::JaggedMmcs, [zkm_pcs::InnerVal; 8]>(
+    dummy_proof_of_rounds::<F, EF, A, MT, Dg>(
         views,
         view_heights_pairs,
         max_log_row_count,
@@ -525,7 +533,15 @@ where
     >,
     Dg: Copy + Default,
 {
-    dummy_bundle_of_rounds::<MT, Dg>(prep_dims, &[], chip_dims, false, max_log_row_count, pins, profile)
+    dummy_bundle_of_rounds::<MT, Dg>(
+        prep_dims,
+        &[],
+        chip_dims,
+        false,
+        max_log_row_count,
+        pins,
+        profile,
+    )
 }
 
 /// [`dummy_jagged_bundle`] over the trace rounds `preceding_dims` before the

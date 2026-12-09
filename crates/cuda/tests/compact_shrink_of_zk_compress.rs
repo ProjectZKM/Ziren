@@ -14,7 +14,7 @@ use zkm_core_machine::io::ZKMStdin;
 use zkm_cuda::{ZKMCudaProver, ZKMGpuServer};
 use zkm_pcs::shrink::ShrinkVerifierData;
 use zkm_pcs::ZKMProverOpts;
-use zkm_prover::{
+use zkm_prover::poseidon2::{
     components::DefaultProverComponents, CompactShrink, Keccak256Suite, ZKMProver, ZkCompress,
     ZkCompressSC,
 };
@@ -26,11 +26,11 @@ type Compact = CompactShrink<Keccak256Suite>;
 fn compact_shrink_of_zk_compress_after_the_gpu_server() {
     let endpoint = std::env::var("CUDA_ENDPOINT").expect("CUDA_ENDPOINT");
     let gpu = ZKMCudaProver::new(ZKMGpuServer::External { endpoint }).expect("client");
-    let (_, vk) = gpu.setup(test_artifacts::FIBONACCI_ELF).expect("setup");
+    let (_, vk) = gpu.setup_poseidon2(test_artifacts::FIBONACCI_ELF).expect("setup");
     let mut stdin = ZKMStdin::new();
     stdin.write(&10u32);
     let start = Instant::now();
-    let core = gpu.prove_core(&stdin).expect("prove_core");
+    let core = gpu.prove_core_poseidon2(&stdin).expect("prove_core");
     let public_values = core.public_values.clone();
     let compressed = gpu.compress(&vk, core, vec![]).expect("compress");
     let gpu_secs = start.elapsed().as_secs_f64();

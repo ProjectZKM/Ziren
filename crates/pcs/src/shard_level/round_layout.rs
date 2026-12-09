@@ -36,7 +36,9 @@ impl TraceRoundLayout {
         let mut preceding = vec![Vec::new(); rounds.len()];
         for (i, chip) in chips.iter().enumerate() {
             let name = chip.name();
-            if let Some(r) = rounds.iter().position(|set| set.contains(&name)) {
+            let (base, _) = crate::chip::split_instance_name(&name);
+            if let Some(r) = rounds.iter().position(|set| set.contains(&name) || set.contains(base))
+            {
                 preceding[r].push(i);
             }
         }

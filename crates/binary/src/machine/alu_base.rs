@@ -230,7 +230,7 @@ impl BaseAluAir {
             .iter()
             .zip(&self.outputs)
             .filter(|(_, &(_, reads))| reads > 0)
-            .map(|(event, _)| [event.out.as_canonical_u32(), 0, 0, 0])
+            .map(|(event, _)| [event.out.as_canonical_u32(), 0, 0, 0, 0])
             .collect()
     }
 

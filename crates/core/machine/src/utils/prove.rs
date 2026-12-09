@@ -82,11 +82,7 @@ fn core_group_size() -> usize {
 fn group_prepared_records<T>(
     items: Vec<(ExecutionRecord, T, std::collections::BTreeMap<String, usize>)>,
     group_size: usize,
-) -> Vec<(
-    Vec<ExecutionRecord>,
-    Vec<T>,
-    Vec<Option<std::collections::BTreeMap<String, usize>>>,
-)> {
+) -> Vec<(Vec<ExecutionRecord>, Vec<T>, Vec<Option<std::collections::BTreeMap<String, usize>>>)> {
     let mut groups: Vec<(
         Vec<ExecutionRecord>,
         Vec<T>,
@@ -152,23 +148,24 @@ where
     };
     let dump_shapes = std::env::var_os("ZIREN_CORE_SHAPE_DUMP").is_some();
     let dump_clusters = ShardClusters::<SC::Val>::new();
-    let prove_shard_group = |records: Vec<ExecutionRecord>,
-                             traces: Vec<zkm_pcs::Traces<Val<SC>>>,
-                             cluster_widths: Vec<Option<std::collections::BTreeMap<String, usize>>>| {
-        if dump_shapes {
-            for (record, trace) in records.iter().zip(traces.iter()) {
-                dump_shape(record, trace, &dump_clusters);
+    let prove_shard_group =
+        |records: Vec<ExecutionRecord>,
+         traces: Vec<zkm_pcs::Traces<Val<SC>>>,
+         cluster_widths: Vec<Option<std::collections::BTreeMap<String, usize>>>| {
+            if dump_shapes {
+                for (record, trace) in records.iter().zip(traces.iter()) {
+                    dump_shape(record, trace, &dump_clusters);
+                }
             }
-        }
-        Ok(prove_shards_and_keep_global_round::<SC, P>(
-            prover,
-            pk,
-            &challenger,
-            records,
-            traces,
-            cluster_widths,
-        ))
-    };
+            Ok(prove_shards_and_keep_global_round::<SC, P>(
+                prover,
+                pk,
+                &challenger,
+                records,
+                traces,
+                cluster_widths,
+            ))
+        };
     let (proved, report_aggregate) = tracing::debug_span!("prove shards").in_scope(|| {
         run_shard_pipeline::<SC, P, _, _>(
             prover,
@@ -601,8 +598,7 @@ where
                         let span = tracing::Span::current().clone();
                         let mut clustered = Vec::new();
                         for (record, prepared) in batch {
-                            if !shard_limit
-                                .is_none_or(|limit| record.public_values.shard <= limit)
+                            if !shard_limit.is_none_or(|limit| record.public_values.shard <= limit)
                             {
                                 continue;
                             }

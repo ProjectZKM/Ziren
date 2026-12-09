@@ -69,8 +69,8 @@ pub fn hash_felts_host(values: &[KoalaBear]) -> [KoalaBear; DIGEST_LIMBS] {
 }
 
 /// The digest of a verifying key of the Blake3 ring, as the circuit's
-/// [`crate::VerifyingKeyVariable::hash`] computes it: the root's limbs,
-/// the start pc and the initial global cumulative sum.
+/// [`crate::VerifyingKeyVariable::hash`] computes it: the root's limbs and
+/// the start pc.
 pub fn vk_digest(
     vk: &zkm_pcs::StarkVerifyingKey<zkm_pcs::KoalaBearBlake3>,
 ) -> [KoalaBear; DIGEST_LIMBS] {
@@ -78,8 +78,6 @@ pub fn vk_digest(
     assert_eq!(roots.len(), 1, "a Blake3 commitment is one root");
     let mut inputs: Vec<KoalaBear> = digest_limbs(&roots[0]).to_vec();
     inputs.push(vk.pc_start);
-    inputs.extend(vk.initial_global_cumulative_sum.0.x.0);
-    inputs.extend(vk.initial_global_cumulative_sum.0.y.0);
     hash_felts_host(&inputs)
 }
 

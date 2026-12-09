@@ -286,7 +286,10 @@ where
     let prep_positions: Vec<usize> = shard_chips
         .iter()
         .enumerate()
-        .filter(|(_, c)| c.instance() == 0 && p3_air::BaseAir::<p3_koala_bear::KoalaBear>::preprocessed_width(**c) > 0)
+        .filter(|(_, c)| {
+            c.instance() == 0
+                && p3_air::BaseAir::<p3_koala_bear::KoalaBear>::preprocessed_width(**c) > 0
+        })
         .map(|(i, _)| i)
         .collect();
     let has_prep_round = insertion_points.len() > 1 + trace_rounds.preceding().len();

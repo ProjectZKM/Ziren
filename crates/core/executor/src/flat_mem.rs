@@ -21,6 +21,7 @@
 //! image, so the producer's oracle push is one 12-byte copy of the entry as
 //! it stood before the access.
 use crate::minimal_trace::MemValue;
+#[cfg(target_os = "linux")]
 use crate::MAX_MEMORY;
 
 /// One guest word: `{value, timestamp, shard}` plus padding to 16 bytes.

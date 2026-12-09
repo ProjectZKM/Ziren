@@ -620,7 +620,6 @@ impl RecursionMachine {
                 | Instruction::HintExt2Felts(_)
                 | Instruction::Blake3Compress(_)
                 | Instruction::FeltLimbs(_)
-                | Instruction::HintAddCurve(_)
                 | Instruction::Ext2Felts(_)
                 | Instruction::PrefixSumChecks(_)
                 | Instruction::Print(_) => continue,
@@ -778,7 +777,7 @@ mod tests {
 
     use zkm_recursion_core::air::{RecursionPublicValues, RECURSIVE_PROOF_NUM_PV_ELTS};
 
-    use p3_field::extension::BinomialExtensionField;
+    use p3_field::extension::QuinticTrinomialExtensionField;
     use p3_field::BasedVectorSpace;
     use p3_field::PrimeCharacteristicRing;
     use p3_field::PrimeField32;
@@ -792,7 +791,8 @@ mod tests {
 
     type EF = <KoalaBearPoseidon2 as StarkGenericConfig>::Challenge;
     const _: () = assert!(
-        core::mem::size_of::<EF>() == core::mem::size_of::<BinomialExtensionField<KoalaBear, 4>>()
+        core::mem::size_of::<EF>()
+            == core::mem::size_of::<QuinticTrinomialExtensionField<KoalaBear>>()
     );
 
     /// Deterministic elements below `p`.
@@ -1007,16 +1007,16 @@ mod tests {
     /// `n` groups of the four extension operations and a select on each
     /// value of the bit, each result checked against the expected constant.
     fn ext_and_select_program(n: usize) -> RecursionProgram<KoalaBear> {
-        let values = elements(8 * n);
+        let values = elements(10 * n);
         let mut addr = 0u32;
         let instructions = (0..n)
             .flat_map(|i| {
                 let coefficients = |offset: usize| -> EF {
-                    EF::from_basis_coefficients_fn(|k| values[8 * i + offset + k])
+                    EF::from_basis_coefficients_fn(|k| values[10 * i + offset + k])
                 };
                 let quotient = coefficients(0);
                 let in2 = {
-                    let in2 = coefficients(4);
+                    let in2 = coefficients(5);
                     if in2.is_zero() {
                         EF::ONE
                     } else {
@@ -1025,7 +1025,7 @@ mod tests {
                 };
                 let in1 = in2 * quotient;
                 let bit = KoalaBear::from_bool(i % 2 == 1);
-                let (f1, f2) = (values[8 * i], values[8 * i + 1]);
+                let (f1, f2) = (values[10 * i], values[10 * i + 1]);
                 let (o1, o2) = if i % 2 == 1 { (f2, f1) } else { (f1, f2) };
                 let a: Vec<u32> = (0..13).map(|x| x + addr).collect();
                 addr += 13;
@@ -1181,25 +1181,23 @@ mod tests {
         assert!(rejected, "a changed extension result must not verify");
     }
 
-    /// `n` prefix-sum chains, `n` extension splits and one curve hint, each
+    /// `n` prefix-sum chains, `n` extension splits and one hinted split, each
     /// result read back against the host's value.
     fn leaf_ops_program(n: usize) -> RecursionProgram<KoalaBear> {
-        use zkm_pcs::septic_curve::SepticCurve;
-        use zkm_pcs::septic_extension::SepticExtension;
-        use zkm_recursion_core::runtime::instruction::{HintAddCurveInstr, HintExt2FeltsInstr};
+        use zkm_recursion_core::runtime::instruction::HintExt2FeltsInstr;
         use zkm_recursion_core::Address;
 
-        let values = elements(64 * n + 28);
+        let values = elements(72 * n + 5);
         let at = |a: u32| Address(KoalaBear::from_u32(a));
         let mut addr = 0u32;
         let mut instructions = Vec::new();
         for c in 0..n {
             let len = 2 + 2 * (c % 4);
             let bits: Vec<KoalaBear> = (0..len)
-                .map(|i| KoalaBear::from_bool((values[64 * c + i].as_canonical_u32() & 1) == 1))
+                .map(|i| KoalaBear::from_bool((values[72 * c + i].as_canonical_u32() & 1) == 1))
                 .collect();
             let point: Vec<EF> = (0..len)
-                .map(|i| EF::from_basis_coefficients_fn(|k| values[64 * c + 16 + 4 * i + k]))
+                .map(|i| EF::from_basis_coefficients_fn(|k| values[72 * c + 16 + 5 * i + k]))
                 .collect();
             let mut acc = EF::ONE;
             let mut felt_acc = KoalaBear::ZERO;
@@ -1254,52 +1252,35 @@ mod tests {
             ));
             instructions.push(instr::mem_single(MemAccessKind::Read, 1, faccs[len - 1], felt_acc));
 
-            let element = EF::from_basis_coefficients_fn(|k| values[64 * c + 48 + k]);
-            let split: Vec<u32> = (0..4).map(|k| addr + 1 + k).collect();
+            let element = EF::from_basis_coefficients_fn(|k| values[72 * c + 56 + k]);
+            let split: Vec<u32> = (0..5).map(|k| addr + 1 + k).collect();
             instructions.push(instr::mem_ext::<KoalaBear, EF>(
                 MemAccessKind::Write,
                 1,
                 addr,
                 element,
             ));
-            instructions.push(Instruction::Ext2Felts(HintExt2FeltsInstr {
+            instructions.push(Instruction::Ext2Felts(Box::new(HintExt2FeltsInstr {
                 output_addrs_mults: array::from_fn(|k| (at(split[k]), KoalaBear::ONE)),
                 input_addr: at(addr),
-            }));
+            })));
             for (k, &coefficient) in element.as_basis_coefficients_slice().iter().enumerate() {
                 instructions.push(instr::mem_single(MemAccessKind::Read, 1, split[k], coefficient));
             }
-            addr += 5;
+            addr += 6;
         }
 
-        let coordinates = &values[64 * n..];
-        let septic =
-            |offset: usize| SepticExtension::<KoalaBear>::from_base_fn(|i| coordinates[offset + i]);
-        let (x1, y1, x2, y2) = (septic(0), septic(7), septic(14), septic(21));
-        let sum = SepticCurve { x: x1, y: y1 }.add_incomplete(SepticCurve { x: x2, y: y2 });
-        let inputs: Vec<u32> = (0..28).map(|i| addr + i).collect();
-        let outputs: Vec<u32> = (0..14).map(|i| addr + 28 + i).collect();
-        addr += 42;
-        for (i, &a) in inputs.iter().enumerate() {
-            instructions.push(instr::mem_single(MemAccessKind::Write, 0, a, coordinates[i]));
-        }
-        instructions.push(Instruction::HintAddCurve(Box::new(HintAddCurveInstr {
-            output_x_addrs_mults: (0..7).map(|i| (at(outputs[i]), KoalaBear::ONE)).collect(),
-            output_y_addrs_mults: (0..7).map(|i| (at(outputs[7 + i]), KoalaBear::ONE)).collect(),
-            input1_x_addrs: (0..7).map(|i| at(inputs[i])).collect(),
-            input1_y_addrs: (0..7).map(|i| at(inputs[7 + i])).collect(),
-            input2_x_addrs: (0..7).map(|i| at(inputs[14 + i])).collect(),
-            input2_y_addrs: (0..7).map(|i| at(inputs[21 + i])).collect(),
+        let hinted = EF::from_basis_coefficients_fn(|k| values[72 * n + k]);
+        let split: Vec<u32> = (0..5).map(|k| addr + 1 + k).collect();
+        instructions.push(instr::mem_ext::<KoalaBear, EF>(MemAccessKind::Write, 0, addr, hinted));
+        instructions.push(Instruction::HintExt2Felts(Box::new(HintExt2FeltsInstr {
+            output_addrs_mults: array::from_fn(|k| (at(split[k]), KoalaBear::ONE)),
+            input_addr: at(addr),
         })));
-        for i in 0..7 {
-            instructions.push(instr::mem_single(MemAccessKind::Read, 1, outputs[i], sum.x.0[i]));
-            instructions.push(instr::mem_single(
-                MemAccessKind::Read,
-                1,
-                outputs[7 + i],
-                sum.y.0[i],
-            ));
+        for (k, &coefficient) in hinted.as_basis_coefficients_slice().iter().enumerate() {
+            instructions.push(instr::mem_single(MemAccessKind::Read, 1, split[k], coefficient));
         }
+        addr += 6;
 
         instructions.extend(commit(addr, [KoalaBear::ZERO; DIGEST_SIZE]));
         let mut program =

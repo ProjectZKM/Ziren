@@ -74,12 +74,10 @@ where
         std::borrow::Borrow<[[KoalaBear; DIGEST_SIZE]]>,
 {
     fn hash_koalabear(&self) -> [KoalaBear; DIGEST_SIZE] {
-        let mut inputs: Vec<KoalaBear> = Vec::with_capacity(DIGEST_SIZE + 1 + 14);
+        let mut inputs: Vec<KoalaBear> = Vec::with_capacity(DIGEST_SIZE + 1);
         let cap: &[[KoalaBear; DIGEST_SIZE]] = self.commit.borrow();
         inputs.extend(&cap[0]);
         inputs.push(self.pc_start);
-        inputs.extend(self.initial_global_cumulative_sum.0.x.0);
-        inputs.extend(self.initial_global_cumulative_sum.0.y.0);
 
         poseidon2_hash(inputs)
     }
@@ -135,8 +133,60 @@ pub type ZKMGroth16Bn254Proof = ZKMProofWithMetadata<ZKMGroth16Bn254ProofData>;
 /// A Ziren proof that has been wrapped into a single proof and can be verified onchain.
 pub type ZKMProof = ZKMProofWithMetadata<ZKMBn254ProofData>;
 
+/// A core proof: the shard proofs, then the global proofs, which prove the
+/// lookups that cross shards and each open the global rounds of one or
+/// several shards.
 #[derive(Serialize, Deserialize, Clone)]
-pub struct ZKMCoreProofData(pub Vec<ShardProof<CoreSC>>);
+pub struct ZKMCoreProofData(
+    pub Vec<ShardProof<CoreSC>>,
+    #[serde(default)] pub Vec<ShardProof<CoreSC>>,
+);
+
+impl ZKMCoreProofData {
+    /// The proof as one list, the shard proofs followed by the global proofs.
+    pub fn into_proof_list(self) -> Vec<ShardProof<CoreSC>> {
+        let Self(mut proofs, global_proofs) = self;
+        proofs.extend(global_proofs);
+        proofs
+    }
+
+    /// The proof [`Self::into_proof_list`] listed: a global proof is told
+    /// from a shard proof by its empty public values.
+    pub fn from_proof_list(mut proofs: Vec<ShardProof<CoreSC>>) -> Self {
+        let shards =
+            proofs.iter().position(|proof| proof.public_values.is_empty()).unwrap_or(proofs.len());
+        let global_proofs = proofs.split_off(shards);
+        Self(proofs, global_proofs)
+    }
+}
+
+/// A first-layer leaf witness of the binary or word compress tree: either a
+/// global-round proof (unwinding the global hash chain before the shards) or
+/// a core shard batch (winding the global hash chain forward).
+#[allow(clippy::large_enum_variant)]
+#[derive(Clone)]
+pub enum ZKMLeafWitness {
+    Global(zkm_recursion_circuit::machine::ZKMGlobalRoundWitnessValues<CoreSC>),
+    Core(zkm_recursion_circuit::machine::ZKMCoreWitnessValues<CoreSC>),
+}
+
+impl ZKMLeafWitness {
+    /// The verifier shape key, separated by leaf kind.
+    pub fn shape_key(&self) -> u64 {
+        match self {
+            Self::Global(input) => input.shape_key() ^ 0x676c_6f62_616c_5f72,
+            Self::Core(input) => input.shape_key(),
+        }
+    }
+
+    /// Set the verifying-key root shared by all leaves of the compression tree.
+    pub fn set_vk_root(&mut self, vk_root: [KoalaBear; DIGEST_SIZE]) {
+        match self {
+            Self::Global(input) => input.vk_root = vk_root,
+            Self::Core(input) => input.vk_root = vk_root,
+        }
+    }
+}
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ZKMPlonkBn254ProofData(pub PlonkBn254Proof);

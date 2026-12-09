@@ -4,7 +4,7 @@
 //! Optional compact strategies prove the same child-verification computation
 //! with a different output PCS/transcript; they are not implicitly wrappable.
 
-use crate::{
+use crate::poseidon2::{
     components::ZKMProverComponents, CompressedConfig, CompressedSC, ShrinkSC, ZKMProver,
     ZKMRecursionProverError,
 };
@@ -87,7 +87,7 @@ impl ShrinkStrategy for NativeShrink {
 /// }
 /// ```
 pub trait CompactShrinkStrategy:
-    ShrinkStrategy<Config = crate::CompactShrink<Self::Suite>>
+    ShrinkStrategy<Config = crate::poseidon2::CompactShrink<Self::Suite>>
 {
     type Suite: zkm_pcs::shrink::HashSuite;
 }

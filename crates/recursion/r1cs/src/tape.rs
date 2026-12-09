@@ -7,7 +7,7 @@
 //! words of its own gadget: the tape is shallow and its levels are wide.
 
 use p3_field::{
-    extension::BinomialExtensionField, BasedVectorSpace, Field, PrimeCharacteristicRing,
+    extension::QuinticTrinomialExtensionField, BasedVectorSpace, Field, PrimeCharacteristicRing,
     PrimeField32,
 };
 use p3_koala_bear::KoalaBear;
@@ -21,7 +21,7 @@ use crate::kb::{quotient, P};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[repr(u8)]
 pub enum Op {
-    /// Coefficient `imm & 3` of the memory element at `imm >> 2`.
+    /// Coefficient `imm % 5` of the memory element at `imm / 5`.
     Memory = 0,
     /// The 32-bit word of the 16-bit limbs at memory `imm` (low 32 bits) and `imm >> 32`.
     Limbs = 1,
@@ -49,9 +49,9 @@ pub enum Op {
     MulMod = 12,
     /// The runtime's quotient `x / y` in the field.
     Quotient = 13,
-    /// Coefficient `imm` of the extension product of `x0..x3` and `y0..y3`.
+    /// Coefficient `imm` of the extension product of `x0..x4` and `y0..y4`.
     ExtMul = 14,
-    /// Coefficient `imm` of the runtime's extension quotient of `x0..x3` by `y0..y3`.
+    /// Coefficient `imm` of the runtime's extension quotient of `x0..x4` by `y0..y4`.
     ExtDiv = 15,
     /// `bit ? x ^ y : 0` for the operands `bit, x, y`.
     SelectDiff = 16,
@@ -74,7 +74,7 @@ impl Op {
             | Self::MulMod
             | Self::Quotient => 2,
             Self::SelectDiff => 3,
-            Self::ExtMul | Self::ExtDiv => 8,
+            Self::ExtMul | Self::ExtDiv => 10,
         }
     }
 
@@ -127,7 +127,9 @@ fn shift(word: u64, code: u64) -> u64 {
     if amount == 0 {
         return word;
     }
-    let lanes = |f: &dyn Fn(u32) -> u32| u64::from(f(word as u32)) | (u64::from(f((word >> 32) as u32)) << 32);
+    let lanes = |f: &dyn Fn(u32) -> u32| {
+        u64::from(f(word as u32)) | (u64::from(f((word >> 32) as u32)) << 32)
+    };
     match code & 7 {
         0 => word << amount,
         1 => word >> amount,
@@ -147,7 +149,7 @@ pub fn term_value(term: u64, public: &[u64], witness: &[u64]) -> u64 {
     shift(shift(base, (term >> 32) & 0x1ff), (term >> 41) & 0x1ff)
 }
 
-type Ef = BinomialExtensionField<KoalaBear, 4>;
+type Ef = QuinticTrinomialExtensionField<KoalaBear>;
 
 fn ext(values: &[u64]) -> Ef {
     Ef::from_basis_coefficients_fn(|i| KoalaBear::from_u64(values[i]))
@@ -161,11 +163,17 @@ fn coefficient(value: Ef, k: u64) -> u64 {
 /// The value of `op` with immediate `imm` over operand values `x`.
 pub fn apply(op: Op, imm: u64, x: &[u64], memory: &dyn Fn(usize, usize) -> u64) -> u64 {
     match op {
-        Op::Memory => memory((imm >> 2) as usize, (imm & 3) as usize),
-        Op::Limbs => memory((imm & 0xffff_ffff) as usize, 0) | (memory((imm >> 32) as usize, 0) << 16),
+        Op::Memory => memory((imm / 5) as usize, (imm % 5) as usize),
+        Op::Limbs => {
+            memory((imm & 0xffff_ffff) as usize, 0) | (memory((imm >> 32) as usize, 0) << 16)
+        }
         Op::Xor => x[0],
         Op::Carry => {
-            let sum = if imm == 1 { crate::builder::lane_add(x[0], x[1]) } else { x[0].wrapping_add(x[1]) };
+            let sum = if imm == 1 {
+                crate::builder::lane_add(x[0], x[1])
+            } else {
+                x[0].wrapping_add(x[1])
+            };
             (x[0] & x[1]) | ((sum ^ x[0] ^ x[1]) & (x[0] ^ x[1]))
         }
         Op::Wraps => u64::from(x[0] + x[1] >= P),
@@ -181,9 +189,9 @@ pub fn apply(op: Op, imm: u64, x: &[u64], memory: &dyn Fn(usize, usize) -> u64) 
         Op::SubMod => x[0] + u64::from(x[0] < x[1]) * P - x[1],
         Op::MulMod => x[0] * x[1] % P,
         Op::Quotient => quotient(x[0], x[1]),
-        Op::ExtMul => coefficient(ext(&x[..4]) * ext(&x[4..]), imm),
+        Op::ExtMul => coefficient(ext(&x[..5]) * ext(&x[5..]), imm),
         Op::ExtDiv => {
-            let (a, b) = (ext(&x[..4]), ext(&x[4..]));
+            let (a, b) = (ext(&x[..5]), ext(&x[5..]));
             let value = if b.is_zero() {
                 if a.is_zero() {
                     Ef::ONE
@@ -277,7 +285,7 @@ impl Tape {
     /// The witness, word by word, over `memory` and the public words.
     pub fn evaluate(&self, public: &[u64], memory: &dyn Fn(usize, usize) -> u64) -> Vec<u64> {
         let mut witness = Vec::with_capacity(self.len());
-        let mut values = [0u64; 8];
+        let mut values = [0u64; 10];
         for index in 0..self.len() {
             let op = Op::from_code(self.ops[index]);
             for (value, operand) in values.iter_mut().zip(self.operands(index)) {
@@ -290,7 +298,11 @@ impl Tape {
 
     /// The public words of a leaf: the outputs read from memory, then `constants`.
     pub fn public(&self, constants: &[u64], memory: &dyn Fn(usize, usize) -> u64) -> Vec<u64> {
-        self.outputs.iter().map(|&addr| memory(addr as usize, 0)).chain(constants.iter().copied()).collect()
+        self.outputs
+            .iter()
+            .map(|&addr| memory(addr as usize, 0))
+            .chain(constants.iter().copied())
+            .collect()
     }
 
     /// Orders the words by level into `order` and `level_starts`, for an evaluator that

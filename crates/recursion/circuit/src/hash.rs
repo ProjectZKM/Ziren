@@ -218,7 +218,9 @@ pub trait FieldHasherVariable<C: CircuitConfig>: FieldHasher<C::F> {
         _expected_eval: Ext<C::F, C::EF>,
         _commit_root: [Felt<C::F>; crate::blake3_circuit::DIGEST_LIMBS],
         _main_commitment: [Felt<C::F>; 8],
-        _preceding_roots: &[Self::DigestVariable],
+        _preceding_roots: &[[Felt<C::F>; crate::blake3_circuit::DIGEST_LIMBS]],
+        _vk_preprocessed_root: Option<Self::DigestVariable>,
+        _preceding_trace_commitments: &[[Felt<C::F>; 8]],
         _padding_heights: &[Vec<Felt<C::F>>],
         _max_log_row_count: usize,
         _column_counts_by_round: &[Vec<usize>],
@@ -673,6 +675,8 @@ impl<C: CircuitConfig<F = KoalaBear, Bit = Felt<KoalaBear>>> FieldHasherVariable
         commit_root: Self::DigestVariable,
         main_commitment: [Felt<C::F>; 8],
         preceding_roots: &[Self::DigestVariable],
+        vk_preprocessed_root: Option<Self::DigestVariable>,
+        preceding_trace_commitments: &[[Felt<C::F>; 8]],
         padding_heights: &[Vec<Felt<C::F>>],
         max_log_row_count: usize,
         column_counts_by_round: &[Vec<usize>],
@@ -690,6 +694,21 @@ impl<C: CircuitConfig<F = KoalaBear, Bit = Felt<KoalaBear>>> FieldHasherVariable
     where
         C: CircuitConfig<F = KoalaBear, EF = zkm_pcs::InnerChallenge>,
     {
+        let n_prep = usize::from(vk_preprocessed_root.is_some());
+        assert_eq!(
+            preceding_roots.len(),
+            n_prep + preceding_trace_commitments.len(),
+            "one Blake3 root per preceding round",
+        );
+        if let Some(vk_root) = vk_preprocessed_root {
+            Self::assert_digest_eq(builder, preceding_roots[0], vk_root);
+        }
+        for (root, &expected) in preceding_roots[n_prep..].iter().zip(preceding_trace_commitments) {
+            let observed = crate::blake3_circuit::root_felts(builder, root);
+            for (computed, witnessed) in observed.into_iter().zip(expected) {
+                builder.assert_felt_eq(computed, witnessed);
+            }
+        }
         let observed = crate::blake3_circuit::root_felts(builder, &commit_root);
         for (computed, witnessed) in observed.into_iter().zip(main_commitment) {
             builder.assert_felt_eq(computed, witnessed);

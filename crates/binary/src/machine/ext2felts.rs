@@ -1,5 +1,5 @@
 //! The extension-split table: one row per `Ext2Felts` instruction, reading
-//! an extension element and writing its four coefficients as elements.
+//! an extension element and writing its five coefficients as elements.
 //!
 //! Over bits the split is wiring: the block read is the four words written.
 
@@ -16,8 +16,8 @@ use zkm_recursion_core::runtime::instruction::HintExt2FeltsInstr;
 use zkm_recursion_core::{ExecutionRecord, Instruction, RecursionProgram};
 
 use super::bits::{
-    cell_tuple, dense_padded, log_height_for, single_block, BitRows, Cell, ADDRESS_BITS, MEMORY,
-    WRITE,
+    cell_tuple, dense_padded, log_height_for, single_block, BitRows, Cell, ADDRESS_BITS,
+    BLOCK_BITS, MEMORY, WRITE,
 };
 use super::memory::cell_of;
 use crate::ext::{ExtWord, EXT_DEGREE};
@@ -68,7 +68,7 @@ impl Ext2FeltsAir {
         let instrs: Vec<&HintExt2FeltsInstr<KoalaBear>> = program
             .iter_instructions()
             .filter_map(|instruction| match instruction {
-                Instruction::Ext2Felts(instr) => Some(instr),
+                Instruction::Ext2Felts(instr) => Some(instr.as_ref()),
                 _ => None,
             })
             .collect();
@@ -118,7 +118,7 @@ impl Ext2FeltsAir {
             .zip(&self.outputs)
             .flat_map(|(event, outputs)| {
                 let value = cell_of(&event.inner);
-                (0..EXT_DEGREE).filter(|&k| outputs[k].1 > 0).map(move |k| [value[k], 0, 0, 0])
+                (0..EXT_DEGREE).filter(|&k| outputs[k].1 > 0).map(move |k| [value[k], 0, 0, 0, 0])
             })
             .collect()
     }
@@ -163,7 +163,7 @@ impl<AB: MachineBuilder<F: BinaryBase>> Air<AB> for Ext2FeltsAir {
         for bit in local.value.iter().flatten() {
             builder.assert_bool(*bit);
         }
-        let block: [AB::Expr; 4 * KB_BITS] =
+        let block: [AB::Expr; BLOCK_BITS] =
             core::array::from_fn(|i| local.value[i / KB_BITS][i % KB_BITS].into());
         builder.declare_bus(
             MEMORY,

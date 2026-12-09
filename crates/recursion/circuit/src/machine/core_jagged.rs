@@ -168,10 +168,8 @@ pub fn verify_core_jagged<C, SC, A>(
     let mut deferred_proofs_digest: [Felt<_>; POSEIDON_NUM_WORDS] =
         array::from_fn(|_| builder.uninit());
 
-
     let mut global_sum: [Felt<C::F>; zkm_recursion_core::air::GLOBAL_SUM_NUM_ELTS] =
         array::from_fn(|_| builder.uninit());
-    let global_chain_end: [Felt<C::F>; DIGEST_SIZE];
 
     use zkm_recursion_compiler::ir::IrIter;
 
@@ -291,7 +289,7 @@ pub fn verify_core_jagged<C, SC, A>(
     };
 
     builder.cycle_tracker_v2_enter("leaf_seq_chain".to_string());
-    global_chain_end = shards_chain_end;
+    let global_chain_end = shards_chain_end;
     for (p, (_, shard_global_sum, _, _)) in verify_outputs.iter().enumerate() {
         if p == 0 {
             global_sum = *shard_global_sum;
@@ -677,9 +675,7 @@ where
             Some(if instance == 0 { chip.clone() } else { chip.with_instance(instance) })
         })
         .collect();
-    shard_chips_owned.sort_by_key(|chip| {
-        MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(chip)
-    });
+    shard_chips_owned.sort_by_key(MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name);
     let shard_chips_pre: Vec<&zkm_pcs::MachineChip<SC, A>> = shard_chips_owned.iter().collect();
     let layout = zkm_pcs::shard_level::round_layout::TraceRoundLayout::for_rounds(
         &shard_chips_pre,
@@ -783,14 +779,17 @@ where
             jagged_eval,
             expected_eval,
             commit_root,
+            preceding_roots,
             main_commitment,
         } => {
             let pack_info = (
                 host.packing.offsets.len().saturating_sub(1),
                 host.packing.padding_heights.iter().map(|p| p.len()).sum::<usize>(),
             );
-            let preceding_roots: Vec<<SC as crate::hash::FieldHasherVariable<C>>::DigestVariable> =
-                if prep_widths_pre.is_empty() { Vec::new() } else { vec![vk_legacy.commitment] };
+            let vk_preprocessed_root =
+                (!prep_widths_pre.is_empty()).then_some(vk_legacy.commitment);
+            let preceding_trace_commitments: Vec<[Felt<C::F>; 8]> =
+                rounds_witness.preceding.iter().map(|round| round.hash_bound).collect();
             let lifted =
                 <SC as crate::hash::FieldHasherVariable<C>>::lift_whir_bundle_blake3_dispatch(
                     builder,
@@ -801,7 +800,9 @@ where
                     *expected_eval,
                     *commit_root,
                     *main_commitment,
-                    &preceding_roots,
+                    preceding_roots,
+                    vk_preprocessed_root,
+                    &preceding_trace_commitments,
                     &rounds_witness.padding_heights,
                     max_log_row_count,
                     &column_counts_by_round_pre,

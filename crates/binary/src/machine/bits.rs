@@ -23,8 +23,8 @@ use crate::F;
 /// Bits of a memory address, a KoalaBear element.
 pub const ADDRESS_BITS: usize = KB_BITS;
 
-/// Bits of a memory block, four KoalaBear elements.
-pub const BLOCK_BITS: usize = 4 * KB_BITS;
+/// Bits of a memory block, five KoalaBear elements.
+pub const BLOCK_BITS: usize = 5 * KB_BITS;
 
 /// The smallest table height, one packed word per column.
 pub const MIN_LOG_HEIGHT: usize = 6;
@@ -50,7 +50,7 @@ pub const BLAKE3_ROUND_BITS: usize = 3;
 pub const PERMUTATION_ID_BITS: usize = 26;
 
 /// A memory block as integers.
-pub type Cell = [u32; 4];
+pub type Cell = [u32; 5];
 
 /// The bits of `cell`, element after element.
 #[must_use]
@@ -168,7 +168,8 @@ impl RowBits {
     /// columns there zero before.
     pub fn put(&mut self, r: usize, column: usize, value: u128, bits: usize) {
         let (width, per_row) = (self.width, self.words_per_row());
-        RowMut { width, words: &mut self.words[r * per_row..(r + 1) * per_row] }.put(column, value, bits);
+        RowMut { width, words: &mut self.words[r * per_row..(r + 1) * per_row] }
+            .put(column, value, bits);
     }
 
     /// Every row, to be written side by side.
@@ -333,13 +334,16 @@ pub fn pack_field<AB: AirBuilder<F: BinaryBase>>(bits: &[AB::Expr]) -> AB::Expr 
         .fold(AB::Expr::ZERO, |acc, (bit, e)| acc + bit.clone() * AB::F::from_native(*e))
 }
 
-/// The bus tuple of a cell: its address and its block, one field each.
+/// The bus tuple of a cell: its address and five-word block split across two
+/// `GF(2^128)` elements (`31 + 3 * 31 = 124 <= 128` bits in the first,
+/// `2 * 31 = 62 <= 128` bits in the second).
 #[must_use]
 pub fn cell_tuple<AB: AirBuilder<F: BinaryBase>>(
     addr: &[AB::Expr; ADDRESS_BITS],
     block: &[AB::Expr; BLOCK_BITS],
 ) -> Vec<AB::Expr> {
-    vec![pack_field::<AB>(addr), pack_field::<AB>(block)]
+    let first: Vec<AB::Expr> = addr.iter().chain(&block[..3 * KB_BITS]).cloned().collect();
+    vec![pack_field::<AB>(&first), pack_field::<AB>(&block[3 * KB_BITS..])]
 }
 
 /// The block of a single element: the element in the first slot, zeros

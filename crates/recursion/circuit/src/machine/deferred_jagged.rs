@@ -295,15 +295,15 @@ pub fn verify_deferred_jagged<C, SC, A>(
                 jagged_eval,
                 expected_eval,
                 commit_root,
+                preceding_roots,
                 main_commitment,
             } => {
                 let pack_info = (
                     host.packing.offsets.len().saturating_sub(1),
                     host.packing.padding_heights.iter().map(|p| p.len()).sum::<usize>(),
                 );
-                let preceding_roots: Vec<
-                    <SC as crate::hash::FieldHasherVariable<C>>::DigestVariable,
-                > = if prep_widths.is_empty() { Vec::new() } else { vec![vk_legacy.commitment] };
+                let vk_preprocessed_root =
+                    (!prep_widths.is_empty()).then_some(vk_legacy.commitment);
                 let lifted =
                     <SC as crate::hash::FieldHasherVariable<C>>::lift_whir_bundle_blake3_dispatch(
                         builder,
@@ -314,8 +314,10 @@ pub fn verify_deferred_jagged<C, SC, A>(
                         *expected_eval,
                         *commit_root,
                         *main_commitment,
-                        &preceding_roots,
-                        &preprocessed_round.padding_heights,
+                        preceding_roots,
+                        vk_preprocessed_root,
+                        &[],
+                        &rounds_witness.padding_heights,
                         max_log_row_count,
                         &column_counts_by_round,
                         chip_height_felts_pre.as_deref(),

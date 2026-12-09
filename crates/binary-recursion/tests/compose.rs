@@ -151,8 +151,7 @@ fn composes_leaves() {
     };
     mark("leaf machines built");
     let honest = |i: usize| leaves[i].public_values.clone();
-    let node =
-        Compose {
+    let node = Compose {
         children: children(&honest),
         is_complete: false,
         max_log_shards: MAX_LOG_SHARDS,
@@ -251,7 +250,13 @@ fn prove_node(
     children: Vec<Child<'_>>,
     schedule: &BinarySchedule,
 ) -> (TapeMachine, zkm_binary_stark::config::MachineProof, Composed) {
-    let node = Compose { children, is_complete: false, max_log_shards: MAX_LOG_SHARDS, check_keys: true, claims_start: [0; DIGEST_SIZE] };
+    let node = Compose {
+        children,
+        is_complete: false,
+        max_log_shards: MAX_LOG_SHARDS,
+        check_keys: true,
+        claims_start: [0; DIGEST_SIZE],
+    };
     let (composed, tape) = record_compose(&node);
     let composed = composed.expect("the children compose");
     census(label, &tape);
@@ -323,8 +328,7 @@ fn composes_nodes() {
             .collect()
     };
     let honest = |i: usize| nodes[i].2.public_values.clone();
-    let node =
-        Compose {
+    let node = Compose {
         children: children(&honest),
         is_complete: false,
         max_log_shards: MAX_LOG_SHARDS,
@@ -490,7 +494,13 @@ fn binary_key_digests() {
                 leaf_child(&machines[i], &leaves[i], leaves[i].public_values.clone(), &schedule)
             })
             .collect();
-        let node = Compose { children, is_complete: false, max_log_shards: MAX_LOG_SHARDS, check_keys: true, claims_start: [0; DIGEST_SIZE] };
+        let node = Compose {
+            children,
+            is_complete: false,
+            max_log_shards: MAX_LOG_SHARDS,
+            check_keys: true,
+            claims_start: [0; DIGEST_SIZE],
+        };
         let (_, tape) = record_compose(&node);
         let machine = TapeMachine::verifier_with_floor(
             Program::new(&tape, DIGEST_SIZE),
@@ -549,7 +559,13 @@ fn node_shape_census() {
                 })
                 .into_iter()
                 .collect();
-            let node = Compose { children, is_complete: false, max_log_shards: MAX_LOG_SHARDS, check_keys: true, claims_start: [0; DIGEST_SIZE] };
+            let node = Compose {
+                children,
+                is_complete: false,
+                max_log_shards: MAX_LOG_SHARDS,
+                check_keys: true,
+                claims_start: [0; DIGEST_SIZE],
+            };
             let (_, tape) = record_compose(&node);
             let program = Program::new(&tape, DIGEST_SIZE);
             let tables = TapeMachine::table_shapes(&program);

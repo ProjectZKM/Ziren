@@ -82,11 +82,11 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize>
     pub fn fix_shape_kind(&self, program: &mut RecursionProgram<F>, kind: &str) {
         let heights = RecursionAir::<F, DEGREE>::heights(program);
         let shape = Self::organic_shape(&heights);
+        let (classes, root) = Self::pin_classes(&shape);
         let own = Self::class_for_rows(&shape).unwrap_or_else(|| {
             panic!("recursion {kind} program: its rows fit no pin class: {shape:?}")
         });
         let class = if kind.ends_with("-root") {
-            let root = zkm_pcs::jagged::RecursionPins::ROOT_CLASS;
             assert!(
                 own <= root,
                 "recursion {kind} program needs pin class {own}, past the root class {root}: \
@@ -120,10 +120,7 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize>
                 "program shape"
             );
         }
-        *program.shape_mut() = Some(RecursionShape {
-            inner: shape,
-            pins: Some(zkm_pcs::jagged::RecursionPins::class(class)),
-        });
+        *program.shape_mut() = Some(RecursionShape { inner: shape, pins: Some(classes[class]) });
     }
 
     /// The per-chip MAIN and PREPROCESSED widths of the recursion machine.
@@ -148,6 +145,21 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize>
         (main, prep)
     }
 
+    /// Select the commitment geometry from the program's chip set.
+    fn pin_classes(
+        rows: &BTreeMap<String, usize>,
+    ) -> (&'static [zkm_pcs::jagged::RecursionPins], usize) {
+        use zkm_pcs::jagged::{
+            RecursionPins, BLAKE3_PIN_CLASSES, BLAKE3_ROOT_CLASS, RECURSION_PIN_CLASSES,
+        };
+        if rows.contains_key(&RecursionAir::<F, DEGREE>::Blake3Compress(Blake3CompressChip).name())
+        {
+            (&BLAKE3_PIN_CLASSES, BLAKE3_ROOT_CLASS)
+        } else {
+            (&RECURSION_PIN_CLASSES, RecursionPins::ROOT_CLASS)
+        }
+    }
+
     /// The pin class a program with these ROW counts commits under: the
     /// smallest whose pins hold both rounds' stacking-rounded areas
     /// (`zkm_pcs::jagged::RecursionPins::class_for_committed`).  Mirrors
@@ -157,10 +169,12 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize>
         let log_stack = zkm_pcs::jagged_pcs::DEFAULT_LOG_STACKING_HEIGHT as usize;
         let main: usize = rows.iter().map(|(n, r)| r * mw.get(n).copied().unwrap_or(0)).sum();
         let prep: usize = rows.iter().map(|(n, r)| r * pw.get(n).copied().unwrap_or(0)).sum();
-        zkm_pcs::jagged::RecursionPins::class_for_committed(
-            zkm_pcs::jagged::committed_dense_len(main, log_stack),
-            zkm_pcs::jagged::committed_dense_len(prep, log_stack),
-        )
+        let main = zkm_pcs::jagged::committed_dense_len(main, log_stack);
+        let prep = zkm_pcs::jagged::committed_dense_len(prep, log_stack);
+        Self::pin_classes(rows)
+            .0
+            .iter()
+            .position(|pins| main <= pins.main.area && prep <= pins.prep.area)
     }
 
     /// The shape of a recursion program: its own heights, each rounded up to
@@ -260,6 +274,66 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Default
         let ext2felt = RecursionAir::<F, DEGREE>::Ext2Felt(Ext2FeltChip::default()).name();
         let prefix_sum_checks =
             RecursionAir::<F, DEGREE>::PrefixSumChecks(PrefixSumChecksChip).name();
+
+        let rows = |n: usize| -> usize {
+            assert!(n.is_multiple_of(32), "recursion shape rows must be a multiple of 32: {n}");
+            n
+        };
+        let allowed_shapes = vec![
+            HashMap::from([
+                (mem_var.clone(), rows(131_072)),
+                (select.clone(), rows(73_728)),
+                (mem_const.clone(), rows(2_048)),
+                (base_alu.clone(), rows(253_536)),
+                (ext_alu.clone(), rows(259_136)),
+                (poseidon2_wide.clone(), rows(34_816)),
+                (ext2felt.clone(), rows(34_272)),
+                (prefix_sum_checks.clone(), rows(24_576)),
+                (public_values.clone(), 1 << PUB_VALUES_LOG_HEIGHT),
+            ]),
+            HashMap::from([
+                (mem_var.clone(), rows(262_144)),
+                (select.clone(), rows(147_456)),
+                (mem_const.clone(), rows(4_096)),
+                (base_alu.clone(), rows(507_072)),
+                (ext_alu.clone(), rows(518_272)),
+                (poseidon2_wide.clone(), rows(69_632)),
+                (ext2felt.clone(), rows(68_512)),
+                (prefix_sum_checks.clone(), rows(163_840)),
+                (public_values.clone(), 1 << PUB_VALUES_LOG_HEIGHT),
+            ]),
+            HashMap::from([
+                (mem_var.clone(), rows(524_288)),
+                (select.clone(), rows(294_912)),
+                (mem_const.clone(), rows(8_192)),
+                (base_alu.clone(), rows(1_014_144)),
+                (ext_alu.clone(), rows(1_036_544)),
+                (poseidon2_wide.clone(), rows(139_264)),
+                (ext2felt.clone(), rows(137_024)),
+                (prefix_sum_checks.clone(), rows(327_680)),
+                (public_values.clone(), 1 << PUB_VALUES_LOG_HEIGHT),
+            ]),
+        ];
+        Self::checked_shapes(allowed_shapes, zkm_pcs::jagged::RECURSION_PIN_CLASSES.len())
+    }
+}
+
+impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize>
+    RecursionShapeConfig<F, RecursionAir<F, DEGREE>>
+{
+    /// The shapes used to record the Blake3 recursion programs.
+    pub fn blake3() -> Self {
+        let mem_const = RecursionAir::<F, DEGREE>::MemoryConst(MemoryConstChip::default()).name();
+        let mem_var = RecursionAir::<F, DEGREE>::MemoryVar(MemoryVarChip::default()).name();
+        let base_alu = RecursionAir::<F, DEGREE>::BaseAlu(BaseAluChip).name();
+        let ext_alu = RecursionAir::<F, DEGREE>::ExtAlu(ExtAluChip).name();
+        let poseidon2_wide =
+            RecursionAir::<F, DEGREE>::Poseidon2Wide(Poseidon2WideChip::<DEGREE>).name();
+        let select = RecursionAir::<F, DEGREE>::Select(SelectChip).name();
+        let public_values = RecursionAir::<F, DEGREE>::PublicValues(PublicValuesChip).name();
+        let ext2felt = RecursionAir::<F, DEGREE>::Ext2Felt(Ext2FeltChip::default()).name();
+        let prefix_sum_checks =
+            RecursionAir::<F, DEGREE>::PrefixSumChecks(PrefixSumChecksChip).name();
         let blake3_compress = RecursionAir::<F, DEGREE>::Blake3Compress(Blake3CompressChip).name();
         let byte = RecursionAir::<F, DEGREE>::Byte(ByteChip).name();
         let felt_limbs = RecursionAir::<F, DEGREE>::FeltLimbs(FeltLimbsChip).name();
@@ -326,7 +400,12 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Default
                 (public_values.clone(), 1 << PUB_VALUES_LOG_HEIGHT),
             ]),
         ];
-        assert_eq!(allowed_shapes.len(), zkm_pcs::jagged::RECURSION_PIN_CLASSES.len());
+        Self::checked_shapes(allowed_shapes, zkm_pcs::jagged::BLAKE3_PIN_CLASSES.len())
+    }
+
+    /// Check that each dummy program selects the intended commitment class.
+    fn checked_shapes(allowed_shapes: Vec<HashMap<String, usize>>, count: usize) -> Self {
+        assert_eq!(allowed_shapes.len(), count);
         for (index, shape) in allowed_shapes.iter().enumerate() {
             let rows: BTreeMap<String, usize> =
                 shape.iter().map(|(n, r)| (n.clone(), *r)).collect();
@@ -358,15 +437,19 @@ mod tests {
     type Cfg = RecursionShapeConfig<KoalaBear, RecursionAir<KoalaBear, 3>>;
 
     #[test]
-    fn dummy_shapes_land_in_their_class_and_the_root_takes_the_last() {
-        let cfg = Cfg::default();
-        assert_eq!(cfg.all_shapes().len(), RECURSION_PIN_CLASSES.len());
-        for (index, shape) in cfg.all_shapes().iter().enumerate() {
-            let rows: BTreeMap<String, usize> =
-                shape.iter().map(|(n, r)| (n.clone(), *r)).collect();
-            assert_eq!(Cfg::class_for_rows(&rows), Some(index));
+    fn dummy_shapes_match_their_ring_and_pin_class() {
+        use zkm_pcs::jagged::{BLAKE3_PIN_CLASSES, BLAKE3_ROOT_CLASS};
+        for (cfg, classes, root) in [
+            (Cfg::default(), RECURSION_PIN_CLASSES.as_slice(), RecursionPins::ROOT_CLASS),
+            (Cfg::blake3(), BLAKE3_PIN_CLASSES.as_slice(), BLAKE3_ROOT_CLASS),
+        ] {
+            assert_eq!(cfg.all_shapes().len(), classes.len());
+            for (index, shape) in cfg.all_shapes().iter().enumerate() {
+                let rows = shape.iter().map(|(n, r)| (n.clone(), *r)).collect();
+                assert_eq!(Cfg::pin_classes(&rows), (classes, root));
+                assert_eq!(Cfg::class_for_rows(&rows), Some(index));
+            }
         }
-        assert_eq!(RecursionPins::LAST_CLASS, RECURSION_PIN_CLASSES.len() - 1);
     }
 
     #[test]

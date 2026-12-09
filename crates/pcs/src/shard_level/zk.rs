@@ -560,6 +560,7 @@ mod tests {
             multiplicity,
             kind: LookupKind::Byte,
             scope: crate::air::LookupScope::Local,
+            instance: 0,
         }
     }
 

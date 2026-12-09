@@ -17,7 +17,7 @@
 //!   below `2^33`.
 
 use p3_field::{
-    extension::BinomialExtensionField, BasedVectorSpace, Field, PrimeCharacteristicRing,
+    extension::QuinticTrinomialExtensionField, BasedVectorSpace, Field, PrimeCharacteristicRing,
     PrimeField32,
 };
 use p3_koala_bear::KoalaBear;
@@ -32,11 +32,11 @@ pub const P: u64 = 0x7f00_0001;
 /// The bits of `P`.
 const P_BITS: [usize; 8] = [0, 24, 25, 26, 27, 28, 29, 30];
 
-/// The degree-4 extension, `X^4 = 3`.
-pub type Ext = [Val; 4];
+/// The degree-5 extension, `X^5 + X^2 - 1 = 0` (`X^5 = 1 - X^2`).
+pub type Ext = [Val; 5];
 
 /// The native extension field.
-pub type Ef = BinomialExtensionField<KoalaBear, 4>;
+pub type Ef = QuinticTrinomialExtensionField<KoalaBear>;
 
 fn felt(value: u64) -> KoalaBear {
     KoalaBear::from_u64(value)
@@ -57,12 +57,12 @@ pub fn quotient(a: u64, b: u64) -> u64 {
 
 /// The immediate of [`Op::Memory`] for coefficient `coefficient` at `addr`.
 pub fn memory_imm(addr: usize, coefficient: usize) -> u64 {
-    ((addr as u64) << 2) | coefficient as u64
+    (5 * addr + coefficient) as u64
 }
 
 /// The operands of an extension op over `a` and `b`, coefficients in order.
-fn ext_args<'a>(a: &Ext, b: &Ext) -> [Arg<'a>; 8] {
-    std::array::from_fn(|i| Arg::Val(if i < 4 { a[i] } else { b[i - 4] }))
+fn ext_args<'a>(a: &Ext, b: &Ext) -> [Arg<'a>; 10] {
+    std::array::from_fn(|i| Arg::Val(if i < 5 { a[i] } else { b[i - 5] }))
 }
 
 /// The native element of `value`.
@@ -337,9 +337,9 @@ impl Builder {
         out
     }
 
-    /// `[v, 0, 0, 0]`.
+    /// `[v, 0, 0, 0, 0]`.
     pub fn embed(value: Val) -> Ext {
-        [value, Val::ZERO, Val::ZERO, Val::ZERO]
+        [value, Val::ZERO, Val::ZERO, Val::ZERO, Val::ZERO]
     }
 
     fn constant_ext(&mut self, value: Ef) -> Ext {
@@ -389,37 +389,64 @@ impl Builder {
         out
     }
 
-    /// `a * b = out` for a canonical `out`.
+    /// `a * b = out` for a canonical `out` modulo `X^5 + X^2 - 1`.
     pub fn ext_mul_into(&mut self, a: Ext, b: Ext, out: Ext) {
         if Self::is_base(&b) {
-            for i in 0..4 {
+            for i in 0..5 {
                 self.mul_into(a[i], b[0], out[i]);
             }
             return;
         }
         if Self::is_base(&a) {
-            for i in 0..4 {
+            for i in 0..5 {
                 self.mul_into(a[0], b[i], out[i]);
             }
             return;
         }
-        let tripled: [Val; 4] =
-            std::array::from_fn(|j| if j == 0 { Val::ZERO } else { self.triple(b[j]) });
-        for (k, coefficient) in out.into_iter().enumerate() {
+        let m: [Val; 5] = std::array::from_fn(|i| self.mul(a[i], b[4]));
+        let n: [Val; 4] = std::array::from_fn(|j| self.mul(a[4], b[j]));
+        let p23 = self.mul(a[2], b[3]);
+        let p32 = self.mul(a[3], b[2]);
+        let p33 = self.mul(a[3], b[3]);
+
+        let c5_lo = self.add(m[1], n[1]);
+        let c5_hi = self.add(p23, p32);
+        let c5 = self.add(c5_lo, c5_hi);
+
+        let c6_lo = self.add(m[2], n[2]);
+        let c6 = self.add(c6_lo, p33);
+
+        let c7 = self.add(m[3], n[3]);
+        let c8 = m[4];
+
+        let neg_c5 = self.sub(Val::ZERO, c5);
+        let neg_c6 = self.sub(Val::ZERO, c6);
+        let neg_c7 = self.sub(Val::ZERO, c7);
+        let neg_c8 = self.sub(Val::ZERO, c8);
+
+        type CoefficientTerms<'a> = (&'a [(usize, usize)], &'a [Val]);
+        let specs: [CoefficientTerms<'_>; 5] = [
+            (&[(0, 0)], &[c5, neg_c8]),
+            (&[(0, 1), (1, 0)], &[c6]),
+            (&[(0, 2), (1, 1), (2, 0)], &[c7, c8, neg_c5]),
+            (&[(0, 3), (1, 2), (2, 1), (3, 0)], &[c8, neg_c6]),
+            (&[(1, 3), (2, 2), (3, 1)], &[m[0], n[0], neg_c7]),
+        ];
+
+        for (k, (pairs, extras)) in specs.into_iter().enumerate() {
             let mut sum: Vec<Term> = Vec::new();
             let mut total = 0u64;
-            for (i, left) in a.into_iter().enumerate() {
-                let j = (k + 4 - i) % 4;
-                let factor = if i <= k { b[j] } else { tripled[j] };
-                if left.is_zero() || factor.is_zero() {
+            for &(i, j) in pairs {
+                let (left, right) = (a[i], b[j]);
+                if left.is_zero() || right.is_zero() {
                     continue;
                 }
-                let product = left.value * factor.value;
+                let product = left.value * right.value;
                 let x = self
-                    .computed(product, Op::Product, 0, &[Arg::Val(left), Arg::Val(factor)])
+                    .computed(product, Op::Product, 0, &[Arg::Val(left), Arg::Val(right)])
                     .plain()
                     .expect("a fresh word is plain");
-                self.imul(left.terms(), factor.terms(), [x], []);
+                self.imul(left.terms(), right.terms(), [x], []);
                 if sum.is_empty() {
                     sum = vec![x];
                 } else {
@@ -427,7 +454,19 @@ impl Builder {
                 }
                 total += product;
             }
-            self.reduce_wide(&sum, total, coefficient);
+            for &extra in extras {
+                if extra.is_zero() {
+                    continue;
+                }
+                let extra_terms: Vec<Term> = extra.terms().collect();
+                if sum.is_empty() {
+                    sum = extra_terms;
+                } else {
+                    sum = self.chain(&sum, total, &extra_terms, extra.value, false, false).sum;
+                }
+                total += extra.value;
+            }
+            self.reduce_wide(&sum, total, out[k]);
         }
     }
 
@@ -588,7 +627,8 @@ mod tests {
     #[test]
     #[ignore = "times the lowering of prefix-sum checks"]
     fn prefix_sum_lowering_speed() {
-        let steps: usize = std::env::var("STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(1 << 20);
+        let steps: usize =
+            std::env::var("STEPS").ok().and_then(|v| v.parse().ok()).unwrap_or(1 << 20);
         let mut rng = StdRng::seed_from_u64(3);
         let mut builder = Builder::new(0);
         let inputs: Vec<(Val, Ext)> = (0..steps)

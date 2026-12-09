@@ -227,6 +227,7 @@ pub enum LiftedEvalProof<C: CircuitConfig> {
         jagged_eval: PartialSumcheckProof<Ext<C::F, C::EF>>,
         expected_eval: Ext<C::F, C::EF>,
         commit_root: [Felt<C::F>; crate::blake3_circuit::DIGEST_LIMBS],
+        preceding_roots: Vec<[Felt<C::F>; crate::blake3_circuit::DIGEST_LIMBS]>,
         main_commitment: [Felt<C::F>; 8],
     },
     // The gnark wrap path.  The host carries the outer bundle
@@ -413,6 +414,13 @@ where
                         &bundle.commit.original_commitment.roots()[0],
                     )
                     .read(builder);
+                    let preceding_roots = bundle
+                        .preceding_commits
+                        .iter()
+                        .map(|cap| {
+                            crate::blake3_circuit::digest_limbs(&cap.roots()[0]).read(builder)
+                        })
+                        .collect();
                     LiftedEvalProof::WhirBundleBlake3 {
                         host: Box::new(bundle),
                         whir_proof: Box::new(whir_proof),
@@ -420,6 +428,7 @@ where
                         jagged_eval,
                         expected_eval,
                         commit_root,
+                        preceding_roots,
                         main_commitment: main_commitment_arr,
                     }
                 }
@@ -504,6 +513,9 @@ where
                 bundle.reduction.q_at_z.write(witness);
                 crate::blake3_circuit::digest_limbs(&bundle.commit.original_commitment.roots()[0])
                     .write(witness);
+                for cap in bundle.preceding_commits.iter() {
+                    crate::blake3_circuit::digest_limbs(&cap.roots()[0]).write(witness);
+                }
             }
         }
         if let zkm_pcs::shard_level::shard_proof::EvaluationProof::Bundle(bundle) =

@@ -141,7 +141,7 @@ impl SelectAir {
                 [(event.out1, outputs[0].1), (event.out2, outputs[1].1)]
                     .into_iter()
                     .filter(|&(_, reads)| reads > 0)
-                    .map(|(value, _)| [value.as_canonical_u32(), 0, 0, 0])
+                    .map(|(value, _)| [value.as_canonical_u32(), 0, 0, 0, 0])
             })
             .collect()
     }

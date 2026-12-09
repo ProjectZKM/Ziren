@@ -237,11 +237,15 @@ impl<F: PrimeField32> MipsAir<F> {
             .map(|family| family.iter().map(|name| name.to_string()).collect())
             .chain([global_round.clone()])
             .collect();
-        StarkMachine::new(config, chips, ZKM_PROOF_NUM_PV_ELTS)
+        let machine = StarkMachine::new(config, chips, ZKM_PROOF_NUM_PV_ELTS)
             .with_global_round(Some(global_round))
             .with_global_families(global_families)
-            .with_deferred_global_lookups()
-            .with_core_main_pins()
+            .with_deferred_global_lookups();
+        if SC::BLAKE3_RECURSION {
+            machine.with_core_main_pins()
+        } else {
+            machine
+        }
     }
 
     /// The families of chips a shard's global round commits

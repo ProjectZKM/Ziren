@@ -14,6 +14,11 @@
 pub mod binary_tree;
 pub mod build;
 pub mod components;
+/// Poseidon2 compression and its zero-knowledge variant use their own keys and proofs.
+#[cfg(feature = "poseidon2")]
+pub mod poseidon2;
+#[cfg(feature = "zk")]
+pub use poseidon2::{zk_compress_prover, ZkCompress, ZkCompressSC};
 pub mod program_cache;
 pub mod shapes;
 pub mod types;
@@ -278,6 +283,9 @@ pub struct ZKMProver<C: ZKMProverComponents = DefaultProverComponents> {
 
     /// Built-but-unsnapped Normalize programs, keyed by input shape.
     pub normalize_programs_unsnapped_cache: Mutex<UnsnappedProgramCache>,
+
+    /// Per-shape cache for global-round leaf recursion programs.
+    pub global_round_programs_cache: Mutex<RecursionProgramCache>,
 }
 
 /// Built-but-unsnapped recursion programs, keyed by input shape.
@@ -442,7 +450,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let recursion_shape_config = env::var("FIX_RECURSION_SHAPES")
             .map(|v| v.eq_ignore_ascii_case("true"))
             .unwrap_or(true)
-            .then_some(RecursionShapeConfig::default());
+            .then(RecursionShapeConfig::blake3);
 
         let vk_verification = vk_verification.unwrap_or_else(|| {
             env::var("VERIFY_VK").map(|v| v.eq_ignore_ascii_case("true")).unwrap_or(true)
@@ -495,6 +503,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             wrap_programs_cache: Mutex::new(RecursionProgramCache::default()),
             normalize_programs_cache: Mutex::new(RecursionProgramCache::default()),
             normalize_programs_unsnapped_cache: Mutex::new(UnsnappedProgramCache::default()),
+            global_round_programs_cache: Mutex::new(RecursionProgramCache::default()),
         }
     }
 
@@ -570,7 +579,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         Self::check_for_high_cycles(cycles);
         let public_values = ZKMPublicValues::from(&public_values_stream);
         Ok(ZKMCoreProof {
-            proof: ZKMCoreProofData(proof.shard_proofs),
+            proof: ZKMCoreProofData(proof.shard_proofs, proof.global_proofs),
             stdin: stdin.clone(),
             public_values,
             cycles,
@@ -598,6 +607,41 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
     fn fix_recursion_shape_kind(&self, program: &mut RecursionProgram<KoalaBear>, kind: &str) {
         if let Some(config) = self.compress_shape_config.as_ref() {
             config.fix_shape_kind(program, kind);
+        }
+    }
+
+    /// Build the global-round leaf recursion program and its `setup_digest`.
+    pub fn global_round_program(
+        &self,
+        input: &zkm_recursion_circuit::machine::ZKMGlobalRoundWitnessValues<CoreSC>,
+    ) -> (Arc<RecursionProgram<KoalaBear>>, [u8; 32]) {
+        self.cached_program(
+            &self.global_round_programs_cache,
+            self.verification_keyed(input.shape_key()),
+            "global_round",
+            || {
+                let max_log_row_count = Self::pcs_max_log_row_count();
+                let mut program =
+                    zkm_recursion_circuit::machine::programs::build_global_round_program(
+                        self.core_prover.machine(),
+                        input,
+                        max_log_row_count,
+                    );
+                self.fix_recursion_shape_kind(&mut program, "global-round");
+                Arc::new(program)
+            },
+        )
+    }
+
+    /// Build the leaf recursion program (global-round or core-shard normalize)
+    /// and its `setup_digest`.
+    pub fn leaf_program(
+        &self,
+        input: &ZKMLeafWitness,
+    ) -> (Arc<RecursionProgram<KoalaBear>>, [u8; 32]) {
+        match input {
+            ZKMLeafWitness::Global(g) => self.global_round_program(g),
+            ZKMLeafWitness::Core(c) => self.recursion_program(c),
         }
     }
 
@@ -910,6 +954,30 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         Arc::new(program)
     }
 
+    /// The global hash chain over `shard_proofs` under the core key `vk`: the
+    /// lane heads before the first shard, after each shard, and the chain end
+    /// `h_star`.
+    pub fn global_chain_context(
+        &self,
+        vk: &StarkVerifyingKey<CoreSC>,
+        shard_proofs: &[ShardProof<CoreSC>],
+    ) -> (Vec<zkm_pcs::logup_gkr::GlobalChainHeads<KoalaBear>>, [KoalaBear; DIGEST_SIZE]) {
+        use zkm_pcs::StarkGenericConfig;
+        let machine = self.core_prover.machine();
+        let mut challenger = machine.config().challenger();
+        vk.observe_into(&mut challenger);
+        let rounds: Vec<_> =
+            shard_proofs.iter().map(|sp| machine.global_round_binding(sp)).collect();
+        let heads = machine.global_chain_heads(
+            &challenger,
+            rounds.iter().map(Option::as_ref),
+            shard_proofs.iter().map(|sp| sp.global_chain_lane),
+        );
+        let end = heads.last().expect("the chain holds at least its start");
+        let h_star = machine.global_chain_value(end);
+        (heads, h_star)
+    }
+
     /// The leaves' inputs: runs of consecutive shards of one structure, at most
     /// `batch_size` long, each a `ZKMCoreWitnessValues` over the `JaggedShardProof`s
     /// its shards carry.
@@ -920,6 +988,24 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         batch_size: usize,
         is_complete: bool,
     ) -> Vec<ZKMCoreWitnessValues<CoreSC>> {
+        let (lanes, _) = self.global_chain_context(vk, shard_proofs);
+        self.get_recursion_core_inputs_with_lanes(vk, shard_proofs, &lanes, batch_size, is_complete)
+    }
+
+    /// Batch consecutive shards using the chain snapshot before each batch.
+    fn get_recursion_core_inputs_with_lanes(
+        &self,
+        vk: &StarkVerifyingKey<CoreSC>,
+        shard_proofs: &[ShardProof<CoreSC>],
+        lanes: &[zkm_pcs::logup_gkr::GlobalChainHeads<KoalaBear>],
+        batch_size: usize,
+        is_complete: bool,
+    ) -> Vec<ZKMCoreWitnessValues<CoreSC>> {
+        assert_eq!(
+            lanes.len(),
+            shard_proofs.len() + 1,
+            "the global chain context is of another proof"
+        );
         let mut core_inputs = Vec::new();
         let mut start = 0;
         while start < shard_proofs.len() {
@@ -935,17 +1021,151 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 .iter()
                 .map(|sp| (*sp.jagged_shard_proof).clone())
                 .collect::<Vec<_>>();
+            let global_round_lanes =
+                shard_proofs[start..end].iter().map(|sp| sp.global_chain_lane).collect::<Vec<_>>();
             core_inputs.push(ZKMCoreWitnessValues {
                 vk: vk.clone(),
                 shard_proofs: jagged_proofs,
                 is_complete,
                 is_first_shard: start == 0,
                 vk_root: self.vk_root_felts(),
+                global_chain_heads: lanes[start],
+                global_round_lanes,
             });
             start = end;
         }
 
         core_inputs
+    }
+
+    /// The inputs of the global-round programs of a core proof, placed before
+    /// the core shards in descending lane order and latest-round-first per lane
+    /// so each steps the global hash chain backwards from `h_star` to `h_0`.
+    pub fn get_recursion_global_round_inputs(
+        &self,
+        vk: &StarkVerifyingKey<CoreSC>,
+        shard_proofs: &[ShardProof<CoreSC>],
+        global_proofs: &[ShardProof<CoreSC>],
+        lanes: &[zkm_pcs::logup_gkr::GlobalChainHeads<KoalaBear>],
+        global_h_star: [KoalaBear; DIGEST_SIZE],
+    ) -> Result<
+        Vec<zkm_recursion_circuit::machine::ZKMGlobalRoundWitnessValues<CoreSC>>,
+        ZKMRecursionProverError,
+    > {
+        let invalid = |reason: String| {
+            ZKMRecursionProverError::RuntimeError(format!("invalid global proofs: {reason}"))
+        };
+        assert_eq!(
+            lanes.len(),
+            shard_proofs.len() + 1,
+            "the global chain context is of another proof"
+        );
+        let machine = self.core_prover.machine();
+        let end = *lanes.last().expect("the chain holds at least its start");
+        assert_eq!(
+            global_h_star,
+            machine.global_chain_value(&end),
+            "the global chain context ends at another digest than its last heads"
+        );
+        let mut committed: [Vec<_>; zkm_pcs::logup_gkr::GLOBAL_CHAIN_LANE_COUNT] =
+            core::array::from_fn(|_| Vec::new());
+        for (shard, proof) in shard_proofs.iter().enumerate() {
+            let Some(round) = machine.global_round_binding(proof) else {
+                continue;
+            };
+            committed
+                .get_mut(usize::from(proof.global_chain_lane))
+                .ok_or_else(|| {
+                    invalid(format!("shard {shard} is on the lane {}", proof.global_chain_lane))
+                })?
+                .push((shard, round, false));
+        }
+        let mut placed = Vec::with_capacity(global_proofs.len());
+        for proof in global_proofs {
+            let rounds = machine.global_proof_rounds(proof).map_err(invalid)?;
+            let place = committed.iter().enumerate().find_map(|(lane, of_lane)| {
+                of_lane
+                    .windows(rounds.len())
+                    .position(|window| {
+                        window
+                            .iter()
+                            .zip(&rounds)
+                            .all(|((_, round, opened), opens)| !*opened && round == opens)
+                    })
+                    .map(|first| (lane, first))
+            });
+            let Some((lane, first)) = place else {
+                return Err(invalid(
+                    "a global proof does not open consecutive rounds of one lane, in the lane's \
+                     order, that no other global proof opens"
+                        .into(),
+                ));
+            };
+            for (_, _, opened) in &mut committed[lane][first..first + rounds.len()] {
+                *opened = true;
+            }
+            placed.push((lane, first, proof));
+        }
+        let unopened = committed.iter().flatten().filter(|(_, _, opened)| !*opened).count();
+        if unopened != 0 {
+            return Err(invalid(format!(
+                "{unopened} global rounds the shards commit are opened by no global proof"
+            )));
+        }
+        placed.sort_by_key(|(lane, first, _)| std::cmp::Reverse((*lane, *first)));
+        let mut heads = end;
+        let vk_root = self.vk_root_felts();
+        let inputs = placed
+            .into_iter()
+            .map(|(lane, first, proof)| {
+                heads[lane] = lanes[committed[lane][first].0][lane];
+                zkm_recursion_circuit::machine::ZKMGlobalRoundWitnessValues {
+                    vk: vk.clone(),
+                    proofs: vec![(*proof.jagged_shard_proof).clone()],
+                    vk_root,
+                    global_chain_heads: heads,
+                    global_chain_lane: lane as u8,
+                    global_h_star,
+                    global_pow_witness: proof
+                        .jagged_shard_proof
+                        .global_pow_witness
+                        .unwrap_or(<KoalaBear as p3_field::PrimeCharacteristicRing>::ZERO),
+                }
+            })
+            .collect();
+        assert_eq!(
+            heads, lanes[0],
+            "the global round inputs do not step every lane back to the chain's start"
+        );
+        Ok(inputs)
+    }
+
+    /// All first-layer leaf inputs for compressing `proof`: the global-round
+    /// leaves first (stepping the global hash chain from `h_star` back to
+    /// `h_0`), followed by the core shard leaves (stepping it forward to
+    /// `h_star` again).
+    pub fn get_recursion_leaf_inputs(
+        &self,
+        vk: &StarkVerifyingKey<CoreSC>,
+        proof: &ZKMCoreProofData,
+        batch_size: usize,
+        is_complete: bool,
+    ) -> Result<Vec<ZKMLeafWitness>, ZKMRecursionProverError> {
+        let (lanes, h_star) = self.global_chain_context(vk, &proof.0);
+        let global_inputs =
+            self.get_recursion_global_round_inputs(vk, &proof.0, &proof.1, &lanes, h_star)?;
+        let core_inputs = self.get_recursion_core_inputs_with_lanes(
+            vk,
+            &proof.0,
+            &lanes,
+            batch_size,
+            is_complete && global_inputs.is_empty(),
+        );
+        Ok(global_inputs
+            .into_iter()
+            .map(ZKMLeafWitness::Global)
+            .chain(core_inputs.into_iter().map(ZKMLeafWitness::Core))
+            .collect())
     }
 
     /// What a shard's leaf program is a function of: the structure of its proof and
@@ -963,14 +1183,23 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         hasher.finish()
     }
 
-    /// Prove a leaf over bits: the normalize program that verifies `input`'s
-    /// core shard, proven by the recursion machine over `GF(2^128)`.
+    /// Prove a leaf over bits: the leaf program that verifies `input`, proven
+    /// by the recursion machine over `GF(2^128)`.
     #[instrument(name = "leaf_binary", level = "info", skip_all)]
     pub fn leaf_binary(
         &self,
         input: &ZKMCoreWitnessValues<CoreSC>,
     ) -> Result<BinaryLeafProof, ZKMRecursionProverError> {
         self.leaf_binary_with_machine(input).map(|(_, proof)| proof)
+    }
+
+    /// [`Self::leaf_binary`] over any [`ZKMLeafWitness`].
+    #[instrument(name = "leaf_binary_witness", level = "info", skip_all)]
+    pub fn leaf_binary_witness(
+        &self,
+        input: &ZKMLeafWitness,
+    ) -> Result<BinaryLeafProof, ZKMRecursionProverError> {
+        self.leaf_binary_witness_with_machine(input).map(|(_, proof)| proof)
     }
 
     /// [`Self::leaf_binary`], with the machine that verifies the leaf.
@@ -987,6 +1216,20 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         Ok((machine, proof))
     }
 
+    /// [`Self::leaf_binary_with_machine`] over any [`ZKMLeafWitness`].
+    pub fn leaf_binary_witness_with_machine(
+        &self,
+        input: &ZKMLeafWitness,
+    ) -> Result<(RecursionMachine, BinaryLeafProof), ZKMRecursionProverError> {
+        let program = self.leaf_program(input).0;
+        let floor = zkm_binary_stark::machine::leaf_floor(&program)
+            .map_err(|e| ZKMRecursionProverError::BinaryStage(e.to_string()))?;
+        let mut machine = self.binary_machine(&program, floor)?;
+        let proof = self.leaf_binary_witness_on(&machine, program, input)?;
+        machine.drop_proving_key();
+        Ok((machine, proof))
+    }
+
     /// Prove a leaf of `program`, the normalize program of `input`, with a
     /// machine already set up for it at its class's floor.
     pub fn leaf_binary_on(
@@ -995,12 +1238,36 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         program: Arc<RecursionProgram<KoalaBear>>,
         input: &ZKMCoreWitnessValues<CoreSC>,
     ) -> Result<BinaryLeafProof, ZKMRecursionProverError> {
+        let mut witness_stream = Vec::new();
+        Witnessable::<InnerConfig>::write(input, &mut witness_stream);
+        self.leaf_binary_stream_on(machine, program, witness_stream)
+    }
+
+    /// [`Self::leaf_binary_on`] over any [`ZKMLeafWitness`].
+    pub fn leaf_binary_witness_on(
+        &self,
+        machine: &RecursionMachine,
+        program: Arc<RecursionProgram<KoalaBear>>,
+        input: &ZKMLeafWitness,
+    ) -> Result<BinaryLeafProof, ZKMRecursionProverError> {
+        let mut witness_stream = Vec::new();
+        match input {
+            ZKMLeafWitness::Global(g) => Witnessable::<InnerConfig>::write(g, &mut witness_stream),
+            ZKMLeafWitness::Core(c) => Witnessable::<InnerConfig>::write(c, &mut witness_stream),
+        }
+        self.leaf_binary_stream_on(machine, program, witness_stream)
+    }
+
+    fn leaf_binary_stream_on(
+        &self,
+        machine: &RecursionMachine,
+        program: Arc<RecursionProgram<KoalaBear>>,
+        witness_stream: Vec<zkm_recursion_core::air::Block<KoalaBear>>,
+    ) -> Result<BinaryLeafProof, ZKMRecursionProverError> {
         let mut runtime = RecursionRuntime::<Val<InnerSC>, Challenge<InnerSC>, _>::new(
             program.clone(),
             zkm_pcs::inner_perm(),
         );
-        let mut witness_stream = Vec::new();
-        Witnessable::<InnerConfig>::write(input, &mut witness_stream);
         runtime.witness_stream = witness_stream.into();
         runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
         let record = runtime.record;
@@ -1051,13 +1318,39 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         input: &ZKMCoreWitnessValues<CoreSC>,
     ) -> Result<(Vec<zkm_recursion_core::air::Block<KoalaBear>>, Vec<u32>), ZKMRecursionProverError>
     {
+        let mut witness_stream = Vec::new();
+        Witnessable::<InnerConfig>::write(input, &mut witness_stream);
+        self.leaf_word_stream_execute(program, witness_stream)
+    }
+
+    /// [`Self::leaf_word_execute`] over any [`ZKMLeafWitness`].
+    #[allow(clippy::type_complexity)]
+    pub fn leaf_word_witness_execute(
+        &self,
+        program: &Arc<RecursionProgram<KoalaBear>>,
+        input: &ZKMLeafWitness,
+    ) -> Result<(Vec<zkm_recursion_core::air::Block<KoalaBear>>, Vec<u32>), ZKMRecursionProverError>
+    {
+        let mut witness_stream = Vec::new();
+        match input {
+            ZKMLeafWitness::Global(g) => Witnessable::<InnerConfig>::write(g, &mut witness_stream),
+            ZKMLeafWitness::Core(c) => Witnessable::<InnerConfig>::write(c, &mut witness_stream),
+        }
+        self.leaf_word_stream_execute(program, witness_stream)
+    }
+
+    #[allow(clippy::type_complexity)]
+    fn leaf_word_stream_execute(
+        &self,
+        program: &Arc<RecursionProgram<KoalaBear>>,
+        witness_stream: Vec<zkm_recursion_core::air::Block<KoalaBear>>,
+    ) -> Result<(Vec<zkm_recursion_core::air::Block<KoalaBear>>, Vec<u32>), ZKMRecursionProverError>
+    {
         let _run = tracing::info_span!("leaf run").entered();
         let mut runtime = RecursionRuntime::<Val<InnerSC>, Challenge<InnerSC>, _>::new(
             program.clone(),
             zkm_pcs::inner_perm(),
         );
-        let mut witness_stream = Vec::new();
-        Witnessable::<InnerConfig>::write(input, &mut witness_stream);
         runtime.witness_stream = witness_stream.into();
         runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
         let memory: Vec<_> = (0..program.total_memory)
@@ -1108,7 +1401,6 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 Instruction::Poseidon2(_) => "Poseidon2",
                 Instruction::Select(_) => "Select",
                 Instruction::HintBits(_) => "HintBits",
-                Instruction::HintAddCurve(_) => "HintAddCurve",
                 Instruction::Print(_) => "Print",
                 Instruction::HintExt2Felts(_) => "HintExt2Felts",
                 Instruction::Ext2Felts(_) => "Ext2Felts",
@@ -1332,7 +1624,7 @@ pub mod tests {
 
     use anyhow::Result;
     use p3_field::PrimeCharacteristicRing;
-    use zkm_pcs::{air::PublicValues, StarkGenericConfig, Word};
+    use zkm_pcs::{air::PublicValues, Word};
 
     #[cfg(test)]
     use serial_test::serial;
@@ -1370,8 +1662,6 @@ pub mod tests {
     #[test]
     #[serial]
     fn normalize_program_cache_key_implies_identical_program() {
-        use zkm_recursion_circuit::machine::ZKMCoreWitnessValues;
-
         let prover = ZKMProver::<DefaultProverComponents>::new();
         let machine = prover.core_prover.machine();
 
@@ -1380,13 +1670,12 @@ pub mod tests {
                 .expect("serialize normalize program")
         };
 
-        let base: Vec<(String, usize)> = crate::shapes::ZKMProofShape::generate_normalize(machine)
-            .into_iter()
-            .find_map(|shape| match shape {
-                crate::shapes::ZKMProofShape::Normalize(os) => Some(os.inner),
-                _ => None,
-            })
-            .expect("the core machine admits at least one normalize shape");
+        let crate::shapes::ZKMProofShape::Normalize(shape) =
+            crate::shapes::ZKMProofShape::generate_normalize(machine)
+                .into_iter()
+                .next()
+                .expect("the core machine admits at least one normalize shape");
+        let base = shape.inner;
 
         let witness_of = |rows: &[(String, usize)]| -> ZKMCoreWitnessValues<CoreSC> {
             ZKMCoreWitnessValues::dummy_rows(machine, rows, false)
@@ -1979,8 +2268,10 @@ pub mod tests {
             tracing::info!("core proof verified on the host");
         }
         let mut keys = zkm_recursion_r1cs::prove::WordKeys::new(None);
+        assert!(!core_proof.proof.1.is_empty(), "the proof contains global rounds");
         let compressed =
             prover.compress_word(&vk, &core_proof, &mut keys, &p3_multi_stark::HostProver)?;
+        ZKMProver::<DefaultProverComponents>::verify_word_compressed(&compressed, keys.as_slice())?;
         let claims: usize = compressed.claims.iter().map(|(_, claims)| claims.len()).sum();
         tracing::info!(
             "word compressed: root {} bytes, {} leaves, {claims} claims, {} keys",
@@ -2057,116 +2348,35 @@ pub mod tests {
         Ok(())
     }
 
-    /// A prover runs the program on an initial memory other than its image
-    /// and proves against the image's verifying key: it sets up on the
-    /// altered image, puts the honest image's initial global sum into the
-    /// proving key so the transcript matches the honest key, and moves the
-    /// difference between the two initial sums into the Global chip's
-    /// declared global sum (`chip_cumulative_sums`) of one shard.  Nothing
-    /// constrains the declared sum (the shard prover has no permutation trace,
-    /// so `eval_permutation_constraints` returns before its last-row check),
-    /// so a verifier summing those would cancel the difference.  Returns the
-    /// forged core proof and the honest image's verifying key.
-    fn forge_core_proof_over_altered_image(
-        prover: &ZKMProver<DefaultProverComponents>,
-        opts: ZKMProverOpts,
-    ) -> Result<(ZKMCoreProof, ZKMVerifyingKey)> {
-        use zkm_pcs::septic_curve::SepticCurveComplete;
-        use zkm_pcs::septic_digest::SepticDigest;
-
-        let elf = test_artifacts::FIBONACCI_ELF;
-        let (_, _, program, vk) = prover.setup(elf);
-
-        let text = program.pc_base..program.pc_base + 4 * program.instructions.len() as u32;
-        let (&addr, &word) = program
-            .image
-            .iter()
-            .rev()
-            .find(|(addr, _)| !text.contains(addr))
-            .expect("an image word outside the text segment");
-        let mut altered = program.clone();
-        altered.image.insert(addr, word ^ 1);
-
-        let (altered_pk_d, altered_vk) = prover.core_prover.setup(&altered);
-        let honest_initial = vk.vk.initial_global_cumulative_sum;
-        let altered_initial = altered_vk.initial_global_cumulative_sum;
-        assert_ne!(honest_initial, altered_initial, "the altered word must move the initial sum");
-        let mut pk = prover.core_prover.pk_to_host(&altered_pk_d);
-        pk.initial_global_cumulative_sum = honest_initial;
-        let pk_d = prover.core_prover.pk_to_device(&pk);
-
-        let mut core =
-            prover.prove_core(&pk_d, altered, &fib_stdin(10), opts, ZKMContext::default())?;
-
-        let shift = |d: SepticDigest<KoalaBear>| {
-            SepticDigest(
-                (SepticCurveComplete::Affine(d.0)
-                    + SepticCurveComplete::Affine(altered_initial.0)
-                    + SepticCurveComplete::Affine(honest_initial.0.neg()))
-                .point(),
-            )
-        };
-        let shard = core
-            .proof
-            .0
-            .iter()
-            .position(|sp| {
-                sp.jagged_shard_proof.chip_cumulative_sums.values().any(|s| !s.global.is_zero())
-            })
-            .expect("a shard with global interactions");
-        for sums in core.proof.0[shard]
-            .jagged_shard_proof
-            .chip_cumulative_sums
-            .values_mut()
-            .filter(|s| !s.global.is_zero())
-        {
-            sums.global = shift(sums.global);
-        }
-        tracing::info!(
-            "altered image word {addr:#x}: {word:#x} -> {:#x}; shifted shard {shard}",
-            word ^ 1
-        );
-        Ok((core, vk))
-    }
-
-    /// The host verifier sums the shard public values rather than the declared
-    /// per-chip sums, so the core machine's verifier rejects the proof of
-    /// [`forge_core_proof_over_altered_image`] on its own, without recursion and
-    /// without any check outside `StarkMachine::verify`.
-    ///
-    /// `cargo test -r -p zkm-prover core_verify_rejects_a_proof_over_a_different_initial_memory -- --ignored --nocapture`
+    /// The verifying key binds the initial memory through the preprocessed commitment.
     #[test]
     #[serial]
     #[ignore]
     fn core_verify_rejects_a_proof_over_a_different_initial_memory() -> Result<()> {
-        use zkm_pcs::{air::LookupScope, MachineProof, MachineVerificationError};
-
         setup_logger();
-        let opts = ZKMProverOpts::default();
         let prover = ZKMProver::<DefaultProverComponents>::new();
-        let (core, vk) = forge_core_proof_over_altered_image(&prover, opts)?;
+        let (_, _, mut altered, vk) = prover.setup(test_artifacts::FIBONACCI_ELF);
+        let text = altered.pc_base..altered.pc_base + 4 * altered.instructions.len() as u32;
+        let (_, word) = altered
+            .image
+            .iter_mut()
+            .rev()
+            .find(|(addr, _)| !text.contains(addr))
+            .expect("an image word outside the text segment");
+        *word ^= 1;
 
-        let machine = prover.core_prover.machine();
-        let mut challenger = machine.config().challenger();
-        let machine_proof = MachineProof { shard_proofs: core.proof.0.clone() };
-        let machine_result = machine.verify(&vk.vk, &machine_proof, &mut challenger);
-        tracing::info!("StarkMachine::verify: {machine_result:?}");
-        assert!(
-            matches!(
-                machine_result,
-                Err(MachineVerificationError::NonZeroCumulativeSum(LookupScope::Global, 0))
-            ),
-            "the core machine verifier must reject a proof over an altered initial memory; got {machine_result:?}"
-        );
-
-        let prover_result = prover.verify(&core.proof, &vk);
-        assert!(
-            matches!(
-                prover_result,
-                Err(MachineVerificationError::NonZeroCumulativeSum(LookupScope::Global, 0))
-            ),
-            "ZKMProver::verify must reject a proof over an altered initial memory; got {prover_result:?}"
-        );
+        let (pk, altered_vk) = prover.core_prover.setup(&altered);
+        assert_ne!(vk.vk.commit, altered_vk.commit);
+        let core = prover.prove_core(
+            &pk,
+            altered,
+            &fib_stdin(10),
+            ZKMProverOpts::default(),
+            ZKMContext::default(),
+        )?;
+        assert!(!core.proof.1.is_empty(), "the proof contains global rounds");
+        prover.verify(&core.proof, &ZKMVerifyingKey { vk: altered_vk })?;
+        assert!(prover.verify(&core.proof, &vk).is_err());
         Ok(())
     }
 

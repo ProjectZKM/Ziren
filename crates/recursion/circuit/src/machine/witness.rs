@@ -322,7 +322,7 @@ mod jagged_witness {
         }
     }
 
-    impl ZKMCoreWitnessValues<KoalaBearPoseidon2> {
+    impl<SC: zkm_pcs::StarkGenericConfig> ZKMCoreWitnessValues<SC> {
         /// For each shard, the lane of its global round, `None` for a shard
         /// without one: what the witness holds a lane selector for.
         fn global_round_lanes(&self) -> impl Iterator<Item = Option<u8>> + '_ {
@@ -345,13 +345,16 @@ mod jagged_witness {
         core::array::from_fn(|i| InnerVal::from_bool(i == usize::from(lane)))
     }
 
-    impl<C> Witnessable<C>
-        for crate::machine::global_jagged::ZKMGlobalRoundWitnessValues<KoalaBearPoseidon2>
+    impl<C, SC> Witnessable<C> for crate::machine::global_jagged::ZKMGlobalRoundWitnessValues<SC>
     where
         C: CircuitConfig<F = InnerVal, EF = InnerChallenge, Bit = Felt<InnerVal>>,
+        SC: zkm_pcs::StarkGenericConfig<Val = InnerVal>
+            + KoalaBearFriParametersVariable<C>
+            + crate::hash::FieldHasher<p3_koala_bear::KoalaBear>,
+        Com<SC>: Witnessable<C, WitnessVariable = <SC as FieldHasherVariable<C>>::DigestVariable>,
+        StarkVerifyingKey<SC>: Witnessable<C, WitnessVariable = VerifyingKeyVariable<C, SC>>,
     {
-        type WitnessVariable =
-            crate::machine::global_jagged::ZKMGlobalRoundWitnessVariable<C, KoalaBearPoseidon2>;
+        type WitnessVariable = crate::machine::global_jagged::ZKMGlobalRoundWitnessVariable<C, SC>;
 
         fn read(&self, builder: &mut Builder<C>) -> Self::WitnessVariable {
             let vk = self.vk.read(builder);
@@ -491,34 +494,14 @@ mod jagged_witness {
 
         fn read(&self, builder: &mut Builder<C>) -> Self::WitnessVariable {
             let vks_and_proofs = self.vks_and_proofs.read(builder);
-            let chip_cumulative_sums_per_input: Vec<_> = self
-                .vks_and_proofs
-                .iter()
-                .map(|(_, sp)| {
-                    sp.chip_cumulative_sums
-                        .iter()
-                        .map(|(name, sums)| (name.clone(), sums.read(builder)))
-                        .collect::<std::collections::BTreeMap<_, _>>()
-                })
-                .collect();
             let chip_heights_per_input: Vec<std::collections::BTreeMap<String, usize>> =
                 self.vks_and_proofs.iter().map(|(_, sp)| sp.chip_heights.clone()).collect();
             let vk_merkle_data = self.vk_merkle_data.read(builder);
-            ZKMWrapWitnessVariable {
-                vks_and_proofs,
-                chip_cumulative_sums_per_input,
-                chip_heights_per_input,
-                vk_merkle_data,
-            }
+            ZKMWrapWitnessVariable { vks_and_proofs, chip_heights_per_input, vk_merkle_data }
         }
 
         fn write(&self, witness: &mut impl WitnessWriter<C>) {
             self.vks_and_proofs.write(witness);
-            for (_, sp) in self.vks_and_proofs.iter() {
-                for sums in sp.chip_cumulative_sums.values() {
-                    sums.write(witness);
-                }
-            }
             self.vk_merkle_data.write(witness);
         }
     }

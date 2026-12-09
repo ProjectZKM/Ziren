@@ -5,7 +5,7 @@
 //! reading gadget's operands: the dataflow is carried by the operands
 //! themselves, with no memory argument.  Values are kept per address as an
 //! element or, when any instruction uses the address as an extension
-//! element, as four coefficients.
+//! element, as five coefficients.
 //!
 //! With the runtime's memory the lowering also fills the witness, taking
 //! hints from it, and checks every value it computes against it.
@@ -18,9 +18,7 @@ use p3_word::{Segment, SystemError};
 use thiserror::Error;
 use zkm_recursion_core::{
     air::Block,
-    instruction::{
-        HintAddCurveInstr, HintBitsInstr, HintExt2FeltsInstr, HintInstr, PrefixSumChecksInstr,
-    },
+    instruction::{HintBitsInstr, HintExt2FeltsInstr, HintInstr, PrefixSumChecksInstr},
     BaseAluInstr, BaseAluOpcode, Blake3CompressInstr, CommitPublicValuesInstr, ExtAluInstr,
     ExtAluOpcode, FeltLimbsInstr, Instruction, MemAccessKind, MemInstr, RecursionProgram,
     SelectInstr, DIGEST_SIZE,
@@ -49,8 +47,8 @@ pub enum LowerError {
         index: usize,
         kind: &'static str,
         addr: usize,
-        computed: [u64; 4],
-        expected: [u64; 4],
+        computed: [u64; 5],
+        expected: [u64; 5],
     },
     /// The program commits its public values other than once.
     #[error("the program commits public values {0} times")]
@@ -248,7 +246,6 @@ fn kind_of(instruction: &Instruction<F>) -> &'static str {
         Instruction::FeltLimbs(_) => "FeltLimbs",
         Instruction::Select(_) => "Select",
         Instruction::HintBits(_) => "HintBits",
-        Instruction::HintAddCurve(_) => "HintAddCurve",
         Instruction::Print(_) => "Print",
         Instruction::HintExt2Felts(_) => "HintExt2Felts",
         Instruction::Ext2Felts(_) => "Ext2Felts",
@@ -268,17 +265,16 @@ fn ext_addresses(program: &RecursionProgram<F>) -> Vec<bool> {
                 mark(addrs.in1.as_usize());
                 mark(addrs.in2.as_usize());
             }
-            Instruction::Ext2Felts(HintExt2FeltsInstr { input_addr, .. })
-            | Instruction::HintExt2Felts(HintExt2FeltsInstr { input_addr, .. }) => {
-                mark(input_addr.as_usize());
+            Instruction::Ext2Felts(instr) | Instruction::HintExt2Felts(instr) => {
+                mark(instr.input_addr.as_usize());
             }
             Instruction::PrefixSumChecks(instr) => {
                 instr.addrs.x2.iter().chain(&instr.addrs.accs).for_each(|a| mark(a.as_usize()));
             }
-            Instruction::Mem(MemInstr { addrs, vals, .. }) => {
-                if vals.inner.0[1..].iter().any(|v| v.as_canonical_u32() != 0) {
-                    mark(addrs.inner.as_usize());
-                }
+            Instruction::Mem(MemInstr { addrs, vals, .. })
+                if vals.inner.0[1..].iter().any(|v| v.as_canonical_u32() != 0) =>
+            {
+                mark(addrs.inner.as_usize());
             }
             _ => {}
         }
@@ -303,13 +299,13 @@ impl Lowering<'_> {
         }
     }
 
-    fn memory(&self, addr: usize) -> [u64; 4] {
+    fn memory(&self, addr: usize) -> [u64; 5] {
         self.memory
             .map(|memory| memory[addr].0.map(|v| u64::from(v.as_canonical_u32())))
             .unwrap_or_default()
     }
 
-    fn check(&self, addr: usize, computed: [u64; 4]) -> Result<(), LowerError> {
+    fn check(&self, addr: usize, computed: [u64; 5]) -> Result<(), LowerError> {
         if self.memory.is_none() {
             return Ok(());
         }
@@ -531,21 +527,14 @@ impl Lowering<'_> {
                 }
                 Ok(())
             }
-            Instruction::HintExt2Felts(HintExt2FeltsInstr { output_addrs_mults, .. }) => {
-                for (addr, _) in output_addrs_mults {
+            Instruction::HintExt2Felts(instr) => {
+                for (addr, _) in &instr.output_addrs_mults {
                     self.hint_felt(addr.as_usize())?;
                 }
                 Ok(())
             }
-            Instruction::HintAddCurve(instr) => {
-                let HintAddCurveInstr { output_x_addrs_mults, output_y_addrs_mults, .. } =
-                    instr.as_ref();
-                for (addr, _) in output_x_addrs_mults.iter().chain(output_y_addrs_mults) {
-                    self.hint_felt(addr.as_usize())?;
-                }
-                Ok(())
-            }
-            Instruction::Ext2Felts(HintExt2FeltsInstr { output_addrs_mults, input_addr }) => {
+            Instruction::Ext2Felts(instr) => {
+                let HintExt2FeltsInstr { output_addrs_mults, input_addr } = instr.as_ref();
                 let value = self.ext(input_addr.as_usize())?;
                 for (i, (addr, _)) in output_addrs_mults.iter().enumerate() {
                     self.set_felt(addr.as_usize(), value[i])?;

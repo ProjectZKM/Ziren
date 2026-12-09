@@ -155,7 +155,8 @@ pub fn prove_node_with(
     claims_start: [u32; DIGEST_SIZE],
     backend: &dyn TapeBackend,
 ) -> Result<ProvedNode, String> {
-    record_node_with(children, is_complete, check_keys, claims_start)?.prove(floor, schedule, backend)
+    record_node_with(children, is_complete, check_keys, claims_start)?
+        .prove(floor, schedule, backend)
 }
 
 /// A node's verification of its children, recorded: what it composes, and the tape a

@@ -152,7 +152,8 @@ impl WordKey {
             public_of: composed.public_of,
             routing,
             routing_data,
-            tape_constants: lowered.built.public[outputs.min(lowered.built.public.len())..].to_vec(),
+            tape_constants: lowered.built.public[outputs.min(lowered.built.public.len())..]
+                .to_vec(),
         };
         Ok(Self { key, pcs, constants, outputs, digest, layout: Some(layout) })
     }
@@ -203,7 +204,8 @@ impl WordKey {
     ) -> Result<(Commitment, Proof, Hints), String> {
         if let Some(layout) = &self.layout {
             let (public, witness) = tracing::info_span!("gather composed words").in_scope(|| {
-                let public: Vec<Word64> = layout.public_of.iter().map(|&p| public[p as usize]).collect();
+                let public: Vec<Word64> =
+                    layout.public_of.iter().map(|&p| public[p as usize]).collect();
                 let witness: Vec<Word64> =
                     layout.witness_of.par_iter().map(|&w| witness[w as usize]).collect();
                 (public, witness)
@@ -301,9 +303,13 @@ impl WordKey {
                 proof,
                 &mut challenger(),
             ),
-            None => self
-                .key
-                .verify::<F, F, _, _>(&self.pcs, commitment, public, proof, &mut challenger()),
+            None => self.key.verify::<F, F, _, _>(
+                &self.pcs,
+                commitment,
+                public,
+                proof,
+                &mut challenger(),
+            ),
         }
         .map_err(|e| format!("verify: {e:?}"))
     }
@@ -322,7 +328,9 @@ impl WordKey {
         }
         let constants: Vec<u64> = self.constants.iter().map(|w| w.get()).collect();
         let body = tracing::info_span!("encode key")
-            .in_scope(|| postcard::to_allocvec(&(&self.digest, self.outputs as u64, &constants, &self.key)))
+            .in_scope(|| {
+                postcard::to_allocvec(&(&self.digest, self.outputs as u64, &constants, &self.key))
+            })
             .map_err(|e| format!("encode the key: {e}"))?;
         if std::env::var_os("ZIREN_WORD_KEY_SIZES").is_some() {
             let statement = postcard::to_allocvec(self.key.statement()).map_or(0, |b| b.len());
@@ -379,7 +387,10 @@ impl WordKeys {
     }
 
     /// The key position and tape of the program of digest `program`, if it was lowered.
-    pub fn program(&self, program: &[u8; 32]) -> Option<(usize, std::sync::Arc<crate::tape::Tape>)> {
+    pub fn program(
+        &self,
+        program: &[u8; 32],
+    ) -> Option<(usize, std::sync::Arc<crate::tape::Tape>)> {
         self.programs.get(program).cloned()
     }
 
@@ -506,7 +517,8 @@ impl KeyMaker {
                 let key = build()?;
                 if let Some(path) = &path {
                     let bytes = key.to_bytes()?;
-                    tracing::info_span!("write key file").in_scope(|| write_atomically(path, &bytes))?;
+                    tracing::info_span!("write key file")
+                        .in_scope(|| write_atomically(path, &bytes))?;
                 }
                 Ok(key)
             }
@@ -620,9 +632,8 @@ mod tests {
                         BinarySchedule { regime, log_inv_rate, folding, ..Default::default() };
                     match bit_commitment(arity, &schedule) {
                         Ok(pcs) => {
-                            let shape = pcs
-                                .proof_shape(1, false)
-                                .expect("a built schedule has a shape");
+                            let shape =
+                                pcs.proof_shape(1, false).expect("a built schedule has a shape");
                             println!(
                                 "{regime:?} rate 2^-{log_inv_rate} fold {folding}: {} queries, {} grind bits, {} bytes",
                                 shape.stir_queries,

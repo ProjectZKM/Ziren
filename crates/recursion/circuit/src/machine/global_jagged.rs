@@ -120,12 +120,8 @@ pub fn verify_global_round_jagged<C, SC, A>(
     machine: &zkm_pcs::StarkMachine<SC, A>,
     max_log_row_count: usize,
 ) where
-    SC: KoalaBearFriParametersVariable<
-        C,
-        FriChallengerVariable = crate::challenger::DuplexChallengerVariable<C>,
-        DigestVariable = [Felt<p3_koala_bear::KoalaBear>; DIGEST_SIZE],
-        Val = InnerVal,
-    >,
+    SC: KoalaBearFriParametersVariable<C, Val = InnerVal> + crate::hash::FieldHasherVariable<C>,
+    <SC as crate::hash::FieldHasherVariable<C>>::DigestVariable: IntoIterator<Item = Felt<C::F>>,
     C: CircuitConfig<F = InnerVal, EF = InnerChallenge, Bit = Felt<p3_koala_bear::KoalaBear>>,
     A: MachineAir<SC::Val>,
 {
@@ -268,7 +264,8 @@ pub fn verify_global_round_jagged<C, SC, A>(
     public_values.next_shard = one;
     public_values.start_execution_shard = one;
     public_values.next_execution_shard = one;
-    public_values.zkm_vk_digest = vk.hash(builder);
+    let vk_digest = vk.hash(builder);
+    public_values.zkm_vk_digest = SC::digest_public_felts(builder, &vk_digest);
     public_values.global_chain_start = global_chain_start;
     public_values.global_chain_end = global_chain_end;
     public_values.global_h_star = global_h_star;
@@ -340,7 +337,7 @@ impl ZKMGlobalRoundShape {
             .iter()
             .map(|name| {
                 let chip = machine.chips().iter().find(|chip| chip.name() == *name)?;
-                Some((name.clone(), p3_air::BaseAir::<SC::Val>::width(&chip.air)))
+                Some((name.clone(), p3_air::BaseAir::<SC::Val>::width(chip.air.as_ref())))
             })
             .collect::<Option<Vec<_>>>()?;
         widths.sort_by(|a, b| b.1.cmp(&a.1).then(a.0.cmp(&b.0)));
@@ -362,7 +359,11 @@ impl ZKMGlobalRoundShape {
     }
 }
 
-impl ZKMGlobalRoundWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2> {
+impl<SC> ZKMGlobalRoundWitnessValues<SC>
+where
+    SC: zkm_pcs::WhirRing + zkm_pcs::StarkGenericConfig<Val = InnerVal, Challenge = InnerChallenge>,
+    SC::Pcs: zkm_pcs::ZeroCommitment<SC>,
+{
     /// A placeholder input with the shape of one global proof of `shape` on
     /// `machine`: the program built from it is the one that verifies a real
     /// global proof of that shape.
@@ -370,10 +371,7 @@ impl ZKMGlobalRoundWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseido
     /// # Panics
     /// When the shape's chips cannot fill its blocks
     /// ([`ZKMGlobalRoundShape::rows`]).
-    pub fn dummy<A>(
-        machine: &zkm_pcs::StarkMachine<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2, A>,
-        shape: &ZKMGlobalRoundShape,
-    ) -> Self
+    pub fn dummy<A>(machine: &zkm_pcs::StarkMachine<SC, A>, shape: &ZKMGlobalRoundShape) -> Self
     where
         A: MachineAir<InnerVal>,
     {
@@ -396,17 +394,38 @@ impl ZKMGlobalRoundWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseido
                 shape.chips.iter().map(|chip| GlobalView::<A>::name_in_slot(slot, chip)).collect()
             })
             .collect::<Vec<std::collections::BTreeSet<String>>>();
-        let proof = crate::dummy::dummy_global_jagged_shard_proof::<
-            InnerVal,
-            InnerChallenge,
-            GlobalView<A>,
-        >(
-            &views.iter().collect::<Vec<_>>(),
-            &view_rows,
-            machine.max_log_row_count(),
-            <zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2 as zkm_pcs::WhirRing>::WHIR_PROFILE,
-            &slots,
-        );
+        let blake3 = core::any::TypeId::of::<<SC as zkm_pcs::WhirRing>::WhirMmcs>()
+            == core::any::TypeId::of::<zkm_pcs::kb31_blake3::Blake3Mmcs>();
+        let profile = <SC as zkm_pcs::WhirRing>::WHIR_PROFILE;
+        let proof = if blake3 {
+            crate::dummy::dummy_global_jagged_shard_proof::<
+                InnerVal,
+                InnerChallenge,
+                GlobalView<A>,
+                zkm_pcs::kb31_blake3::Blake3Mmcs,
+                [u8; 32],
+            >(
+                &views.iter().collect::<Vec<_>>(),
+                &view_rows,
+                machine.max_log_row_count(),
+                profile,
+                &slots,
+            )
+        } else {
+            crate::dummy::dummy_global_jagged_shard_proof::<
+                InnerVal,
+                InnerChallenge,
+                GlobalView<A>,
+                zkm_pcs::jagged_pcs::JaggedMmcs,
+                [InnerVal; 8],
+            >(
+                &views.iter().collect::<Vec<_>>(),
+                &view_rows,
+                machine.max_log_row_count(),
+                profile,
+                &slots,
+            )
+        };
         let mut chip_information = machine
             .chips()
             .iter()
@@ -429,7 +448,7 @@ impl ZKMGlobalRoundWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseido
             .collect::<hashbrown::HashMap<_, _>>();
         Self {
             vk: StarkVerifyingKey {
-                commit: crate::fri::dummy_commit(),
+                commit: zkm_pcs::ZeroCommitment::<SC>::zero_commitment(machine.config().pcs()),
                 pc_start: InnerVal::ZERO,
                 chip_information,
                 chip_ordering,
@@ -460,10 +479,15 @@ impl<SC: zkm_pcs::StarkGenericConfig> ZKMGlobalRoundWitnessValues<SC> {
         let [proof] = self.proofs.as_slice() else {
             return None;
         };
-        let zkm_pcs::shard_level::shard_proof::EvaluationProof::Bundle(bundle) =
-            &proof.evaluation_proof
-        else {
-            return None;
+        let blocks: Vec<usize> = match &proof.evaluation_proof {
+            zkm_pcs::shard_level::shard_proof::EvaluationProof::Bundle(bundle) => {
+                bundle.whir_proof.batch_evaluations.iter().map(Vec::len).collect()
+            }
+            zkm_pcs::shard_level::shard_proof::EvaluationProof::Bytes(bytes) => {
+                let bundle = crate::shard_level_witness::blake3_whir_bundle_from_bytes(bytes)?;
+                bundle.whir_proof.batch_evaluations.iter().map(Vec::len).collect()
+            }
+            zkm_pcs::shard_level::shard_proof::EvaluationProof::Empty => return None,
         };
         let rounds = proof.preceding_rounds.len() + 1;
         let mut slots = vec![std::collections::BTreeSet::new(); rounds];
@@ -471,7 +495,6 @@ impl<SC: zkm_pcs::StarkGenericConfig> ZKMGlobalRoundWitnessValues<SC> {
             let (slot, chip) = GlobalView::<()>::slot_and_chip(view)?;
             slots.get_mut(slot)?.insert(chip.to_string());
         }
-        let blocks = bundle.whir_proof.batch_evaluations.iter().map(Vec::len).collect::<Vec<_>>();
         let shape =
             ZKMGlobalRoundShape { chips: slots.first()?.clone(), blocks: *blocks.first()?, rounds };
         (blocks.len() == rounds

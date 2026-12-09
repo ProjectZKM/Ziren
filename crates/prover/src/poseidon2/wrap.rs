@@ -1,6 +1,6 @@
 //! Shrink, wrap and the SNARK wrappers around the wrap proof.
 
-use crate::*;
+use crate::poseidon2::*;
 
 /// What a SNARK wrap of a shrink proof proves: the outer witness and its
 /// three public inputs.
@@ -357,7 +357,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         build_dir: &Path,
     ) -> Groth16Bn254Proof {
         let SnarkWrapInput { witness, vkey_hash, committed_values_digest, vk_root } =
-            snark_wrap_input(&proof, crate::build::zkm_imm_wrap_vk_mode());
+            snark_wrap_input(&proof, crate::poseidon2::build::zkm_imm_wrap_vk_mode());
 
         let prover = Groth16Bn254Prover::new();
         let proof = prover.prove(witness, build_dir.to_path_buf());

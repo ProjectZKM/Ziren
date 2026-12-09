@@ -318,9 +318,15 @@ pub trait TapeBackend: ProverBackend<MachineConfig, TapeAir> {
     fn word_devices(&self, cap_height: usize) -> Option<WordDevices<'_>>;
 
     /// The committed words `tape` computes over the public words `public` and `memory`,
-    /// the runtime's memory as four canonical coefficients per address: `held`, they stay on
+    /// the runtime's memory as five canonical coefficients per address: `held`, they stay on
     /// the device its word devices prove from, the host told how many there are.
-    fn witness(&self, tape: &Arc<WordTape>, public: &[u64], memory: &[u32], held: bool) -> LeafWitness;
+    fn witness(
+        &self,
+        tape: &Arc<WordTape>,
+        public: &[u64],
+        memory: &[u32],
+        held: bool,
+    ) -> LeafWitness;
 
     /// Makes the backend's device the calling thread's, before the thread proves on it.
     fn bind(&self) {}
@@ -377,9 +383,17 @@ impl TapeBackend for HostProver {
         None
     }
 
-    fn witness(&self, tape: &Arc<WordTape>, public: &[u64], memory: &[u32], held: bool) -> LeafWitness {
+    fn witness(
+        &self,
+        tape: &Arc<WordTape>,
+        public: &[u64],
+        memory: &[u32],
+        held: bool,
+    ) -> LeafWitness {
         assert!(!held, "the host holds no device words");
-        LeafWitness::Host(tape.evaluate(public, &|addr, coefficient| u64::from(memory[4 * addr + coefficient])))
+        LeafWitness::Host(
+            tape.evaluate(public, &|addr, coefficient| u64::from(memory[5 * addr + coefficient])),
+        )
     }
 
     fn rounds_table(
@@ -684,8 +698,8 @@ impl TapeMachine {
         backend: &dyn TapeBackend,
     ) -> Result<MachineProof, TapeMachineError> {
         let pk = self.pk.as_ref().ok_or(TapeMachineError::NoProvingKey)?;
-        let owned =
-            tracing::info_span!("main tables").in_scope(|| self.main_tables(values, public, backend));
+        let owned = tracing::info_span!("main tables")
+            .in_scope(|| self.main_tables(values, public, backend));
         let instances = ProverInstances::new(
             self.airs
                 .iter()

@@ -191,16 +191,12 @@ fn extend_cluster(base: &BTreeSet<String>, extra: &[&str]) -> BTreeSet<String> {
 #[must_use]
 pub fn build_mips_machine_shape() -> MachineShape {
     let preprocessed = set_from(preprocessed_chips());
-    let execution = extend_cluster(
-        &extend_cluster(&preprocessed, core_base_chips()),
-        memory_cluster_extras(),
-    );
+    let execution =
+        extend_cluster(&extend_cluster(&preprocessed, core_base_chips()), memory_cluster_extras());
     let plumbing =
         extend_cluster(&preprocessed, &["MemoryLocal", "SyscallCore", "SyscallPrecompile"]);
-    let families: Vec<BTreeSet<String>> = precompile_families()
-        .iter()
-        .map(|(_, extras)| extend_cluster(&plumbing, extras))
-        .collect();
+    let families: Vec<BTreeSet<String>> =
+        precompile_families().iter().map(|(_, extras)| extend_cluster(&plumbing, extras)).collect();
     let mut all = execution.clone();
     for family in families.iter() {
         all.extend(family.iter().cloned());
@@ -301,10 +297,7 @@ mod tests {
 
     #[test]
     fn machine_shape_has_expected_cluster_count() {
-        assert_eq!(
-            build_mips_machine_shape().chip_clusters.len(),
-            2 + precompile_families().len()
-        );
+        assert_eq!(build_mips_machine_shape().chip_clusters.len(), 2 + precompile_families().len());
     }
 
     /// A multi-shard run emits global-memory init and finalize events in

@@ -23,8 +23,8 @@ use zkm_recursion_core::{
 };
 
 use super::bits::{
-    cell_tuple, dense_padded, log_height_for, single_block, BitRows, Cell, ADDRESS_BITS, MEMORY,
-    WRITE,
+    cell_tuple, dense_padded, log_height_for, single_block, BitRows, Cell, ADDRESS_BITS,
+    BLOCK_BITS, MEMORY, WRITE,
 };
 use super::memory::cell_of;
 use crate::ext::{
@@ -232,7 +232,7 @@ impl PrefixSumAir {
             .iter()
             .zip(&self.outputs)
             .flat_map(|(event, outputs)| {
-                let fa = [event.new_field_acc.as_canonical_u32(), 0, 0, 0];
+                let fa = [event.new_field_acc.as_canonical_u32(), 0, 0, 0, 0];
                 [(cell_of(&event.new_acc), outputs[0].1), (fa, outputs[1].1)]
                     .into_iter()
                     .filter(|&(_, reads)| reads > 0)
@@ -349,10 +349,10 @@ impl<AB: MachineBuilder<F: BinaryBase>> Air<AB> for PrefixSumAir {
         }
         builder.assert_zero((below_p + AB::Expr::ONE) * diff[31].clone());
 
-        let block = |w: &ExtWord<AB::Var>| -> [AB::Expr; 4 * KB_BITS] {
+        let block = |w: &ExtWord<AB::Var>| -> [AB::Expr; BLOCK_BITS] {
             core::array::from_fn(|i| w[i / KB_BITS][i % KB_BITS].into())
         };
-        let new_acc: [AB::Expr; 4 * KB_BITS] =
+        let new_acc: [AB::Expr; BLOCK_BITS] =
             core::array::from_fn(|i| local.mul.out(i / KB_BITS)[i % KB_BITS].into());
         let reads = [
             (&prep_local.addr_x1, single_block::<AB>(&exprs::<AB, KB_BITS>(&local.x1))),

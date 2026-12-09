@@ -5,7 +5,7 @@ use core::array;
 use core::borrow::Borrow;
 use std::sync::Arc;
 
-use p3_field::extension::BinomialExtensionField;
+use p3_field::extension::QuinticTrinomialExtensionField;
 use p3_field::PrimeCharacteristicRing;
 use p3_koala_bear::{KoalaBear, Poseidon2InternalLayerKoalaBear};
 use p3_multi_stark::verify;
@@ -26,7 +26,7 @@ use zkm_recursion_core::{
     DIGEST_SIZE,
 };
 
-type EF = BinomialExtensionField<KoalaBear, 4>;
+type EF = QuinticTrinomialExtensionField<KoalaBear>;
 
 /// `n` additions and multiplications of operands read as hints, then a
 /// commitment to a digest of small constants.  The program is the same for

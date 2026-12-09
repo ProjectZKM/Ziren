@@ -4,7 +4,10 @@ use anyhow::Result;
 use num_bigint::BigUint;
 use p3_field::{PrimeCharacteristicRing, PrimeField};
 use p3_koala_bear::KoalaBear;
-use zkm_core_executor::{subproof::SubproofVerifier, ZKMReduceProof};
+use zkm_core_executor::{
+    subproof::{SubproofCompressedRing, SubproofCoreRing, SubproofVerifier},
+    ZKMReduceProof,
+};
 use zkm_primitives::{consts::WORD_SIZE, io::ZKMPublicValues};
 
 use crate::utils::koalabears_to_bn254;
@@ -24,8 +27,8 @@ use zkm_recursion_gnark_ffi::{
 
 use crate::{
     build::zkm_imm_wrap_vk_mode, components::ZKMProverComponents, types::RingDigests,
-    utils::is_root_public_values_valid, CompressedSC, CoreSC, HashableKey, OuterSC, ShrinkSC,
-    ZKMCoreProofData, ZKMProver, ZKMVerifyingKey,
+    utils::is_root_public_values_valid, CoreSC, HashableKey, OuterSC, ShrinkSC, ZKMCoreProofData,
+    ZKMProver, ZKMVerifyingKey,
 };
 
 #[derive(Error, Debug)]
@@ -248,7 +251,8 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         }
 
         let mut challenger = self.core_prover.machine().config().challenger();
-        let machine_proof = MachineProof { shard_proofs: proof.0.to_vec() };
+        let machine_proof =
+            MachineProof { shard_proofs: proof.0.to_vec(), global_proofs: proof.1.to_vec() };
         self.core_prover.machine().verify(&vk.vk, &machine_proof, &mut challenger)?;
 
         Ok(())
@@ -261,7 +265,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         vk: &ZKMVerifyingKey,
     ) -> Result<(), MachineVerificationError<OuterSC>> {
         let mut challenger = self.wrap_prover.machine().config().challenger();
-        let machine_proof = MachineProof { shard_proofs: vec![proof.proof.clone()] };
+        let machine_proof = MachineProof::from_shards(vec![proof.proof.clone()]);
 
         let wrap_vk = self.wrap_vk.get().expect("Wrap verifier key not set");
         self.wrap_prover.machine().verify(wrap_vk, &machine_proof, &mut challenger)?;
@@ -405,11 +409,11 @@ pub fn groth16_vk_hash(vk: &ZKMVerifyingKey) -> Result<BigUint> {
 impl<C: ZKMProverComponents> SubproofVerifier for ZKMProver<C> {
     fn verify_deferred_proof(
         &self,
-        _proof: &zkm_core_machine::reduce::ZKMReduceProof<CompressedSC>,
-        _vk: &zkm_pcs::StarkVerifyingKey<CoreSC>,
+        _proof: &zkm_core_machine::reduce::ZKMReduceProof<SubproofCompressedRing>,
+        _vk: &zkm_pcs::StarkVerifyingKey<SubproofCoreRing>,
         _vk_hash: [u32; 8],
         _committed_value_digest: [u32; 8],
-    ) -> Result<(), MachineVerificationError<CompressedSC>> {
+    ) -> Result<(), MachineVerificationError<SubproofCompressedRing>> {
         Err(MachineVerificationError::InvalidPublicValues(
             "deferred proofs are not supported by the binary compress",
         ))

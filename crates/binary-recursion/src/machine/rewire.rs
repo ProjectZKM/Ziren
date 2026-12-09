@@ -29,10 +29,10 @@ use core::borrow::{Borrow, BorrowMut};
 use p3_air::{Air, BaseAir, WindowAccess};
 use p3_binary_field::TowerLevel;
 use p3_bus::{BusActivation, BusDirection};
-use rayon::prelude::*;
 use p3_field::Field;
 use p3_matrix::dense::RowMajorMatrix;
 use p3_sumcheck::layout::Table;
+use rayon::prelude::*;
 use zkm_binary_stark::machine::bits::{
     dense_padded, log_height_for, packed_padded, padded_width, RowBits, MEMORY, WRITE,
 };
@@ -163,7 +163,8 @@ impl<const W: usize> RewireAir<W> {
                 let inputs = &op.inputs[..op.inputs.len().min(W)];
                 for (chunk, cells) in inputs.chunks(16).enumerate() {
                     let bytes = cells.iter().enumerate().fold(0u128, |acc, (k, &cell)| {
-                        acc | (u128::from(Program::cell_value(values, cell).to_repr() as u8) << (8 * k))
+                        acc | (u128::from(Program::cell_value(values, cell).to_repr() as u8)
+                            << (8 * k))
                     });
                     row.put(128 * chunk, bytes, 8 * cells.len());
                 }

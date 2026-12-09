@@ -115,10 +115,12 @@ pub struct ByteChip;
 #[must_use]
 pub fn byte_table<F: Field>() -> RowMajorMatrix<F> {
     let mut values = vec![F::ZERO; NUM_BYTE_ROWS * NUM_RECURSION_BYTE_PREPROCESSED_COLS];
-    for (row, cols) in values.chunks_exact_mut(NUM_RECURSION_BYTE_PREPROCESSED_COLS).enumerate() {
+    for (row, cols) in
+        values.as_chunks_mut::<NUM_RECURSION_BYTE_PREPROCESSED_COLS>().0.iter_mut().enumerate()
+    {
         let (b, c) = ((row >> 8) as u8, row as u8);
         let x = b ^ c;
-        let cols: &mut RecursionBytePreprocessedCols<F> = cols.borrow_mut();
+        let cols: &mut RecursionBytePreprocessedCols<F> = cols.as_mut_slice().borrow_mut();
         *cols = RecursionBytePreprocessedCols {
             b: F::from_u8(b),
             c: F::from_u8(c),

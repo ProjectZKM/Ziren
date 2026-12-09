@@ -98,11 +98,17 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Recursio
             RecursionAir::PrefixSumChecks(PrefixSumChecksChip),
             RecursionAir::PublicValues(PublicValuesChip),
         ]
-        .map(Chip::new)
         .into_iter()
+        .filter(|chip| {
+            SC::BLAKE3_RECURSION
+                || !matches!(chip, Self::Blake3Compress(_) | Self::FeltLimbs(_) | Self::Byte(_))
+        })
+        .map(Chip::new)
         .collect::<Vec<_>>();
         StarkMachine::new(config, chips, PROOF_MAX_NUM_PVS)
-            .with_recursion_pins(Some(zkm_pcs::jagged::RECURSION_PINS))
+            .with_recursion_pins(
+                zkm_pcs::jagged::RecursionPins::classes_for::<SC>().last().copied(),
+            )
             .with_max_log_row_count(RECURSION_MAX_LOG_ROW_COUNT)
     }
 
@@ -113,9 +119,6 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Recursio
             RecursionAir::BaseAlu(BaseAluChip),
             RecursionAir::ExtAlu(ExtAluChip),
             RecursionAir::Poseidon2Wide(Poseidon2WideChip::<DEGREE>),
-            RecursionAir::Blake3Compress(Blake3CompressChip),
-            RecursionAir::FeltLimbs(FeltLimbsChip),
-            RecursionAir::Byte(ByteChip),
             RecursionAir::Select(SelectChip),
             RecursionAir::PublicValues(PublicValuesChip),
         ]
@@ -138,9 +141,6 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Recursio
             RecursionAir::BaseAlu(BaseAluChip),
             RecursionAir::ExtAlu(ExtAluChip),
             RecursionAir::Poseidon2Wide(Poseidon2WideChip::<DEGREE>),
-            RecursionAir::Blake3Compress(Blake3CompressChip),
-            RecursionAir::FeltLimbs(FeltLimbsChip),
-            RecursionAir::Byte(ByteChip),
             RecursionAir::Select(SelectChip),
             RecursionAir::PublicValues(PublicValuesChip),
         ]
@@ -152,15 +152,12 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Recursio
 
     pub fn shrink_shape() -> RecursionShape {
         let shape: std::collections::BTreeMap<String, usize> = [
-            (Self::MemoryVar(MemoryVarChip::default()), 1 << 19),
+            (Self::MemoryVar(MemoryVarChip::default()), 1 << 18),
             (Self::Select(SelectChip), 1 << 18),
             (Self::MemoryConst(MemoryConstChip::default()), 1 << 17),
-            (Self::BaseAlu(BaseAluChip), 1 << 18),
-            (Self::ExtAlu(ExtAluChip), 1 << 19),
-            (Self::Poseidon2Wide(Poseidon2WideChip::<DEGREE>), 1 << 5),
-            (Self::Blake3Compress(Blake3CompressChip), 1 << 15),
-            (Self::FeltLimbs(FeltLimbsChip), 1 << 18),
-            (Self::Byte(ByteChip), NUM_BYTE_ROWS),
+            (Self::BaseAlu(BaseAluChip), 1 << 17),
+            (Self::ExtAlu(ExtAluChip), 1 << 15),
+            (Self::Poseidon2Wide(Poseidon2WideChip::<DEGREE>), 1 << 16),
             (Self::PublicValues(PublicValuesChip), 1 << PUB_VALUES_LOG_HEIGHT),
         ]
         .into_iter()
@@ -200,8 +197,14 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Recursio
             (Self::PrefixSumChecks(PrefixSumChecksChip), heights.prefix_sum_checks_events),
             (Self::PublicValues(PublicValuesChip), 1 << PUB_VALUES_LOG_HEIGHT),
         ]
+        .into_iter()
+        .filter(|(chip, _)| {
+            heights.blake3_compress_events > 0
+                || heights.felt_limbs_events > 0
+                || !matches!(chip, Self::Blake3Compress(_) | Self::FeltLimbs(_) | Self::Byte(_))
+        })
         .map(|(chip, height)| (chip.name(), height))
-        .to_vec()
+        .collect()
     }
 }
 

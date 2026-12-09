@@ -2,7 +2,7 @@
 //! recursion tree that reduces them to one proof, and the compress variants
 //! that select the configuration of that proof.
 
-use crate::*;
+use crate::poseidon2::*;
 
 #[cfg(feature = "zk")]
 pub mod zk;
@@ -10,7 +10,7 @@ pub mod zk;
 /// The configuration of a compressed proof: the recursion tree's
 /// ([`CompressedSC`]) or a compress variant's.  A compressed proof is one
 /// shard that publishes the root statement; a shrink names the configurations
-/// it takes ([`crate::ShrinkStrategy`]).
+/// it takes ([`crate::poseidon2::ShrinkStrategy`]).
 pub trait CompressedConfig: StarkGenericConfig {}
 
 impl CompressedConfig for CompressedSC {}
@@ -68,14 +68,14 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
 enum RecursionJob {
     /// A node below the root, with its traces under the compress machine.
     Node {
-        range: crate::compress_tree::ShardRange,
+        range: crate::poseidon2::compress_tree::ShardRange,
         program: Arc<RecursionProgram<KoalaBear>>,
         record: ExecutionRecord<KoalaBear>,
         traces: zkm_pcs::Traces<KoalaBear>,
     },
     /// The root. The root prover generates the traces from the record.
     Root {
-        range: crate::compress_tree::ShardRange,
+        range: crate::poseidon2::compress_tree::ShardRange,
         program: Arc<RecursionProgram<KoalaBear>>,
         record: ExecutionRecord<KoalaBear>,
     },
@@ -466,22 +466,25 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 _ => 0,
             })
             .sum();
-        let mut ranges =
-            crate::compress_tree::ProofRangeAllocator::with_global_rounds(global_rounds as u64);
-        let first_layer_inputs: Vec<(crate::compress_tree::ShardRange, ZKMCircuitWitness)> =
-            first_layer_inputs
-                .into_iter()
-                .map(|input| {
-                    let range = match &input {
-                        ZKMCircuitWitness::DeferredJagged(_) => ranges.deferred(),
-                        ZKMCircuitWitness::GlobalJagged(input) => {
-                            ranges.global_rounds(input.rounds() as u64)
-                        }
-                        _ => ranges.core(),
-                    };
-                    (range, input)
-                })
-                .collect();
+        let mut ranges = crate::poseidon2::compress_tree::ProofRangeAllocator::with_global_rounds(
+            global_rounds as u64,
+        );
+        let first_layer_inputs: Vec<(
+            crate::poseidon2::compress_tree::ShardRange,
+            ZKMCircuitWitness,
+        )> = first_layer_inputs
+            .into_iter()
+            .map(|input| {
+                let range = match &input {
+                    ZKMCircuitWitness::DeferredJagged(_) => ranges.deferred(),
+                    ZKMCircuitWitness::GlobalJagged(input) => {
+                        ranges.global_rounds(input.rounds() as u64)
+                    }
+                    _ => ranges.core(),
+                };
+                (range, input)
+            })
+            .collect();
         let full_range = ranges.full_range();
 
         let span = tracing::Span::current().clone();
@@ -489,7 +492,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             let _span = span.enter();
 
             let (input_tx, input_rx) =
-                sync_channel::<(crate::compress_tree::ShardRange, ZKMCircuitWitness)>(
+                sync_channel::<(crate::poseidon2::compress_tree::ShardRange, ZKMCircuitWitness)>(
                     opts.recursion_opts.checkpoints_channel_capacity,
                 );
             let input_tx = Arc::new(Mutex::new(input_tx));
@@ -538,7 +541,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             }
 
             let (proofs_tx, proofs_rx) = sync_channel::<(
-                crate::compress_tree::ShardRange,
+                crate::poseidon2::compress_tree::ShardRange,
                 StarkVerifyingKey<InnerSC>,
                 ShardProof<InnerSC>,
             )>(num_first_layer_inputs * 2);
@@ -571,7 +574,8 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 s.spawn(move || -> Result<(), VkNotAllowed> {
                     let _span = span.enter();
                     type Item = (StarkVerifyingKey<InnerSC>, ShardProof<InnerSC>);
-                    let mut tree = crate::compress_tree::CompressTree::<Item>::new(batch_size);
+                    let mut tree =
+                        crate::poseidon2::compress_tree::CompressTree::<Item>::new(batch_size);
                     let mut in_flight = num_first_layer_inputs;
                     loop {
                         let received = { proofs_rx.lock().unwrap().recv() };
@@ -583,10 +587,11 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                         let reduction =
                             tree.insert(range, (vk, proof), in_flight, Some(full_range));
                         let (run, is_complete) = match reduction {
-                            crate::compress_tree::Reduction::Emit { proofs, is_complete } => {
-                                (proofs, is_complete)
-                            }
-                            crate::compress_tree::Reduction::Wait => continue,
+                            crate::poseidon2::compress_tree::Reduction::Emit {
+                                proofs,
+                                is_complete,
+                            } => (proofs, is_complete),
+                            crate::poseidon2::compress_tree::Reduction::Wait => continue,
                         };
                         let next_range = run.range();
 
@@ -674,7 +679,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
     /// for a node below the root, its traces under the compress machine.
     fn execute_and_generate_traces(
         &self,
-        range: crate::compress_tree::ShardRange,
+        range: crate::poseidon2::compress_tree::ShardRange,
         is_root: bool,
         program: Arc<RecursionProgram<KoalaBear>>,
         witness_stream: Vec<zkm_recursion_core::air::Block<KoalaBear>>,
@@ -743,7 +748,11 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         &self,
         job: RecursionJob,
         opts: ZKMProverOpts,
-    ) -> (crate::compress_tree::ShardRange, StarkVerifyingKey<InnerSC>, ShardProof<InnerSC>) {
+    ) -> (
+        crate::poseidon2::compress_tree::ShardRange,
+        StarkVerifyingKey<InnerSC>,
+        ShardProof<InnerSC>,
+    ) {
         let (range, program, record, traces) = match job {
             RecursionJob::Root { range, program, record } => {
                 let (vk, proof) = self.prove_root_node(&program, record, opts);

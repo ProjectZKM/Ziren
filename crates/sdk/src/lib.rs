@@ -661,26 +661,36 @@ mod tests {
         use p3_koala_bear::KoalaBear;
         use zkm_pcs::{shard_level::shard_proof::JaggedShardProof, ShardProof, StarkVerifyingKey};
 
+        use zkm_core_executor::subproof::{SubproofCompressedRing, SubproofCoreRing};
+
         let client = ProverClient::mock();
-        let (pk, vk) = client.setup(test_artifacts::FIBONACCI_ELF);
-        let proof = zkm_core_executor::ZKMReduceProof::<zkm_prover::CompressedSC> {
+        let (pk, _) = client.setup(test_artifacts::FIBONACCI_ELF);
+        let proof = zkm_core_executor::ZKMReduceProof::<SubproofCompressedRing> {
             vk: StarkVerifyingKey {
-                commit: zkm_pcs::ZeroCommitment::<zkm_prover::CompressedSC>::zero_commitment(
-                    zkm_pcs::StarkGenericConfig::pcs(&zkm_prover::CompressedSC::default()),
+                commit: zkm_pcs::ZeroCommitment::<SubproofCompressedRing>::zero_commitment(
+                    zkm_pcs::StarkGenericConfig::pcs(&SubproofCompressedRing::default()),
                 ),
                 pc_start: KoalaBear::ZERO,
                 chip_information: vec![],
                 chip_ordering: Default::default(),
-                initial_global_cumulative_sum: zkm_pcs::septic_digest::SepticDigest::zero(),
             },
             proof: ShardProof {
                 public_values: vec![],
                 jagged_shard_proof: Box::new(JaggedShardProof::empty([KoalaBear::ZERO; 8], 0)),
+                global_chain_lane: 0,
             },
         };
         let mut stdin = ZKMStdin::new();
         stdin.write(&10u32);
-        stdin.write_proof(proof, vk.vk.clone());
+        let vk = StarkVerifyingKey {
+            commit: zkm_pcs::ZeroCommitment::<SubproofCoreRing>::zero_commitment(
+                zkm_pcs::StarkGenericConfig::pcs(&SubproofCoreRing::default()),
+            ),
+            pc_start: KoalaBear::ZERO,
+            chip_information: vec![],
+            chip_ordering: Default::default(),
+        };
+        stdin.write_proof(proof, vk);
         let err = client.prove(&pk, stdin).compressed().run().unwrap_err();
         assert!(err.to_string().contains("deferred proofs are not supported"), "{err}");
     }

@@ -20,7 +20,8 @@ use zkm_recursion_core::{
 
 use super::alu_base::{fill_prep, AluFlags, AluPrep, NUM_ALU_PREP_COLS};
 use super::bits::{
-    cell_tuple, dense_padded, log_height_for, BitRows, Cell, ADDRESS_BITS, MEMORY, WRITE,
+    cell_tuple, dense_padded, log_height_for, BitRows, Cell, ADDRESS_BITS, BLOCK_BITS, MEMORY,
+    WRITE,
 };
 use super::memory::cell_of;
 use crate::ext::{
@@ -248,7 +249,7 @@ impl ExtAluAir {
                 Some((event, &direct)) => {
                     (cell_of(&event.in1), cell_of(&event.in2), cell_of(&event.out), direct)
                 }
-                None => ([0; 4], [0; 4], [0; 4], true),
+                None => ([0; EXT_DEGREE], [0; EXT_DEGREE], [0; EXT_DEGREE], true),
             };
             let mut requests = Vec::new();
             fill_row(self.kind, in1, in2, out, direct, &mut row, &mut requests);
@@ -390,17 +391,15 @@ impl<AB: MachineBuilder<F: BinaryBase>> Air<AB> for ExtAluAir {
             ExtAluKind::Mul => {
                 let cols: &ExtAluMulRow<AB::Var> = row[..NUM_EXT_ALU_MUL_COLS].borrow();
                 eval_ext_mul(builder, &x, &y, &cols.mul, prep_local.binds_mul.into());
-                for k in 0..EXT_DEGREE {
-                    for i in 0..KB_BITS {
-                        builder
-                            .when(prep_local.binds_mul)
-                            .assert_eq(cols.mul.out(k)[i], local.z[k][i]);
+                for (k, coefficient) in local.z.iter().enumerate() {
+                    for (&product_bit, &result_bit) in cols.mul.out(k).iter().zip(coefficient) {
+                        builder.when(prep_local.binds_mul).assert_eq(product_bit, result_bit);
                     }
                 }
             }
         }
 
-        let block = |w: &ExtWord<AB::Var>| -> [AB::Expr; 4 * KB_BITS] {
+        let block = |w: &ExtWord<AB::Var>| -> [AB::Expr; BLOCK_BITS] {
             core::array::from_fn(|i| w[i / KB_BITS][i % KB_BITS].into())
         };
         builder.declare_bus(

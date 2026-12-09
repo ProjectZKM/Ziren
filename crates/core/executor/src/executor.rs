@@ -3505,9 +3505,10 @@ impl<'a> Executor<'a> {
         }
     }
 
-    #[inline]
     /// Whether [`Self::inc_shard_if_need`] would close the shard right now,
     /// without closing it. Mirrors the limits it tests.
+    #[cfg(all(target_arch = "x86_64", target_os = "linux"))]
+    #[inline]
     pub(crate) fn shard_limit_due(&self) -> bool {
         let cpu_exit = self.max_syscall_cycles + self.state.clk >= self.shard_size;
         let clk_exit = self.state.clk + self.max_syscall_cycles + MemoryAccessPosition::HI as u32

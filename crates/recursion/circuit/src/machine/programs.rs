@@ -16,6 +16,7 @@
 
 use p3_koala_bear::KoalaBear;
 use zkm_pcs::air::MachineAir;
+use zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2Compress;
 use zkm_pcs::StarkMachine;
 use zkm_primitives::types::RecursionProgramType;
 use zkm_recursion_compiler::circuit::AsmCompiler;
@@ -56,12 +57,7 @@ where
     let builder_span = tracing::debug_span!("build normalize program").entered();
     let mut builder = Builder::<InnerConfig>::new(RecursionProgramType::Core);
     let input_var = input.read(&mut builder);
-    verify_core_jagged::<InnerConfig, SC, A>(
-        &mut builder,
-        input_var,
-        machine,
-        max_log_row_count,
-    );
+    verify_core_jagged::<InnerConfig, SC, A>(&mut builder, input_var, machine, max_log_row_count);
     let operations = builder.into_operations();
     builder_span.exit();
 
@@ -75,18 +71,27 @@ where
 /// Build the global-round program: verifies the global proofs of consecutive
 /// global rounds of the core machine and emits [`RecursionPublicValues`] that
 /// step the global hash chain backwards over the rounds they open.
-pub fn build_global_round_program<A>(
-    machine: &StarkMachine<KoalaBearPoseidon2, A>,
-    input: &super::global_jagged::ZKMGlobalRoundWitnessValues<KoalaBearPoseidon2>,
+pub fn build_global_round_program<SC, A>(
+    machine: &StarkMachine<SC, A>,
+    input: &super::global_jagged::ZKMGlobalRoundWitnessValues<SC>,
     max_log_row_count: usize,
 ) -> RecursionProgram<KoalaBear>
 where
+    SC: crate::KoalaBearFriParametersVariable<InnerConfig, Val = KoalaBear>
+        + crate::hash::FieldHasherVariable<InnerConfig>
+        + crate::hash::FieldHasher<KoalaBear>,
+    <SC as crate::hash::FieldHasherVariable<InnerConfig>>::DigestVariable:
+        IntoIterator<Item = zkm_recursion_compiler::ir::Felt<KoalaBear>>,
+    super::global_jagged::ZKMGlobalRoundWitnessValues<SC>: Witnessable<
+        InnerConfig,
+        WitnessVariable = super::global_jagged::ZKMGlobalRoundWitnessVariable<InnerConfig, SC>,
+    >,
     A: MachineAir<KoalaBear>,
 {
     let builder_span = tracing::debug_span!("build global round program").entered();
     let mut builder = Builder::<InnerConfig>::new(RecursionProgramType::Core);
     let input_var = input.read(&mut builder);
-    super::global_jagged::verify_global_round_jagged::<InnerConfig, KoalaBearPoseidon2, A>(
+    super::global_jagged::verify_global_round_jagged::<InnerConfig, SC, A>(
         &mut builder,
         input_var,
         machine,
@@ -127,10 +132,7 @@ where
         IntoIterator<Item = zkm_recursion_compiler::ir::Felt<KoalaBear>>,
     ZKMCompressWitnessValues<SC>: Witnessable<
         InnerConfig,
-        WitnessVariable = super::compress_jagged::ZKMCompressWitnessVariable<
-            InnerConfig,
-            SC,
-        >,
+        WitnessVariable = super::compress_jagged::ZKMCompressWitnessVariable<InnerConfig, SC>,
     >,
     A: MachineAir<KoalaBear>
         + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>>,
@@ -173,10 +175,7 @@ where
         IntoIterator<Item = zkm_recursion_compiler::ir::Felt<KoalaBear>>,
     ZKMDeferredWitnessValues<SC>: Witnessable<
         InnerConfig,
-        WitnessVariable = super::deferred_jagged::ZKMDeferredWitnessVariable<
-            InnerConfig,
-            SC,
-        >,
+        WitnessVariable = super::deferred_jagged::ZKMDeferredWitnessVariable<InnerConfig, SC>,
     >,
     A: MachineAir<KoalaBear>
         + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>>,
@@ -224,9 +223,7 @@ where
         WitnessVariable = super::wrap::ZKMWrapWitnessVariable<InnerConfig, SC>,
     >,
     A: MachineAir<KoalaBear>
-        + for<'b> p3_air::Air<
-            crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>,
-        >,
+        + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>>,
 {
     build_wrap_program_for::<SC, A>(
         machine,
@@ -249,9 +246,7 @@ pub fn build_binary_basefold_program<A>(
 ) -> RecursionProgram<KoalaBear>
 where
     A: MachineAir<KoalaBear>
-        + for<'b> p3_air::Air<
-            crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>,
-        >,
+        + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>>,
 {
     let (vk, _) = input.vks_and_proofs.first().expect("the binary stage verifies one proof");
     build_wrap_program_for::<zkm_pcs::KoalaBearBlake3, A>(

@@ -361,11 +361,9 @@ pub enum WhirProfile {
     /// ([`compress_whir_config`]).  Every parameter can be set for a different
     /// security requirement.
     Compress,
-    /// The schedule of the Blake3 ring, the shrink proof the binary stage
-    /// verifies: a low first rate, unique-decoding query accounting and no
-    /// folding or query grind ([`blake3_whir_config`]).  Its prover is the
-    /// host, where a grind is a serial Blake3 search, and its verifier is a
-    /// Blake3 table over bits, where a query is cheap and a grind is not.
+    /// The schedule of the Blake3 core ring. Its first oracle uses unique
+    /// decoding and later oracles can use the Johnson bound
+    /// ([`blake3_whir_config`]).
     Blake3,
     /// The core schedule at the starting rate `2^-2`, for the shrink proof,
     /// whose verifier is the wrap program ([`shrink_whir_config`]).
@@ -391,7 +389,7 @@ impl WhirProfile {
     /// commitment in separate proofs then speak of the same table, which a
     /// Johnson-bound first round does not give.
     pub const fn unique_decoding(self) -> bool {
-        matches!(self, Self::Core | Self::Shrink)
+        matches!(self, Self::Core | Self::Shrink | Self::Blake3)
     }
 
     /// Is this the zk compress configuration's profile, whose opening hides the cells
@@ -446,9 +444,8 @@ pub fn blake3_batch_grinding_bits() -> usize {
     crate::params::env_usize("ZIREN_BLAKE3_BATCH_GRINDING_BITS", 14)
 }
 
-/// The Johnson-bound multiplicity the core schedule counts queries with
-/// (BCHKS25, Theorem 4.2, as the compress schedule); zero selects the
-/// unique-decoding count.  Two keeps the folding grinds at 15-23 bits.
+/// The Johnson-bound multiplicity for later oracles in the Blake3 schedule.
+/// Zero keeps those oracles in the unique-decoding regime as well.
 pub fn blake3_johnson_m() -> usize {
     crate::params::env_usize("ZIREN_BLAKE3_JOHNSON_M", 2)
 }
@@ -470,9 +467,9 @@ pub fn blake3_stratified_queries() -> bool {
 }
 
 /// The schedule of the Blake3 ring at stacking height `lsh`: the compress
-/// schedule's folds and first rate, query counts solved to the per-component
-/// target under the Johnson bound ([`blake3_johnson_m`]) with the folding
-/// grinds that accounting needs, and an optional query grind.
+/// schedule's folds and first rate. The first oracle uses unique decoding so
+/// the shard proof and global proof bind the same committed table. Later
+/// oracles use [`blake3_johnson_m`] to solve their queries and folding grinds.
 ///
 /// The verifier of this schedule is the binary stage's leaf circuit, where
 /// every query costs Merkle paths of Blake3 compressions over bits and the
@@ -497,28 +494,25 @@ pub fn blake3_whir_config(lsh: usize) -> WhirConfig {
     let mut config = whir_config_for_fold_schedule(lsh, &folds, rem);
     config.starting_log_inv_rate = rate;
     let num_rounds = config.round_parameters.len();
-    let m = blake3_johnson_m();
+    let later_m = blake3_johnson_m();
+    let round_m = |r| if r == 0 { 0 } else { later_m };
     let pow = blake3_query_grinding_bits();
     let target = per_component_target_bits();
     let mut log_dim = lsh;
     for (r, rp) in config.round_parameters.iter_mut().enumerate() {
+        let m = round_m(r);
         rp.log_inv_rate = rate + 3 * (r + 1);
         rp.num_queries = min_queries_johnson_for_target(rate + 3 * r, pow, m, target);
         rp.queries_pow_bits = pow;
         rp.ood_samples = 2;
         rp.pow_bits = (1..=rp.folding_factor)
-            .map(|s| {
-                if m == 0 {
-                    0
-                } else {
-                    fold_grinding_bits_for_target(rate + 3 * r, log_dim - s, m, target)
-                }
-            })
+            .map(|s| fold_grinding_bits_for_target(rate + 3 * r, log_dim - s, m, target))
             .collect();
         log_dim -= rp.folding_factor;
     }
+    let final_oracle = num_rounds - 1;
     config.final_queries =
-        min_queries_johnson_for_target(rate + 3 * (num_rounds - 1), pow, m, target);
+        min_queries_johnson_for_target(rate + 3 * final_oracle, pow, round_m(final_oracle), target);
     config.final_pow_bits = pow;
     config.batch_pow_bits = blake3_batch_grinding_bits();
     config.stratified_queries = blake3_stratified_queries();
@@ -1247,15 +1241,16 @@ mod tests {
         }
     }
 
-    /// The same for the core Blake3 schedule, under its own multiplicity: the final
-    /// queries open the oracle the second-to-last round committed.
+    /// The first Blake3 oracle must meet the unique-decoding target because
+    /// each global round is opened by both a shard proof and a global proof.
     #[test]
-    fn blake3_query_counts_are_the_johnson_minimum() {
+    fn blake3_query_counts_use_unique_decoding_on_the_first_oracle() {
         let m = blake3_johnson_m();
         for lsh in [16usize, 19, 21] {
             let config = blake3_whir_config(lsh);
-            check_query_counts(&format!("blake3 lsh {lsh}"), &config, |_| m);
-            check_fold_grinding(&format!("blake3 lsh {lsh}"), lsh, &config, |_| m);
+            let oracle_m = |r| if r == 0 { 0 } else { m };
+            check_query_counts(&format!("blake3 lsh {lsh}"), &config, oracle_m);
+            check_fold_grinding(&format!("blake3 lsh {lsh}"), lsh, &config, oracle_m);
         }
     }
 

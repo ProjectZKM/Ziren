@@ -496,7 +496,8 @@ impl Builder {
         list.sort_by_key(|(_, t)| std::cmp::Reverse(t.instances * t.words.max(1)));
         let total: usize = list.iter().map(|(_, t)| t.instances * t.words).sum();
         let reads: usize = list.iter().map(|(_, t)| t.instances * t.imports).sum();
-        let singles: usize = list.iter().filter(|(_, t)| t.instances == 1).map(|(_, t)| t.words).sum();
+        let singles: usize =
+            list.iter().filter(|(_, t)| t.instances == 1).map(|(_, t)| t.words).sum();
         tracing::info!(
             "template census{}: {gadgets} gadgets, {} templates, {total} owned words ({unowned} unowned), {reads} imported reads, {ports} port copies; templates of one instance: {} holding {singles} words",
             if positional { " positional" } else { "" },
@@ -518,10 +519,16 @@ impl Builder {
         if let Some(path) = dump {
             let mut out = String::new();
             for (code, t) in &list {
-                let digest = blake3::hash(&code.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>());
+                let digest =
+                    blake3::hash(&code.iter().flat_map(|x| x.to_le_bytes()).collect::<Vec<_>>());
                 out.push_str(&format!(
                     "{}\t{}\t{}\t{}\t{}\t{}\n",
-                    &digest.to_hex()[..16], t.kind, t.instances, t.words, t.imports, t.constants
+                    &digest.to_hex()[..16],
+                    t.kind,
+                    t.instances,
+                    t.words,
+                    t.imports,
+                    t.constants
                 ));
             }
             let mode = if positional { "positional" } else { "shared" };
@@ -844,8 +851,7 @@ impl Builder {
         let mul = self
             .mul
             .relations(|[left, right, lo, hi]| IntegerMulConstraint::new(left, right, lo, hi));
-        let system =
-            ConstraintSystem::new(self.public.len(), self.witness.len(), zero, and, mul)?;
+        let system = ConstraintSystem::new(self.public.len(), self.witness.len(), zero, and, mul)?;
         Ok(Built {
             system,
             public: self.public.into_iter().map(Word64::new).collect(),

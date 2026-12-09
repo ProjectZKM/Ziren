@@ -11,7 +11,7 @@ use p3_matrix::dense::RowMajorMatrix;
 use p3_sumcheck::layout::Table;
 use zkm_derive::AlignedBorrow;
 use zkm_recursion_core::air::Block;
-use zkm_recursion_core::runtime::instruction::{HintBitsInstr, HintExt2FeltsInstr, HintInstr};
+use zkm_recursion_core::runtime::instruction::{HintBitsInstr, HintInstr};
 use zkm_recursion_core::{ExecutionRecord, Instruction, MemAccessKind, MemInstr, RecursionProgram};
 
 use super::bits::{
@@ -217,11 +217,8 @@ impl MemoryVarAir {
                 | Instruction::HintBits(HintBitsInstr { output_addrs_mults, .. }) => {
                     output_addrs_mults.as_slice().iter().chain(&[])
                 }
-                Instruction::HintExt2Felts(HintExt2FeltsInstr { output_addrs_mults, .. }) => {
-                    output_addrs_mults.as_slice().iter().chain(&[])
-                }
-                Instruction::HintAddCurve(instr) => {
-                    instr.output_x_addrs_mults.iter().chain(&instr.output_y_addrs_mults)
+                Instruction::HintExt2Felts(instr) => {
+                    instr.output_addrs_mults.as_slice().iter().chain(&[])
                 }
                 _ => [].iter().chain(&[]),
             })

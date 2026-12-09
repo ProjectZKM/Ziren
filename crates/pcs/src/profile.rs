@@ -146,6 +146,11 @@ pub fn transcript_profile() -> alloc::vec::Vec<ProfileEntry> {
 /// KoalaBear element; splitting rather than reducing keeps distinct values
 /// distinct.
 pub fn transcript_profile_digest() -> [JaggedVal; 8] {
+    profile_digest(true)
+}
+
+/// The published Poseidon2 map predates the Blake3 schedule and query flag.
+fn profile_digest(binary: bool) -> [JaggedVal; 8] {
     let perm: crate::kb31_poseidon2::InnerPerm = zkm_primitives::poseidon2_init();
     let hasher = crate::kb31_poseidon2::InnerHash::new(perm);
 
@@ -158,23 +163,19 @@ pub fn transcript_profile_digest() -> [JaggedVal; 8] {
         push_u64(&mut felts, *value);
     }
 
-    absorb_whir_config(
-        &mut felts,
-        &crate::whir::jagged::core_whir_config(DEFAULT_LOG_STACKING_HEIGHT as usize),
-    );
-    absorb_whir_config(
-        &mut felts,
-        &crate::whir::jagged::compress_whir_config(DEFAULT_LOG_STACKING_HEIGHT as usize),
-    );
-    felts.push(JaggedVal::from_usize(crate::jagged::RecursionPins::ROOT_CLASS));
-    absorb_whir_config(
-        &mut felts,
-        &crate::whir::jagged::shrink_whir_config(DEFAULT_LOG_STACKING_HEIGHT as usize),
-    );
-    absorb_whir_config(
-        &mut felts,
-        &crate::whir::jagged::wrap_whir_config(DEFAULT_LOG_STACKING_HEIGHT as usize),
-    );
+    use crate::whir::jagged::*;
+    let lsh = DEFAULT_LOG_STACKING_HEIGHT as usize;
+    absorb_whir_config(&mut felts, &core_whir_config(lsh), binary);
+    let root_class = if binary {
+        absorb_whir_config(&mut felts, &blake3_whir_config(lsh), true);
+        crate::jagged::BLAKE3_ROOT_CLASS
+    } else {
+        crate::jagged::RecursionPins::ROOT_CLASS
+    };
+    absorb_whir_config(&mut felts, &compress_whir_config(lsh), binary);
+    felts.push(JaggedVal::from_usize(root_class));
+    absorb_whir_config(&mut felts, &shrink_whir_config(lsh), binary);
+    absorb_whir_config(&mut felts, &wrap_whir_config(lsh), binary);
 
     hasher.hash_iter(felts)
 }
@@ -210,7 +211,11 @@ fn push_usizes(felts: &mut Vec<JaggedVal>, values: &[usize]) {
 /// Every field of a WHIR configuration that the transcript depends on: the
 /// starting domain and rate, the OOD counts, the fold schedule, the per-round
 /// query and proof-of-work counts, and the final round.
-fn absorb_whir_config(felts: &mut Vec<JaggedVal>, cfg: &crate::whir::config::WhirConfig) {
+fn absorb_whir_config(
+    felts: &mut Vec<JaggedVal>,
+    cfg: &crate::whir::config::WhirConfig,
+    binary: bool,
+) {
     let crate::whir::config::WhirConfig {
         starting_ood_samples,
         starting_log_inv_rate,
@@ -255,17 +260,24 @@ fn absorb_whir_config(felts: &mut Vec<JaggedVal>, cfg: &crate::whir::config::Whi
     push_u64(felts, *final_pow_bits as u64);
     push_usizes(felts, final_folding_pow_bits);
     push_u64(felts, *batch_pow_bits as u64);
-    push_u64(felts, u64::from(*stratified_queries));
+    if binary || *stratified_queries {
+        push_u64(felts, u64::from(*stratified_queries));
+    }
 }
 
 /// The profile digest as a lowercase hex string, for logs, deployment metadata
 /// and cross-process comparison.
 #[must_use]
 pub fn transcript_profile_digest_hex() -> alloc::string::String {
+    digest_hex(transcript_profile_digest())
+}
+
+/// Encode the profile using the same field order as the bundled VK map.
+fn digest_hex(digest: [JaggedVal; 8]) -> alloc::string::String {
     use core::fmt::Write;
     use p3_field::PrimeField32;
     let mut s = alloc::string::String::with_capacity(64);
-    for f in transcript_profile_digest() {
+    for f in digest {
         let _ = write!(s, "{:08x}", f.as_canonical_u32());
     }
     s
@@ -306,7 +318,16 @@ impl std::error::Error for ProfileMismatch {}
 /// where the same mismatch found later is every proof failing for a reason
 /// that mentions none of this.
 pub fn check_peer_profile(peer: &str) -> Result<(), ProfileMismatch> {
-    let ours = transcript_profile_digest_hex();
+    compare_profile(peer, transcript_profile_digest_hex())
+}
+
+/// Check the Poseidon2 VK map against its original transcript encoding.
+pub fn check_poseidon2_profile(peer: &str) -> Result<(), ProfileMismatch> {
+    compare_profile(peer, digest_hex(profile_digest(false)))
+}
+
+/// Compare a stored fingerprint with the selected protocol.
+fn compare_profile(peer: &str, ours: alloc::string::String) -> Result<(), ProfileMismatch> {
     if peer.eq_ignore_ascii_case(&ours) {
         Ok(())
     } else {
@@ -330,9 +351,15 @@ mod tests {
     fn profile_digest_is_pinned() {
         assert_eq!(
             transcript_profile_digest_hex(),
-            "6d8c47961d9a29bf2353a46b137cf7c05d3430815bc8c4fd40eadc4b618ff1ed",
+            "0f81394a3bed3ee2063758024ff8ae57339946e62d3b2f3a503818f22bf33076",
             "the transcript profile changed -- see this test's documentation",
         );
+    }
+
+    #[test]
+    fn poseidon2_profile_matches_the_published_schedule() {
+        check_poseidon2_profile("43b859fc7a41af3177b0fac817f4c04c71d89ea03baf69293f3839cf5367718d")
+            .unwrap();
     }
 
     /// Two entries that swap values must not produce the same digest: the name
@@ -432,7 +459,7 @@ mod tests {
         let base = crate::whir::jagged::core_whir_config(DEFAULT_LOG_STACKING_HEIGHT as usize);
         let absorbed = |cfg: &crate::whir::config::WhirConfig| -> Vec<JaggedVal> {
             let mut f = Vec::new();
-            absorb_whir_config(&mut f, cfg);
+            absorb_whir_config(&mut f, cfg, true);
             f
         };
         let honest = absorbed(&base);
