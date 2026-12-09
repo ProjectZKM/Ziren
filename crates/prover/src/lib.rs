@@ -139,7 +139,7 @@ pub use zkm_pcs::shrink::{Blake3Suite, CompactShrink, HashSuite, Keccak256Suite,
 pub mod shrink;
 #[cfg(feature = "zk")]
 pub use compress::zk::{zk_compress_prover, ZkCompress, ZkCompressSC};
-pub use compress::CompressVariant;
+pub use compress::{CompressVariant, CompressedRing};
 #[cfg(feature = "compact-shrink")]
 pub use shrink::{compact_shrink_prover, CompactShrinkStrategy};
 pub use shrink::{NativeShrink, ShrinkStrategy};

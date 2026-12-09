@@ -1,11 +1,12 @@
-//! Select a shrink strategy for a native compressed recursion proof.
+//! Select a shrink strategy for a compressed proof.
 //!
 //! [`NativeShrink`] preserves the existing frozen shape and BN254 wrap path.
 //! Optional compact strategies prove the same child-verification computation
 //! with a different output PCS/transcript; they are not implicitly wrappable.
 
 use crate::{
-    components::ZKMProverComponents, CompressedSC, ShrinkSC, ZKMProver, ZKMRecursionProverError,
+    components::ZKMProverComponents, CompressedRing, CompressedSC, ShrinkSC, ZKMProver,
+    ZKMRecursionProverError,
 };
 use zkm_core_executor::ZKMReduceProof;
 use zkm_pcs::{StarkGenericConfig, ZKMProverOpts};
@@ -19,15 +20,16 @@ pub use compact::compact_shrink_prover;
 
 /// Selects an output proof configuration and its proving implementation.
 ///
-/// Implementations must prove verification of the native compressed input,
-/// preserving its key admission and application/public-value statement. Merely
-/// converting proof elements or relabeling a proof is not a shrink strategy.
-pub trait ShrinkStrategy {
+/// Implementations must prove verification of the compressed input of ring
+/// `In` (the compress root by default), preserving its key admission and
+/// application/public-value statement. Merely converting proof elements or
+/// relabeling a proof is not a shrink strategy.
+pub trait ShrinkStrategy<In: CompressedRing = CompressedSC> {
     type Config: StarkGenericConfig;
 
     fn shrink<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
+        reduced_proof: ZKMReduceProof<In>,
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError>;
 }
@@ -101,7 +103,17 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         reduced_proof: ZKMReduceProof<CompressedSC>,
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<T::Config>, ZKMRecursionProverError> {
-        T::shrink(self, reduced_proof, opts)
+        self.shrink_compressed_with::<T, CompressedSC>(reduced_proof, opts)
+    }
+
+    /// Prove verification of a compressed proof of any ring `In` that the
+    /// strategy `T` takes.
+    pub fn shrink_compressed_with<T: ShrinkStrategy<In>, In: CompressedRing>(
+        &self,
+        proof: ZKMReduceProof<In>,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<T::Config>, ZKMRecursionProverError> {
+        T::shrink(self, proof, opts)
     }
 
     /// Compatibility alias for `shrink_with::<NativeShrink>`.

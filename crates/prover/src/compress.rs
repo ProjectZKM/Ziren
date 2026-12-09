@@ -7,12 +7,20 @@ use crate::*;
 #[cfg(feature = "zk")]
 pub mod zk;
 
+/// The ring of a compressed proof: the compress root's
+/// ([`CompressedSC`]) or a compress variant's.  A compressed proof is one
+/// shard that publishes the root statement; a shrink names the rings it takes
+/// ([`crate::ShrinkStrategy`]).
+pub trait CompressedRing: StarkGenericConfig {}
+
+impl CompressedRing for CompressedSC {}
+
 /// A compress variant: one more recursion layer over the compress root,
 /// proven in another ring, that publishes the root's statement.  Its proof is
 /// a compressed proof of that ring; a shrink turns a compressed proof into the
 /// format of a target verifier.
 pub trait CompressVariant {
-    type Config: StarkGenericConfig;
+    type Config: CompressedRing;
 
     fn compress<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,
