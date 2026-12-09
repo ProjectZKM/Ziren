@@ -34,7 +34,7 @@ pub enum PublicValuesOutputDigest {
     /// The child committed a reduce digest; commit a root digest and no
     /// public value outside the root statement
     /// ([`zkm_recursion_core::air::RecursionPublicValues::root_statement`]):
-    /// the zk shrink, whose proof must not say how the execution ran.
+    /// the zk compress, whose proof must not say how the execution ran.
     ReduceToRootStatement,
 }
 

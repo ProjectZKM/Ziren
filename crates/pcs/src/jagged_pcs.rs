@@ -806,7 +806,7 @@ pub mod jagged {
         let ef_dft = alloc::sync::Arc::new(p3_dft::Radix2DitParallel::<InnerChallenge>::default());
         match profile {
             #[cfg(feature = "zk")]
-            crate::whir::jagged::WhirProfile::ZkShrink => {
+            crate::whir::jagged::WhirProfile::ZkCompress => {
                 crate::whir::zk::open_zk_whir_rounds::<Challenger, MT, D, _>(
                     &wdatas, point, zk, challenger, mmcs, dft, ef_dft, cfg,
                 )
@@ -1160,7 +1160,7 @@ pub mod jagged {
             };
             match profile {
                 #[cfg(feature = "zk")]
-                crate::whir::jagged::WhirProfile::ZkShrink => {
+                crate::whir::jagged::WhirProfile::ZkCompress => {
                     let rho: InnerChallenge = challenger.sample_algebra_element();
                     let jagged_mask = crate::whir::zk::jagged_mask(
                         &rounds.last().expect("a main round").precomputed.whir_data,

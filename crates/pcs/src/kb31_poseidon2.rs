@@ -167,22 +167,22 @@ pub mod koala_bear_poseidon2 {
     /// ([`crate::whir::jagged::WhirProfile::Shrink`]): the shrink proof.
     pub const WHIR_PROFILE_SHRINK: u8 = 2;
 
-    /// The `P` of the ring that proves the zero-knowledge shrink
+    /// The `P` of the ring that proves the zero-knowledge compress
     /// ([`crate::zk`], feature `zk`): the shrink schedule over the zk
-    /// opening ([`crate::whir::jagged::WhirProfile::ZkShrink`]).  Without
+    /// opening ([`crate::whir::jagged::WhirProfile::ZkCompress`]).  Without
     /// the feature nothing proves on this ring and it reads as the shrink
     /// ring's schedule.
-    pub const WHIR_PROFILE_ZK_SHRINK: u8 = 3;
+    pub const WHIR_PROFILE_ZK_COMPRESS: u8 = 3;
 
-    /// The schedule of [`WHIR_PROFILE_ZK_SHRINK`].
+    /// The schedule of [`WHIR_PROFILE_ZK_COMPRESS`].
     #[cfg(feature = "zk")]
-    const fn zk_shrink_profile() -> crate::whir::jagged::WhirProfile {
-        crate::whir::jagged::WhirProfile::ZkShrink
+    const fn zk_compress_profile() -> crate::whir::jagged::WhirProfile {
+        crate::whir::jagged::WhirProfile::ZkCompress
     }
 
-    /// The schedule of [`WHIR_PROFILE_ZK_SHRINK`] without the feature.
+    /// The schedule of [`WHIR_PROFILE_ZK_COMPRESS`] without the feature.
     #[cfg(not(feature = "zk"))]
-    const fn zk_shrink_profile() -> crate::whir::jagged::WhirProfile {
+    const fn zk_compress_profile() -> crate::whir::jagged::WhirProfile {
         crate::whir::jagged::WhirProfile::Shrink
     }
 
@@ -428,8 +428,8 @@ pub mod koala_bear_poseidon2 {
             crate::whir::jagged::WhirProfile::Compress
         } else if P == WHIR_PROFILE_SHRINK {
             crate::whir::jagged::WhirProfile::Shrink
-        } else if P == WHIR_PROFILE_ZK_SHRINK {
-            zk_shrink_profile()
+        } else if P == WHIR_PROFILE_ZK_COMPRESS {
+            zk_compress_profile()
         } else {
             crate::whir::jagged::WhirProfile::Core
         };
@@ -454,7 +454,7 @@ pub mod koala_bear_poseidon2 {
 
         // `commit_multilinears` — the ring commit — is the trait DEFAULT
         // (this ring's `whir_mmcs()` and `WHIR_PROFILE` are what it reads),
-        // except on the zk shrink ring, which pads its rounds and randomises
+        // except on the zk compress ring, which pads its rounds and randomises
         // its main round (`crate::whir::zk`).
 
         #[cfg(feature = "zk")]
@@ -462,7 +462,7 @@ pub mod koala_bear_poseidon2 {
             chip_traces: &[crate::jagged_pcs::jagged::ChipTraceView],
             pin: Option<crate::jagged::AreaPin>,
         ) -> crate::jagged_pcs::jagged::PrecomputedJaggedCommitGeneric<Self::WhirMmcs> {
-            if P == WHIR_PROFILE_ZK_SHRINK {
+            if P == WHIR_PROFILE_ZK_COMPRESS {
                 crate::whir::zk::commit_multilinears_zk::<Self>(chip_traces, pin, false)
             } else {
                 crate::config::commit_multilinears_default::<Self>(chip_traces, pin)
@@ -474,7 +474,7 @@ pub mod koala_bear_poseidon2 {
             chip_traces: &[crate::jagged_pcs::jagged::ChipTraceView],
             pin: Option<crate::jagged::AreaPin>,
         ) -> crate::jagged_pcs::jagged::PrecomputedJaggedCommitGeneric<Self::WhirMmcs> {
-            if P == WHIR_PROFILE_ZK_SHRINK {
+            if P == WHIR_PROFILE_ZK_COMPRESS {
                 crate::whir::zk::commit_multilinears_zk::<Self>(chip_traces, pin, true)
             } else {
                 crate::config::commit_multilinears_default::<Self>(chip_traces, pin)

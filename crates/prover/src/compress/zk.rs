@@ -1,12 +1,12 @@
-//! The zero-knowledge shrink strategy (feature `zk`) and its native verifier.
+//! The zero-knowledge compress variant (feature `zk`) and its native verifier.
 //!
-//! [`ZkShrink`] proves the compress root's verification as a terminal proof
-//! on the zk shrink ring ([`ZkShrinkSC`]): the program is the wrap program
-//! committing the root digest (`ReduceToRoot`), so the proof binds exactly the
-//! statement fields and nothing of the execution beyond them, and
-//! [`ZKMProver::verify_zk_shrink`] checks it against a trusted key.
+//! [`ZkCompress`] proves the compress root's verification once more, on the
+//! zk compress configuration ([`ZkCompressSC`]): the program is the wrap program
+//! committing the root statement (`ReduceToRootStatement`), so the proof binds
+//! exactly the statement fields and nothing of the execution beyond them, and
+//! [`ZKMProver::verify_zk_compressed`] checks it against a trusted key.
 //!
-//! The ring opens its commitments under the zero-knowledge stacked WHIR
+//! The configuration opens its commitments under the zero-knowledge stacked WHIR
 //! (`zkm_pcs::whir::zk`): the opening reveals nothing of the committed
 //! traces, and two proofs of one root differ in every opened value.  The
 //! shard's zerocheck, jagged reduction and LogUp-GKR sumchecks are masked
@@ -31,34 +31,34 @@ use zkm_recursion_circuit::witness::Witnessable;
 use zkm_recursion_compiler::config::InnerConfig;
 use zkm_recursion_core::{air::RecursionPublicValues, RecursionProgram, Runtime};
 
-use super::ShrinkStrategy;
+use super::CompressVariant;
 use crate::{
     components::ZKMProverComponents, utils::is_root_public_values_valid, CompressedSC, HashableKey,
-    InnerSC, ShrinkAir, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey,
+    InnerSC, ShrinkAir, ZKMCoreProof, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey,
 };
 
-/// The ring the zk shrink is proven and verified on.
-pub type ZkShrinkSC = zkm_pcs::zk::KoalaBearPoseidon2ZkShrink;
+/// The configuration the zk compress is proven and verified on.
+pub type ZkCompressSC = zkm_pcs::zk::KoalaBearPoseidon2ZkCompress;
 
-/// The zk shrink strategy; see the module documentation.
+/// The zk compress variant; see the module documentation.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct ZkShrink;
+pub struct ZkCompress;
 
-/// How many times the zk shrink proves a shard before giving up: each proof
+/// How many times the zk compress proves a shard before giving up: each proof
 /// is verified, and one whose transcript drew a degenerate challenge
 /// ([`VerificationError::DegenerateChallenge`]) is proved again with fresh
 /// random rows, seeds and masks.  An honest proof is rejected with
 /// negligible probability, so a second attempt is rare and a fourth
 /// failure is a bug.
-pub const ZK_SHRINK_ATTEMPTS: usize = 4;
+pub const ZK_COMPRESS_ATTEMPTS: usize = 4;
 
-/// The shard prover of the zk shrink machine.
-pub fn zk_shrink_prover() -> CpuProver<ZkShrinkSC, ShrinkAir<KoalaBear>> {
-    CpuProver::new(ShrinkAir::shrink_machine(ZkShrinkSC::compressed()))
+/// The shard prover of the zk compress: the shrink machine on the zk compress configuration.
+pub fn zk_compress_prover() -> CpuProver<ZkCompressSC, ShrinkAir<KoalaBear>> {
+    CpuProver::new(ShrinkAir::shrink_machine(ZkCompressSC::compressed()))
 }
 
-impl ZkShrink {
-    /// The zk shrink program over the compress root of `input`: the wrap
+impl ZkCompress {
+    /// The zk compress program over the compress root of `input`: the wrap
     /// program committing the root digest and no public value outside the
     /// root statement, so the proof does not publish the root's shard
     /// counts, address ranges or cross-shard challenge.  Its key depends
@@ -76,7 +76,7 @@ impl ZkShrink {
         ))
     }
 
-    /// The zk shrink witness of a compress root proof.
+    /// The zk compress witness of a compress root proof.
     pub fn input<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,
         reduced_proof: ZKMReduceProof<CompressedSC>,
@@ -90,16 +90,31 @@ impl ZkShrink {
     }
 }
 
-impl ShrinkStrategy for ZkShrink {
-    type Config = ZkShrinkSC;
+impl CompressVariant for ZkCompress {
+    type Config = ZkCompressSC;
 
-    #[tracing::instrument(name = "zk_shrink", level = "info", skip_all)]
-    fn shrink<C: ZKMProverComponents>(
+    fn compress<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
+        vk: &ZKMVerifyingKey,
+        proof: ZKMCoreProof,
+        deferred_proofs: Vec<ZKMReduceProof<CompressedSC>>,
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError> {
-        let input = Self::input(prover, reduced_proof)?;
+        let root = prover.compress(vk, proof, deferred_proofs, opts)?;
+        Self::prove_root(prover, root, opts)
+    }
+}
+
+impl ZkCompress {
+    /// The zk compressed proof of the compress root `root`: the last proof of
+    /// [`CompressVariant::compress`], for a caller that already holds the root.
+    #[tracing::instrument(name = "zk_compress", level = "info", skip_all)]
+    pub fn prove_root<C: ZKMProverComponents>(
+        prover: &ZKMProver<C>,
+        root: ZKMReduceProof<CompressedSC>,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<ZkCompressSC>, ZKMRecursionProverError> {
+        let input = Self::input(prover, root)?;
         let program = Self::program(prover, &input);
         let mut runtime = Runtime::<zkm_pcs::Val<InnerSC>, zkm_pcs::Challenge<InnerSC>, _>::new(
             program.clone(),
@@ -110,65 +125,65 @@ impl ShrinkStrategy for ZkShrink {
         runtime.witness_stream = witness_stream.into();
         runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
         runtime.print_stats();
-        let zk_prover = zk_shrink_prover();
+        let zk_prover = zk_compress_prover();
         let (pk, vk) =
-            tracing::debug_span!("setup zk shrink").in_scope(|| zk_prover.setup(&program));
+            tracing::debug_span!("setup zk compress").in_scope(|| zk_prover.setup(&program));
         let record = runtime.record;
-        for attempt in 1..=ZK_SHRINK_ATTEMPTS {
+        for attempt in 1..=ZK_COMPRESS_ATTEMPTS {
             let mut challenger = zk_prover.machine().config().challenger();
-            let proof = tracing::debug_span!("prove zk shrink").in_scope(|| {
+            let proof = tracing::debug_span!("prove zk compress").in_scope(|| {
                 zk_prover
                     .prove(&pk, vec![record.clone()], &mut challenger, opts.recursion_opts)
                     .map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))
             })?;
             let mut challenger = zk_prover.machine().config().challenger();
-            match tracing::debug_span!("verify zk shrink")
+            match tracing::debug_span!("verify zk compress")
                 .in_scope(|| zk_prover.machine().verify(&vk, &proof, &mut challenger))
             {
                 Ok(()) => {
                     let mut proof = proof;
                     return Ok(ZKMReduceProof {
                         vk,
-                        proof: proof.shard_proofs.pop().expect("one zk shrink shard"),
+                        proof: proof.shard_proofs.pop().expect("one zk compress shard"),
                     });
                 }
                 Err(MachineVerificationError::InvalidShardProof(
                     VerificationError::DegenerateChallenge(why),
                 )) => {
                     tracing::info!(
-                        "zk shrink attempt {attempt} drew a degenerate challenge: {why}"
+                        "zk compress attempt {attempt} drew a degenerate challenge: {why}"
                     );
                 }
                 Err(e) => return Err(ZKMRecursionProverError::RuntimeError(e.to_string())),
             }
         }
         Err(ZKMRecursionProverError::RuntimeError(format!(
-            "{ZK_SHRINK_ATTEMPTS} zk shrink proofs in a row drew a degenerate challenge"
+            "{ZK_COMPRESS_ATTEMPTS} zk compressed proofs in a row drew a degenerate challenge"
         )))
     }
 }
 
 impl<C: ZKMProverComponents> ZKMProver<C> {
-    /// Verify a zk shrink proof of `application_vk` with `public_values`
-    /// against `trusted`, the zk shrink key of this prover's key-admission
-    /// mode (the `vk` of any honest zk shrink proof; its distribution is the
+    /// Verify a zk compressed proof of `application_vk` with `public_values`
+    /// against `trusted`, the zk compress key of this prover's key-admission
+    /// mode (the `vk` of any honest zk compressed proof; its distribution is the
     /// verifier's).
-    pub fn verify_zk_shrink(
+    pub fn verify_zk_compressed(
         &self,
-        proof: &ZKMReduceProof<ZkShrinkSC>,
+        proof: &ZKMReduceProof<ZkCompressSC>,
         application_vk: &ZKMVerifyingKey,
-        trusted: &StarkVerifyingKey<ZkShrinkSC>,
+        trusted: &StarkVerifyingKey<ZkCompressSC>,
         public_values: &ZKMPublicValues,
-    ) -> Result<(), MachineVerificationError<ZkShrinkSC>> {
+    ) -> Result<(), MachineVerificationError<ZkCompressSC>> {
         if proof.vk.hash_koalabear() != trusted.hash_koalabear() {
             return Err(MachineVerificationError::InvalidVerificationKey);
         }
         if proof.proof.public_values.len() != zkm_recursion_core::air::RECURSIVE_PROOF_NUM_PV_ELTS {
             return Err(MachineVerificationError::InvalidPublicValues(
-                "zk shrink public-value length",
+                "zk compress public-value length",
             ));
         }
-        let zk_prover = zk_shrink_prover();
+        let zk_prover = zk_compress_prover();
         let mut challenger = zk_prover.machine().config().challenger();
         zk_prover.machine().verify(
             trusted,
@@ -179,7 +194,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let pv: &RecursionPublicValues<_> = proof.proof.public_values.as_slice().borrow();
         if proof.proof.public_values.as_slice() != pv.root_statement(KoalaBear::ZERO).as_array() {
             return Err(MachineVerificationError::InvalidPublicValues(
-                "zk shrink public values outside the root statement",
+                "zk compress public values outside the root statement",
             ));
         }
         if !is_root_public_values_valid(self.compress_prover.machine().config(), root)
@@ -190,7 +205,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             || pv.exit_code != KoalaBear::ZERO
         {
             return Err(MachineVerificationError::InvalidPublicValues(
-                "zk shrink application binding",
+                "zk compress application binding",
             ));
         }
         if pv
@@ -226,7 +241,7 @@ mod tests {
         use p3_air::BaseAir;
         use zkm_pcs::shard_level::zk::RandomRowPlan;
         use zkm_pcs::MachineAir;
-        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkShrinkSC::compressed());
+        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkCompressSC::compressed());
         for chip in machine.chips() {
             let width = <_ as BaseAir<KoalaBear>>::width(chip);
             let plan = RandomRowPlan::new(chip, width);
@@ -251,15 +266,15 @@ mod tests {
         }
     }
 
-    /// The shipped zk shrink keeps every zero-knowledge budget of
+    /// The shipped zk compress keeps every zero-knowledge budget of
     /// `zkm_pcs::zk_budget` for the shrink machine's shard shape, and the
     /// error terms it adds stay far below the schedule's soundness.
     #[test]
-    fn zk_shrink_keeps_the_zero_knowledge_budgets() {
+    fn zk_compress_keeps_the_zero_knowledge_budgets() {
         use zkm_pcs::shard_level::zk::num_interaction_variables;
         use zkm_pcs::zk_budget::{ZkBudget, ZkErrors, EF_DIM};
         use zkm_pcs::zk_mask::ZkCellLayout;
-        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkShrinkSC::compressed());
+        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkCompressSC::compressed());
         let chips: Vec<_> = machine.chips().iter().collect();
         let interaction_variables = num_interaction_variables(&chips);
         let lsh = zkm_pcs::jagged_pcs::DEFAULT_LOG_STACKING_HEIGHT as usize;
@@ -267,7 +282,7 @@ mod tests {
         let layout =
             ZkCellLayout::for_shard(EF_DIM, verifier.max_log_row_count, interaction_variables);
         let budget = ZkBudget::for_schedule(
-            &zkm_pcs::whir::jagged::zk_shrink_whir_config(lsh),
+            &zkm_pcs::whir::jagged::zk_compress_whir_config(lsh),
             lsh,
             &layout,
             2,
@@ -304,9 +319,9 @@ mod tests {
 
     /// Two witnesses of one statement: Fibonacci inputs 10 and 10 + 7918
     /// (the period of the pair `(a, b)` modulo 7919) commit the same values,
-    /// so their compress roots prove the same zk-shrink statement from
+    /// so their compress roots prove the same zk compressed statement from
     /// different traces, and with short shards from different numbers of
-    /// shards.  The three proofs publish the same values: the zk shrink
+    /// shards.  The three proofs publish the same values: the zk compress
     /// keeps the root statement and no other public value of the root.
     /// A scalar of the proof that is equal across two
     /// proofs of one witness but differs across the witnesses would
@@ -318,7 +333,7 @@ mod tests {
     /// a proof carries at a query slot depends on the query index alone.
     #[test]
     #[ignore]
-    fn test_e2e_zk_shrink_hides_the_witness() -> Result<()> {
+    fn test_e2e_zk_compress_hides_the_witness() -> Result<()> {
         setup_logger();
         let elf = test_artifacts::FIBONACCI_ELF;
         let mut opts = ZKMProverOpts::default();
@@ -337,8 +352,7 @@ mod tests {
             )?;
             let public_values = core_proof.public_values.clone();
             shard_counts.push(core_proof.proof.0.len());
-            let compressed = prover.compress(&vk, core_proof, vec![], opts)?;
-            let zk = prover.shrink_with::<ZkShrink>(compressed, opts)?;
+            let zk = prover.compress_with::<ZkCompress>(&vk, core_proof, vec![], opts)?;
             proofs.push((zk, public_values));
         }
         assert_ne!(shard_counts[0], shard_counts[1], "the witnesses differ in shard count");
@@ -347,7 +361,7 @@ mod tests {
             assert_eq!(pv.hash(), public_values.hash(), "one statement");
             assert_eq!(zk.vk.hash_koalabear(), first.vk.hash_koalabear(), "one key");
             assert_eq!(zk.proof.public_values, first.proof.public_values, "one statement");
-            prover.verify_zk_shrink(zk, &vk, &first.vk, public_values)?;
+            prover.verify_zk_compressed(zk, &vk, &first.vk, public_values)?;
         }
         let values: Vec<Vec<(String, String)>> = proofs
             .iter()
@@ -389,13 +403,13 @@ mod tests {
         Ok(())
     }
 
-    /// One zk shrink proof of the Fibonacci compress root beside the native
+    /// One zk compressed proof of the Fibonacci compress root beside the native
     /// shrink of the same root, timed and sized (`ZIREN_ZK_REPORT=<path>`
     /// writes the numbers as JSON); a second zk proof of the same root
     /// shares its key and public values and nothing else.
     #[test]
     #[ignore]
-    fn test_e2e_zk_shrink_fibonacci() -> Result<()> {
+    fn test_e2e_zk_compress_fibonacci() -> Result<()> {
         setup_logger();
         let elf = test_artifacts::FIBONACCI_ELF;
         let opts = ZKMProverOpts::default();
@@ -416,36 +430,36 @@ mod tests {
         prover.verify_shrink(&native, &vk)?;
 
         let start = Instant::now();
-        let zk = prover.shrink_with::<ZkShrink>(compressed.clone(), opts)?;
+        let zk = ZkCompress::prove_root(&prover, compressed.clone(), opts)?;
         let zk_secs = start.elapsed().as_secs_f64();
         let zk_bytes = bincode::serialize(&zk)?.len();
         let zk_proof_bytes = bincode::serialize(&zk.proof)?.len();
         let start = Instant::now();
-        prover.verify_zk_shrink(&zk, &vk, &zk.vk, &public_values)?;
+        prover.verify_zk_compressed(&zk, &vk, &zk.vk, &public_values)?;
         let zk_verify_secs = start.elapsed().as_secs_f64();
 
-        let again = prover.shrink_with::<ZkShrink>(compressed, opts)?;
+        let again = ZkCompress::prove_root(&prover, compressed, opts)?;
         assert_eq!(again.vk.hash_koalabear(), zk.vk.hash_koalabear());
         assert_ne!(zk.vk.hash_koalabear(), native.vk.hash_koalabear());
         assert_eq!(again.proof.public_values, zk.proof.public_values);
         assert_ne!(
             bincode::serialize(&again.proof)?,
             bincode::serialize(&zk.proof)?,
-            "a zk shrink proof is randomised"
+            "a zk compressed proof is randomised"
         );
-        prover.verify_zk_shrink(&again, &vk, &zk.vk, &public_values)?;
+        prover.verify_zk_compressed(&again, &vk, &zk.vk, &public_values)?;
 
         let mut wrong = public_values.clone();
         wrong.write(&1u8);
-        assert!(prover.verify_zk_shrink(&zk, &vk, &zk.vk, &wrong).is_err());
-        assert!(prover.verify_zk_shrink(&zk, &vk, &again.vk, &public_values).is_ok());
+        assert!(prover.verify_zk_compressed(&zk, &vk, &zk.vk, &wrong).is_err());
+        assert!(prover.verify_zk_compressed(&zk, &vk, &again.vk, &public_values).is_ok());
 
         let report = serde_json::json!({
             "compressed_bytes": compressed_bytes,
             "native_shrink": {"secs": native_secs, "bytes": native_bytes, "proof_bytes": native_proof_bytes},
-            "zk_shrink": {"secs": zk_secs, "bytes": zk_bytes, "proof_bytes": zk_proof_bytes, "verify_secs": zk_verify_secs},
+            "zk_compress": {"secs": zk_secs, "bytes": zk_bytes, "proof_bytes": zk_proof_bytes, "verify_secs": zk_verify_secs},
         });
-        tracing::info!("zk shrink: {report}");
+        tracing::info!("zk compress: {report}");
         if let Ok(path) = std::env::var("ZIREN_ZK_REPORT") {
             std::fs::write(path, serde_json::to_string_pretty(&report)?)?;
         }

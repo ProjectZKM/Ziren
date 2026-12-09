@@ -1,5 +1,5 @@
 //! Libra-style additive masks for the sumchecks of a zk shard (feature
-//! `zk`, the zk shrink ring): the pieces that are plain field arithmetic
+//! `zk`, the zk compress ring): the pieces that are plain field arithmetic
 //! and compile in every build.
 //!
 //! A sumcheck's round messages are polynomials in the prover's witness: the

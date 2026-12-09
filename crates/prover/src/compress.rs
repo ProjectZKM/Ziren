@@ -4,6 +4,9 @@
 
 use crate::*;
 
+#[cfg(feature = "zk")]
+pub mod zk;
+
 /// Selects the configuration of a compressed proof and how it is proved.
 ///
 /// A variant takes what [`ZKMProver::compress`] takes, a core proof and its

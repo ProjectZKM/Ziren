@@ -1,4 +1,4 @@
-name: ZK shrink
+name: ZK compress
 
 on:
   pull_request:
@@ -44,6 +44,6 @@ jobs:
           rustup toolchain link zkm "$(dirname "$bin")"
           echo "ZKM_TOOLCHAIN_BIN=$bin" >> "$GITHUB_ENV"
           echo "ZIREN_ZKM_CC=mipsel-zkm-zkvm-elf-gcc" >> "$GITHUB_ENV"
-      - run: 'PATH="$PATH:$ZKM_TOOLCHAIN_BIN" cargo test --locked -p zkm-prover --features zk --lib shrink::zk::tests::'
+      - run: 'PATH="$PATH:$ZKM_TOOLCHAIN_BIN" cargo test --locked -p zkm-prover --features zk --lib compress::zk::tests::'
       - run: cargo check --locked -p zkm-prover --lib
       - run: PATH="$PATH:$ZKM_TOOLCHAIN_BIN" cargo check --locked -p zkm-prover --features zk --lib --tests

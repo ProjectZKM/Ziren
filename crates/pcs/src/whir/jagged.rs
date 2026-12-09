@@ -148,7 +148,7 @@ pub fn shrink_whir_config(lsh: usize) -> WhirConfig {
     core_schedule(lsh, SHRINK_START_LOG_INV_RATE)
 }
 
-/// The shrink schedule of the zk shrink ring at the jagged stacking height
+/// The shrink schedule of the zk compress ring at the jagged stacking height
 /// `lsh`: [`shrink_whir_config`] without the stripe-batching grind, with
 /// each query count solved at the rate its oracle really has.  The zk
 /// opening batches the stripes with the jagged point's own `eq` weights
@@ -159,7 +159,7 @@ pub fn shrink_whir_config(lsh: usize) -> WhirConfig {
 /// [`per_component_target_bits`] again; the seeds follow the counts, so the
 /// solve repeats until nothing moves.
 #[cfg(feature = "zk")]
-pub fn zk_shrink_whir_config(lsh: usize) -> WhirConfig {
+pub fn zk_compress_whir_config(lsh: usize) -> WhirConfig {
     let mut config = shrink_whir_config(lsh);
     config.batch_pow_bits = 0;
     let target = per_component_target_bits();
@@ -370,11 +370,11 @@ pub enum WhirProfile {
     Wrap,
     /// Size-oriented shrink schedule; hash selection belongs to the suite.
     CompactShrink,
-    /// The zk shrink ring's schedule: the shrink schedule over stripes one
+    /// The zk compress ring's schedule: the shrink schedule over stripes one
     /// variable wider, which is where the zk opening keeps its random
-    /// padding ([`zk_shrink_whir_config`], [`crate::whir::zk`]).
+    /// padding ([`zk_compress_whir_config`], [`crate::whir::zk`]).
     #[cfg(feature = "zk")]
-    ZkShrink,
+    ZkCompress,
 }
 
 impl WhirProfile {
@@ -388,12 +388,12 @@ impl WhirProfile {
         matches!(self, Self::Core | Self::Shrink)
     }
 
-    /// Is this the zk shrink ring's profile, whose opening hides the cells
+    /// Is this the zk compress ring's profile, whose opening hides the cells
     /// and masks the sumchecks ([`crate::whir::zk`])?
     pub fn is_zk(self) -> bool {
         #[cfg(feature = "zk")]
         {
-            matches!(self, WhirProfile::ZkShrink)
+            matches!(self, WhirProfile::ZkCompress)
         }
         #[cfg(not(feature = "zk"))]
         {
@@ -422,7 +422,7 @@ pub fn whir_config_for_profile(profile: WhirProfile, lsh: usize) -> WhirConfig {
         WhirProfile::Wrap => wrap_whir_config(lsh),
         WhirProfile::CompactShrink => super::compact_params::compact_whir_config(lsh),
         #[cfg(feature = "zk")]
-        WhirProfile::ZkShrink => zk_shrink_whir_config(lsh),
+        WhirProfile::ZkCompress => zk_compress_whir_config(lsh),
     }
 }
 
@@ -907,7 +907,7 @@ where
 }
 
 /// [`verify_jagged_whir_rounds`] under the opening protocol of `profile`:
-/// the zk shrink profile verifies the zk opening ([`crate::whir::zk`]),
+/// the zk compress profile verifies the zk opening ([`crate::whir::zk`]),
 /// every other profile the plain stacked one.
 #[allow(clippy::too_many_arguments)]
 /// `masks`: the zk ring's sumcheck-mask claims, ignored by every other
@@ -939,7 +939,7 @@ where
 {
     match profile {
         #[cfg(feature = "zk")]
-        WhirProfile::ZkShrink => crate::whir::zk::verify_zk_whir_rounds::<Challenger, MT>(
+        WhirProfile::ZkCompress => crate::whir::zk::verify_zk_whir_rounds::<Challenger, MT>(
             mmcs,
             config,
             log_stacking_height,
