@@ -26,3 +26,43 @@ pub use load_word::{LoadWordChip, LoadWordColumns, NUM_LOAD_WORD_COLS};
 pub use store_narrow::{StoreNarrowChip, StoreNarrowColumns, NUM_STORE_NARROW_COLS};
 pub use store_word::{StoreWordChip, StoreWordColumns, NUM_STORE_WORD_COLS};
 pub use unaligned::{MemoryUnalignedChip, MemoryUnalignedColumns, NUM_MEMORY_UNALIGNED_COLS};
+
+#[cfg(test)]
+mod tests {
+    use zkm_core_executor::{Instruction, Opcode, Program, Register, MAX_MEMORY};
+    use zkm_pcs::CpuProver;
+
+    use crate::utils::{run_test, setup_logger};
+
+    fn addi(rd: Register, rs: Register, imm: u32) -> Instruction {
+        Instruction::new(Opcode::ADD, rd as u8, rs as u32, imm, false, true)
+    }
+
+    fn mem(op: Opcode, rt: Register, offset: u32) -> Instruction {
+        Instruction::new(op, rt as u8, Register::T0 as u32, offset, false, true)
+    }
+
+    /// Every memory-instruction chip proves an access to the last word below `MAX_MEMORY`,
+    /// up to its last byte `MAX_MEMORY - 1`.
+    #[test]
+    fn prove_accesses_to_the_last_word() {
+        setup_logger();
+        let program = Program::new(
+            vec![
+                addi(Register::T0, Register::ZERO, MAX_MEMORY as u32 - 4),
+                addi(Register::T1, Register::ZERO, 0x1234_5678),
+                mem(Opcode::SW, Register::T1, 0),
+                mem(Opcode::LW, Register::T2, 0),
+                mem(Opcode::SB, Register::T1, 3),
+                mem(Opcode::LBU, Register::T3, 3),
+                mem(Opcode::SH, Register::T1, 2),
+                mem(Opcode::LH, Register::T3, 2),
+                mem(Opcode::SWR, Register::T1, 3),
+                mem(Opcode::LWL, Register::T4, 3),
+            ],
+            0,
+            0,
+        );
+        run_test::<CpuProver<_, _>>(program).unwrap();
+    }
+}

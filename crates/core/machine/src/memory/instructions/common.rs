@@ -111,7 +111,9 @@ impl<T: Copy> MemoryInstrCommonCols<T> {
 /// Constrains everything that is common to all memory instructions:
 ///
 /// 1. `addr_word = op_b + op_c` (inlined — no `AddSub` row).
-/// 2. `addr_word` is a canonical Koala-Bear word whose bytes are range checked.
+/// 2. `addr_word` is a Koala-Bear word below `p - 1 = MAX_MEMORY`: the range checker's top
+///    case, the word `p - 1` itself, is ruled out, so its byte lookup proves
+///    `addr_word[3] < 0x7F`. The executor's last accessible byte is `MAX_MEMORY - 1`.
 /// 3. `addr_word >= NUM_REGISTERS`, so memory instructions cannot alias registers.
 /// 4. `addr_ls_two_bits = addr_word[0] & 0b11`.
 /// 5. The memory access at the aligned address.
@@ -140,6 +142,7 @@ pub fn eval_memory_common<AB: ZKMCoreAirBuilder, E: Into<AB::Expr> + Clone>(
         cols.addr_word_range_checker,
         is_real.clone(),
     );
+    builder.assert_zero(cols.addr_word_range_checker.most_sig_byte_is_max);
 
     builder.send_byte(
         ByteOpcode::LTU.as_field::<AB::F>(),
