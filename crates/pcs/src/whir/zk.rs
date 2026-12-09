@@ -1,5 +1,5 @@
 //! The zero-knowledge stacked WHIR opening (feature `zk`): what the zk
-//! shrink ring ([`crate::zk::KoalaBearPoseidon2ZkShrink`]) commits, opens
+//! shrink ring ([`crate::zk::KoalaBearPoseidon2ZkCompress`]) commits, opens
 //! and verifies in place of [`super::stacked`].
 //!
 //! The plain stacked open is not hiding: it echoes every stripe's evaluation
@@ -53,10 +53,10 @@
 //!   ([`JaggedMaskClaim`]), so `q(z*)`, a functional of the trace that no
 //!   random row is left to hide, is never sent.
 //!
-//! The schedule is the shrink schedule ([`super::jagged::zk_shrink_whir_config`]),
+//! The schedule is the shrink schedule ([`super::jagged::zk_compress_whir_config`]),
 //! and the proof and bundle types are those of every other ring:
 //! `batch_evaluations` carries `[µ̃_0, …, µ̃_{n−1}, µ⋆]` and `final_poly`
-//! carries `D`.  Nothing here runs on a device: the zk shrink is one small
+//! carries `D`.  Nothing here runs on a device: the zk compress is one small
 //! terminal proof.
 
 use alloc::sync::Arc;

@@ -1,23 +1,23 @@
-//! The zero-knowledge shrink ring (feature `zk`).
+//! The zero-knowledge compress ring (feature `zk`).
 //!
-//! The zk shrink is a terminal proof after the compress root, proven on the
-//! shrink machine and verified natively; its statement is the application
+//! The zk compress proves the compress root's verification once more, on the
+//! shrink machine, and is verified natively; its statement is the application
 //! key, the committed-value digest, the exit code and the recursion root
 //! (the root digest, see
 //! `zkm_recursion_circuit::machine::PublicValuesOutputDigest::ReduceToRootStatement`).
 //!
 //! The ring is the inner ring at its own profile index,
-//! [`WHIR_PROFILE_ZK_SHRINK`], so that a zk-shrink proof and key are a
+//! [`WHIR_PROFILE_ZK_COMPRESS`], so that a zk compressed proof and key are a
 //! distinct type from the native shrink's.  Its openings run the
 //! zero-knowledge stacked WHIR of [`crate::whir::zk`] under the shrink
-//! schedule ([`crate::whir::jagged::WhirProfile::ZkShrink`]): hiding rows,
+//! schedule ([`crate::whir::jagged::WhirProfile::ZkCompress`]): hiding rows,
 //! masked sumchecks and a masked base case, so the opening reveals nothing
 //! of the committed traces.
 
-use crate::koala_bear_poseidon2::{KoalaBearPoseidon2Ring, WHIR_PROFILE_ZK_SHRINK};
+use crate::koala_bear_poseidon2::{KoalaBearPoseidon2Ring, WHIR_PROFILE_ZK_COMPRESS};
 
-/// The inner ring under the zk-shrink profile: the zk shrink machine.
-pub type KoalaBearPoseidon2ZkShrink = KoalaBearPoseidon2Ring<WHIR_PROFILE_ZK_SHRINK>;
+/// The inner ring under the zk compress profile.
+pub type KoalaBearPoseidon2ZkCompress = KoalaBearPoseidon2Ring<WHIR_PROFILE_ZK_COMPRESS>;
 
 #[cfg(test)]
 mod tests {
@@ -33,17 +33,20 @@ mod tests {
     /// leave: every phase meets the target again, every row has a seed more
     /// than its queries, and the rows fit their oracles.
     #[test]
-    fn zk_shrink_ring_proves_under_the_shrink_schedule() {
+    fn zk_compress_ring_proves_under_the_shrink_schedule() {
         use crate::whir::jagged::{
             per_component_target_bits, shrink_whir_config, whir_config_for_profile,
         };
         use crate::whir::zk::{zk_query_phase_bits, zk_stages};
-        assert_eq!(<KoalaBearPoseidon2ZkShrink as WhirRing>::WHIR_PROFILE, WhirProfile::ZkShrink);
+        assert_eq!(
+            <KoalaBearPoseidon2ZkCompress as WhirRing>::WHIR_PROFILE,
+            WhirProfile::ZkCompress
+        );
         assert_eq!(<KoalaBearPoseidon2Shrink as WhirRing>::WHIR_PROFILE, WhirProfile::Shrink);
-        assert_ne!(WHIR_PROFILE_ZK_SHRINK, WHIR_PROFILE_SHRINK);
+        assert_ne!(WHIR_PROFILE_ZK_COMPRESS, WHIR_PROFILE_SHRINK);
         let lsh = crate::jagged_pcs::DEFAULT_LOG_STACKING_HEIGHT as usize;
-        let zk = <KoalaBearPoseidon2ZkShrink as WhirRing>::whir_config(lsh);
-        assert_eq!(zk, whir_config_for_profile(WhirProfile::ZkShrink, lsh));
+        let zk = <KoalaBearPoseidon2ZkCompress as WhirRing>::whir_config(lsh);
+        assert_eq!(zk, whir_config_for_profile(WhirProfile::ZkCompress, lsh));
         let native = shrink_whir_config(lsh);
         assert_eq!(zk.batch_pow_bits, 0);
         assert_eq!(zk.final_poly_log_degree, native.final_poly_log_degree);
@@ -71,9 +74,9 @@ mod tests {
     }
 
     #[test]
-    fn zk_shrink_ring_is_a_distinct_type() {
+    fn zk_compress_ring_is_a_distinct_type() {
         assert_ne!(
-            std::any::TypeId::of::<KoalaBearPoseidon2ZkShrink>(),
+            std::any::TypeId::of::<KoalaBearPoseidon2ZkCompress>(),
             std::any::TypeId::of::<KoalaBearPoseidon2Shrink>()
         );
     }

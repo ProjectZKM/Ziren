@@ -1,7 +1,36 @@
 //! The compression pipeline: the first-layer inputs of a core proof and the
-//! recursion tree that reduces them to one proof.
+//! recursion tree that reduces them to one proof, and the compress variants
+//! that prove the compress root once more in another ring.
 
 use crate::*;
+
+#[cfg(feature = "zk")]
+pub mod zk;
+
+/// A compress variant: one more recursion layer over the compress root,
+/// proven in another ring, that publishes the root's statement.  Its proof is
+/// a compressed proof of that ring; a shrink turns a compressed proof into the
+/// format of a target verifier.
+pub trait CompressVariant {
+    type Config: StarkGenericConfig;
+
+    fn compress<C: ZKMProverComponents>(
+        prover: &ZKMProver<C>,
+        root: ZKMReduceProof<CompressedSC>,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError>;
+}
+
+impl<C: ZKMProverComponents> ZKMProver<C> {
+    /// Prove the compress root `root` once more as the compress variant `T`.
+    pub fn compress_with<T: CompressVariant>(
+        &self,
+        root: ZKMReduceProof<CompressedSC>,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<T::Config>, ZKMRecursionProverError> {
+        T::compress(self, root, opts)
+    }
+}
 
 /// A recursion node ready to prove, as the trace workers hand it to the
 /// provers.

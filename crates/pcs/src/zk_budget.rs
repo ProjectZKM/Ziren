@@ -1,4 +1,4 @@
-//! The budgets and the error terms of the zero-knowledge shrink.
+//! The budgets and the error terms of the zero-knowledge compress.
 //!
 //! The zk shard proof hides its witness with committed randomness, and each
 //! kind of randomness hides exactly as many values as it has degrees of
@@ -229,7 +229,7 @@ impl ZkBudget {
 
 impl fmt::Display for ZkBudget {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "[zk_shrink.budget]")?;
+        writeln!(f, "[zk_compress.budget]")?;
         writeln!(f, "log_stacking_height = {}", self.log_stacking_height)?;
         writeln!(f, "main_stripes = {}", self.main_stripes)?;
         for (s, st) in self.stages.iter().enumerate() {
@@ -259,7 +259,7 @@ impl fmt::Display for ZkBudget {
     }
 }
 
-/// The error terms the zk shrink adds to the security statement.
+/// The error terms the zk compress adds to the security statement.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ZkErrors {
     /// Soundness error the masks add, in units of `1/|EF|`: the cube-sum
@@ -308,7 +308,7 @@ impl ZkErrors {
 
 impl fmt::Display for ZkErrors {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        writeln!(f, "[zk_shrink.errors]")?;
+        writeln!(f, "[zk_compress.errors]")?;
         writeln!(f, "cell_claims = {}", self.cell_claims)?;
         writeln!(f, "mask_soundness_units = {}   # of 1/|EF|", self.soundness_units)?;
         writeln!(f, "mask_soundness_bits = {}", self.soundness_bits)?;
@@ -324,7 +324,7 @@ impl fmt::Display for ZkErrors {
 mod tests {
     use super::*;
     use crate::jagged_pcs::DEFAULT_LOG_STACKING_HEIGHT;
-    use crate::whir::jagged::zk_shrink_whir_config;
+    use crate::whir::jagged::zk_compress_whir_config;
     use crate::zk_mask::ZK_MASK_CELLS;
 
     /// The production schedule keeps every budget for every shard shape the
@@ -333,7 +333,7 @@ mod tests {
     #[test]
     fn production_schedule_keeps_every_budget() {
         let lsh = DEFAULT_LOG_STACKING_HEIGHT as usize;
-        let config = zk_shrink_whir_config(lsh);
+        let config = zk_compress_whir_config(lsh);
         for i in 1..=12 {
             let layout = ZkCellLayout::for_shard(EF_DIM, 22, i);
             let budget = ZkBudget::for_schedule(&config, lsh, &layout, 2);
@@ -351,7 +351,7 @@ mod tests {
     #[test]
     fn a_single_main_stripe_leaves_thin_leaves() {
         let lsh = DEFAULT_LOG_STACKING_HEIGHT as usize;
-        let config = zk_shrink_whir_config(lsh);
+        let config = zk_compress_whir_config(lsh);
         let layout = ZkCellLayout::for_shard(EF_DIM, 22, 8);
         let budget = ZkBudget::for_schedule(&config, lsh, &layout, 1);
         assert_eq!(budget.stages[0].leaf_bits, floor_bits(budget.stages[0].rows - EF_DIM));

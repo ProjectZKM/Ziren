@@ -1,4 +1,4 @@
-//! Random rows for the zk shrink ring: the trace-level half of the
+//! Random rows for the zk compress ring: the trace-level half of the
 //! zero-knowledge shard proof (feature `zk` for the sampling; the rules and
 //! the verifier's arithmetic are always compiled, so one verifier serves
 //! both builds).
@@ -64,12 +64,12 @@ pub const ZK_RANDOM_ROWS: usize =
     2 * <crate::InnerChallenge as BasedVectorSpace<crate::InnerVal>>::DIMENSION;
 const _: () = assert!(ZK_RANDOM_ROWS <= crate::shard_level::univariate_skip::SKIP_SIZE);
 
-/// Does a ring's shard carry the random rows?  The zk shrink ring's does;
+/// Does a ring's shard carry the random rows?  The zk compress ring's does;
 /// prover and verifier both read it off their own ring type, never off a
 /// proof.
 #[cfg(feature = "zk")]
 pub fn ring_has_random_rows<SC: crate::WhirRing>() -> bool {
-    SC::WHIR_PROFILE == crate::whir::jagged::WhirProfile::ZkShrink
+    SC::WHIR_PROFILE == crate::whir::jagged::WhirProfile::ZkCompress
 }
 
 /// Without the `zk` feature no ring carries random rows.
