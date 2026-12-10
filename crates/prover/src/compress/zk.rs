@@ -43,6 +43,8 @@ use crate::{
 /// The configuration the zk compress is proven and verified on.
 pub type ZkCompressSC = zkm_pcs::zk::KoalaBearPoseidon2ZkCompress;
 
+impl crate::CompressedConfig for ZkCompressSC {}
+
 /// The zk compress variant; see the module documentation.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct ZkCompress;
