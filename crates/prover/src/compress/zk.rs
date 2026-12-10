@@ -19,9 +19,12 @@ use std::sync::Arc;
 use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_koala_bear::KoalaBear;
 use zkm_core_executor::ZKMReduceProof;
+use zkm_pcs::shard_level::zk::num_interaction_variables;
+use zkm_pcs::zk_budget::{ZkBudget, EF_DIM};
+use zkm_pcs::zk_mask::ZkCellLayout;
 use zkm_pcs::{
     CpuProver, MachineProof, MachineProver, MachineVerificationError, StarkGenericConfig,
-    StarkVerifyingKey, VerificationError, ZKMProverOpts,
+    StarkVerifyingKey, VerificationError, WhirRing, ZKMProverOpts,
 };
 use zkm_primitives::io::ZKMPublicValues;
 use zkm_recursion_circuit::machine::{
@@ -51,6 +54,9 @@ pub struct ZkCompress;
 /// negligible probability, so a second attempt is rare and a fourth
 /// failure is a bug.
 pub const ZK_COMPRESS_ATTEMPTS: usize = 4;
+
+/// The stripes the zk compress budget takes the main round to cover.
+pub const ZK_COMPRESS_MAIN_STRIPES: usize = 2;
 
 /// The shard prover of the zk compress: the shrink machine on the zk compress configuration.
 pub fn zk_compress_prover() -> CpuProver<ZkCompressSC, ShrinkAir<KoalaBear>> {
@@ -90,6 +96,44 @@ impl ZkCompress {
     }
 }
 
+impl ZkCompress {
+    /// The zero-knowledge budget of the zk compress, the layout of its masks
+    /// and its interaction variables: the counts of
+    /// [`zkm_pcs::zk_budget`] for the schedule [`ZkCompressSC`] opens under
+    /// and the shrink machine's shard shape.  The stripe count enters the
+    /// leaf entropy alone, never a budget [`ZkBudget::violations`] checks.
+    pub fn budget() -> (ZkBudget, ZkCellLayout, usize) {
+        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkCompressSC::compressed());
+        let chips: Vec<_> = machine.chips().iter().collect();
+        let interaction_variables = num_interaction_variables(&chips);
+        let lsh = zkm_pcs::jagged_pcs::DEFAULT_LOG_STACKING_HEIGHT as usize;
+        let verifier = zkm_pcs::shard_level::verifier::JaggedShardVerifier::production_default();
+        let layout =
+            ZkCellLayout::for_shard(EF_DIM, verifier.max_log_row_count, interaction_variables);
+        let budget = ZkBudget::for_schedule(
+            &<ZkCompressSC as WhirRing>::whir_config(lsh),
+            lsh,
+            &layout,
+            ZK_COMPRESS_MAIN_STRIPES,
+        );
+        (budget, layout, interaction_variables)
+    }
+
+    /// Refuses to prove under a budget that does not hold: a zk compressed
+    /// proof whose randomness is outnumbered by what it opens would not hide
+    /// its witness.
+    pub fn check_budget(budget: &ZkBudget) -> Result<(), ZKMRecursionProverError> {
+        let violations = budget.violations();
+        if violations.is_empty() {
+            return Ok(());
+        }
+        Err(ZKMRecursionProverError::RuntimeError(format!(
+            "the zk compress would not hide its witness: {}",
+            violations.join("; ")
+        )))
+    }
+}
+
 impl CompressVariant for ZkCompress {
     type Config = ZkCompressSC;
 
@@ -114,6 +158,7 @@ impl ZkCompress {
         root: ZKMReduceProof<CompressedSC>,
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<ZkCompressSC>, ZKMRecursionProverError> {
+        Self::check_budget(&Self::budget().0)?;
         let input = Self::input(prover, root)?;
         let program = Self::program(prover, &input);
         let mut runtime = Runtime::<zkm_pcs::Val<InnerSC>, zkm_pcs::Challenge<InnerSC>, _>::new(
@@ -271,26 +316,23 @@ mod tests {
     /// error terms it adds stay far below the schedule's soundness.
     #[test]
     fn zk_compress_keeps_the_zero_knowledge_budgets() {
-        use zkm_pcs::shard_level::zk::num_interaction_variables;
-        use zkm_pcs::zk_budget::{ZkBudget, ZkErrors, EF_DIM};
-        use zkm_pcs::zk_mask::ZkCellLayout;
-        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkCompressSC::compressed());
-        let chips: Vec<_> = machine.chips().iter().collect();
-        let interaction_variables = num_interaction_variables(&chips);
-        let lsh = zkm_pcs::jagged_pcs::DEFAULT_LOG_STACKING_HEIGHT as usize;
-        let verifier = zkm_pcs::shard_level::verifier::JaggedShardVerifier::production_default();
-        let layout =
-            ZkCellLayout::for_shard(EF_DIM, verifier.max_log_row_count, interaction_variables);
-        let budget = ZkBudget::for_schedule(
-            &zkm_pcs::whir::jagged::zk_compress_whir_config(lsh),
-            lsh,
-            &layout,
-            2,
-        );
+        use zkm_pcs::zk_budget::ZkErrors;
+        let (budget, layout, interaction_variables) = ZkCompress::budget();
         assert_eq!(budget.violations(), Vec::<String>::new(), "{budget}");
         let errors = ZkErrors::new(&budget, &layout, interaction_variables);
         assert!(errors.soundness_bits >= 110, "{errors}");
         assert!(errors.simulation_bits >= 150, "{errors}");
+    }
+
+    /// The prover refuses a budget in which the queries to an oracle reach
+    /// its row seeds, and names the budget that fails.
+    #[test]
+    fn zk_compress_refuses_a_budget_that_does_not_hold() {
+        let (mut budget, _, _) = ZkCompress::budget();
+        ZkCompress::check_budget(&budget).expect("the shipped budget holds");
+        budget.stages[1].seeds = budget.stages[1].queries;
+        let refused = ZkCompress::check_budget(&budget).expect_err("queries reach the seeds");
+        assert!(refused.to_string().contains("stage 1 row seeds"), "{refused}");
     }
 
     fn fib_stdin(n: u32) -> ZKMStdin {
