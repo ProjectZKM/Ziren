@@ -136,6 +136,7 @@ pub type OuterSC = KoalaBearPoseidon2Outer;
 /// Configurable compact shrinker over KoalaBear.
 pub use zkm_pcs::shrink::{Blake3Suite, CompactShrink, HashSuite, Keccak256Suite, Sha256Suite};
 pub mod shrink;
+pub use compress::{CompressVariant, NativeCompress};
 pub use shrink::{compact_shrink_prover, CompactShrinkStrategy};
 pub use shrink::{NativeShrink, ShrinkStrategy};
 
