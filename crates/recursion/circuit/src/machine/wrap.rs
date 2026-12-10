@@ -453,17 +453,18 @@ pub fn verify_wrap_jagged_core_with<C, SC, A>(
             let whir_verifier = crate::shard::JaggedShardVerifier::<
                 crate::whir_circuit::RecursiveStackedWhirVerifier<SC>,
             > {
-                stacked_pcs_verifier: crate::recursive_stacked_pcs::RecursiveStackedPcsVerifier::new(
-                    crate::whir_circuit::RecursiveStackedWhirVerifier::<SC> {
-                        config: zkm_pcs::whir::jagged::whir_config_for_profile(
-                            <SC as crate::KoalaBearFriParameters>::WHIR_PROFILE,
-                            lsh as usize,
-                        ),
-                        log_stacking_height: lsh,
-                        _hasher: core::marker::PhantomData,
-                    },
-                    lsh,
-                ),
+                stacked_pcs_verifier:
+                    crate::recursive_stacked_pcs::RecursiveStackedPcsVerifier::new(
+                        crate::whir_circuit::RecursiveStackedWhirVerifier::<SC> {
+                            config: zkm_pcs::whir::jagged::whir_config_for_profile(
+                                <SC as crate::KoalaBearFriParameters>::WHIR_PROFILE,
+                                lsh as usize,
+                            ),
+                            log_stacking_height: lsh,
+                            _hasher: core::marker::PhantomData,
+                        },
+                        lsh,
+                    ),
                 max_log_row_count,
             };
             whir_verifier.verify_shard::<C, SC, A, SC::FriChallengerVariable, SC, _, _>(

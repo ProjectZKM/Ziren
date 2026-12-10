@@ -346,41 +346,41 @@ where
         let logup_gkr_proof = self.logup_gkr_proof.read(builder);
         let zerocheck_proof = self.zerocheck_proof.read(builder);
         use zkm_pcs::shard_level::shard_proof::EvaluationProof as HostEvalProof;
-        let evaluation_proof =
-            if let Some(outer) = C::read_outer_eval_bundle(builder, &self.evaluation_proof) {
-                outer
-            } else {
-                match &self.evaluation_proof {
-                    HostEvalProof::Empty | HostEvalProof::Bytes(_) => {
-                        panic!("an inner-ring shard proof must carry its jagged-WHIR bundle")
-                    }
-                    HostEvalProof::Bundle(bundle) => {
-                        let whir_host =
-                            crate::whir_circuit::lift_stacked_whir(&bundle.whir_proof, 2);
-                        let whir_proof = crate::whir_circuit::read_stacked_whir_from_stream::<C, _>(
-                            &whir_host, builder,
-                        );
-                        let sumcheck = read_sumcheck_from_stream::<C>(
-                            &jagged_reduction_to_partial_sumcheck(&bundle.reduction),
-                            builder,
-                        );
-                        let jagged_eval = read_sumcheck_from_stream::<C>(
-                            &stark_to_local_psp(&bundle.jagged_eval.partial_sumcheck_proof),
-                            builder,
-                        );
-                        let expected_eval = bundle.reduction.q_at_z.read(builder);
-                        LiftedEvalProof::WhirBundle {
-                            host: bundle.clone(),
-                            whir_proof: Box::new(whir_proof),
-                            sumcheck,
-                            jagged_eval,
-                            expected_eval,
-                            commit_root: main_original_commitment_arr,
-                            modified_commitment: main_commitment_arr,
-                        }
+        let evaluation_proof = if let Some(outer) =
+            C::read_outer_eval_bundle(builder, &self.evaluation_proof)
+        {
+            outer
+        } else {
+            match &self.evaluation_proof {
+                HostEvalProof::Empty | HostEvalProof::Bytes(_) => {
+                    panic!("an inner-ring shard proof must carry its jagged-WHIR bundle")
+                }
+                HostEvalProof::Bundle(bundle) => {
+                    let whir_host = crate::whir_circuit::lift_stacked_whir(&bundle.whir_proof, 2);
+                    let whir_proof = crate::whir_circuit::read_stacked_whir_from_stream::<C, _>(
+                        &whir_host, builder,
+                    );
+                    let sumcheck = read_sumcheck_from_stream::<C>(
+                        &jagged_reduction_to_partial_sumcheck(&bundle.reduction),
+                        builder,
+                    );
+                    let jagged_eval = read_sumcheck_from_stream::<C>(
+                        &stark_to_local_psp(&bundle.jagged_eval.partial_sumcheck_proof),
+                        builder,
+                    );
+                    let expected_eval = bundle.reduction.q_at_z.read(builder);
+                    LiftedEvalProof::WhirBundle {
+                        host: bundle.clone(),
+                        whir_proof: Box::new(whir_proof),
+                        sumcheck,
+                        jagged_eval,
+                        expected_eval,
+                        commit_root: main_original_commitment_arr,
+                        modified_commitment: main_commitment_arr,
                     }
                 }
-            };
+            }
+        };
         let opened_values = opened_values_from_host(&self.opened_values).read(builder);
         (
             main_commitment_arr,

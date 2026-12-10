@@ -156,9 +156,8 @@ where
         let n1: SymbolicExt<C::F, C::EF> = round.numerator_1.into();
         let d0: SymbolicExt<C::F, C::EF> = round.denominator_0.into();
         let d1: SymbolicExt<C::F, C::EF> = round.denominator_1.into();
-        let combination = lambda_sym.clone() * (n0.clone() * d1.clone() + n1.clone() * d0.clone())
-            + d0.clone() * d1.clone();
-        let residue = SymbolicExt::from(final_eval) - scale.clone() * eq_val * combination;
+        let combination = lambda_sym * (n0 * d1 + n1 * d0) + d0 * d1;
+        let residue = SymbolicExt::from(final_eval) - scale * eq_val * combination;
         let function =
             round_claim_function(builder, cells, (&offset_n, &offset_d), lambda, rho, reduced);
         claims.push(function.claim(builder, residue));
@@ -171,17 +170,16 @@ where
         let line = challenger.sample_ext(builder);
         let line_sym: SymbolicExt<C::F, C::EF> = line.into();
         let one = SymbolicExt::<C::F, C::EF>::ONE;
-        let z = reduced_sym[0].clone() * (one.clone() - reduced_sym[0].clone());
-        (offset_n, offset_d) = layer_offsets::<C>(cells, z, line_sym.clone());
-        masked_n = n0.clone() + (n1 - n0) * line_sym.clone();
-        masked_d = d0.clone() + (d1 - d0) * line_sym.clone();
-        scale = one.clone();
+        let z = reduced_sym[0] * (one - reduced_sym[0]);
+        (offset_n, offset_d) = layer_offsets::<C>(cells, z, line_sym);
+        masked_n = n0 + (n1 - n0) * line_sym;
+        masked_d = d0 + (d1 - d0) * line_sym;
+        scale = one;
         point = next_point(reduced, line, k, i_vars);
         if k == i_vars {
-            let (virt_n, virt_d) =
-                virtual_leaves::<C>(layout, reduced_sym[0].clone(), &reduced_sym[1..]);
-            offset_n.add(&virt_n.scaled(line_sym.clone()));
-            offset_d.add(&virt_d.scaled(line_sym.clone()));
+            let (virt_n, virt_d) = virtual_leaves::<C>(layout, reduced_sym[0], &reduced_sym[1..]);
+            offset_n.add(&virt_n.scaled(line_sym));
+            offset_d.add(&virt_d.scaled(line_sym));
             scale = one - line_sym;
         }
     }

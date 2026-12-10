@@ -62,7 +62,9 @@ impl ZkShardShape {
         let mut chips: Vec<&MachineChip<SC, A>> = machine
             .chips()
             .iter()
-            .filter(|c| proof.logup_gkr_proof.logup_evaluations.chip_openings.contains_key(&c.name()))
+            .filter(|c| {
+                proof.logup_gkr_proof.logup_evaluations.chip_openings.contains_key(&c.name())
+            })
             .collect();
         chips.sort_by_key(|c| c.name());
         assert_eq!(chips.len(), proof.opened_values.chips.len(), "one opening a chip");
@@ -108,7 +110,10 @@ pub type ZkShardProofVariable<C, HV> = JaggedShardProofVariable<
     HV,
     RecursiveStackedWhirProof<
         Felt<<C as zkm_recursion_compiler::ir::Config>::F>,
-        Ext<<C as zkm_recursion_compiler::ir::Config>::F, <C as zkm_recursion_compiler::ir::Config>::EF>,
+        Ext<
+            <C as zkm_recursion_compiler::ir::Config>::F,
+            <C as zkm_recursion_compiler::ir::Config>::EF,
+        >,
         <HV as FieldHasherVariable<C>>::DigestVariable,
     >,
 >;

@@ -8,9 +8,7 @@
 
 use p3_field::{Field, PrimeCharacteristicRing};
 use zkm_pcs::shard_level::univariate_skip::{SKIP_BITS, SKIP_SIZE};
-use zkm_pcs::zk_mask::{
-    GkrRoundCells, ZkCellLayout, GKR_MASK_DEGREE, SKIP_MASK_COEFFICIENTS,
-};
+use zkm_pcs::zk_mask::{GkrRoundCells, ZkCellLayout, GKR_MASK_DEGREE, SKIP_MASK_COEFFICIENTS};
 use zkm_pcs::{InnerChallenge, InnerVal};
 use zkm_recursion_compiler::ir::{Builder, Ext, SymbolicExt};
 
@@ -117,13 +115,13 @@ impl<C: CircuitConfig<F = InnerVal, EF = InnerChallenge>> CellAffineVariable<C> 
 
     pub fn scaled(&self, s: SymbolicExt<C::F, C::EF>) -> Self {
         Self {
-            constant: self.constant.clone() * s.clone(),
-            weights: self.weights.iter().map(|(o, w)| (*o, w.clone() * s.clone())).collect(),
+            constant: self.constant * s,
+            weights: self.weights.iter().map(|(o, w)| (*o, *w * s)).collect(),
         }
     }
 
     pub fn add(&mut self, other: &Self) {
-        self.constant = self.constant.clone() + other.constant.clone();
+        self.constant += other.constant;
         self.weights.extend(other.weights.iter().cloned());
     }
 
@@ -134,8 +132,8 @@ impl<C: CircuitConfig<F = InnerVal, EF = InnerChallenge>> CellAffineVariable<C> 
         builder: &mut Builder<C>,
         total: SymbolicExt<C::F, C::EF>,
     ) -> ZkCellClaimVariable<C> {
-        let value = builder.eval(total - self.constant.clone());
-        let weights = self.weights.iter().map(|(o, w)| (*o, builder.eval(w.clone()))).collect();
+        let value = builder.eval(total - self.constant);
+        let weights = self.weights.iter().map(|(o, w)| (*o, builder.eval(*w))).collect();
         ZkCellClaimVariable { value, weights }
     }
 }
@@ -149,8 +147,8 @@ pub fn layer_offsets<C: CircuitConfig<F = InnerVal, EF = InnerChallenge>>(
     line: SymbolicExt<C::F, C::EF>,
 ) -> (CellAffineVariable<C>, CellAffineVariable<C>) {
     let cell = |k: usize| cells.layer + k * DIM;
-    let numerator = vec![(cell(0), z.clone()), (cell(1), z.clone() * line.clone())];
-    let denominator = vec![(cell(2), z.clone()), (cell(3), z * line)];
+    let numerator = vec![(cell(0), z), (cell(1), z * line)];
+    let denominator = vec![(cell(2), z), (cell(3), z * line)];
     (
         CellAffineVariable { constant: SymbolicExt::ZERO, weights: numerator },
         CellAffineVariable { constant: SymbolicExt::ZERO, weights: denominator },
@@ -169,17 +167,17 @@ pub fn virtual_leaves<C: CircuitConfig<F = InnerVal, EF = InnerChallenge>>(
     assert!(!z_c.is_empty(), "the virtual slice needs an interaction variable");
     assert_eq!(layout.dim, DIM, "the mask layout is of another extension");
     let one = SymbolicExt::<C::F, C::EF>::ONE;
-    let rest = z_c[1..].iter().fold(one.clone(), |acc, z| acc * (one.clone() - z.clone()));
-    let eq0 = (one.clone() - z_c[0].clone()) * rest.clone();
-    let eq1 = z_c[0].clone() * rest;
+    let rest = z_c[1..].iter().fold(one, |acc, z| acc * (one - *z));
+    let eq0 = (one - z_c[0]) * rest;
+    let eq1 = z_c[0] * rest;
     let cell = |k: usize| layout.virtual_leaves + k * DIM;
     let numerator = CellAffineVariable {
         constant: SymbolicExt::ZERO,
-        weights: vec![(cell(0), eq0 * (one.clone() - z_h.clone() - z_h.clone()))],
+        weights: vec![(cell(0), eq0 * (one - z_h - z_h))],
     };
     let denominator = CellAffineVariable {
-        constant: one.clone() - eq1.clone(),
-        weights: vec![(cell(1), eq1.clone() * (one - z_h.clone())), (cell(2), eq1 * z_h)],
+        constant: one - eq1,
+        weights: vec![(cell(1), eq1 * (one - z_h)), (cell(2), eq1 * z_h)],
     };
     (numerator, denominator)
 }

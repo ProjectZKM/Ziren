@@ -27,7 +27,10 @@ use crate::CircuitConfig;
 pub type ZkJaggedProofVariable<C, HV> = JaggedPcsProofVariable<
     RecursiveStackedWhirProof<
         Felt<<C as zkm_recursion_compiler::ir::Config>::F>,
-        Ext<<C as zkm_recursion_compiler::ir::Config>::F, <C as zkm_recursion_compiler::ir::Config>::EF>,
+        Ext<
+            <C as zkm_recursion_compiler::ir::Config>::F,
+            <C as zkm_recursion_compiler::ir::Config>::EF,
+        >,
         <HV as FieldHasherVariable<C>>::DigestVariable,
     >,
     <HV as FieldHasherVariable<C>>::DigestVariable,

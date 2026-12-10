@@ -246,22 +246,21 @@ pub(crate) fn observe_shard_prologue<C, FC>(
             max_log_row_count + 1,
             "chip height bits must equal max_log_row_count + 1",
         );
-        let mut acc: Felt<C::F> =
-            builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::ZERO);
+        let mut acc: Felt<C::F> = builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::ZERO);
         for bit in height_bits.iter() {
             let next: Felt<C::F> = builder.eval(*bit + acc * two);
             acc = next;
         }
         challenger.observe(builder, acc);
         if let Some(heights) = real_heights {
-            let real: Felt<C::F> = builder
-                .eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(heights[i]));
+            let real: Felt<C::F> =
+                builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(heights[i]));
             challenger.observe(builder, real);
         }
 
         let name_bytes = name.as_bytes();
-        let len_felt: Felt<C::F> = builder
-            .eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(name_bytes.len()));
+        let len_felt: Felt<C::F> =
+            builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(name_bytes.len()));
         challenger.observe(builder, len_felt);
         for byte in name_bytes {
             let byte_felt: Felt<C::F> =
@@ -287,9 +286,7 @@ where
     let prep_positions: Vec<usize> = shard_chips
         .iter()
         .enumerate()
-        .filter(|(_, c)| {
-            p3_air::BaseAir::<p3_koala_bear::KoalaBear>::preprocessed_width(**c) > 0
-        })
+        .filter(|(_, c)| p3_air::BaseAir::<p3_koala_bear::KoalaBear>::preprocessed_width(**c) > 0)
         .map(|(i, _)| i)
         .collect();
     let has_prep_round = insertion_points.len() > 1 + trace_rounds.preceding().len();
@@ -300,8 +297,7 @@ where
         }
     }
     for round in trace_rounds.rounds() {
-        evaluation_claims
-            .extend(round.iter().map(|&i| opened_values.chips[i].main.local.clone()));
+        evaluation_claims.extend(round.iter().map(|&i| opened_values.chips[i].main.local.clone()));
     }
     evaluation_claims
 }
@@ -331,11 +327,8 @@ pub(crate) fn bind_round_commitments<C, HV, PP>(
                 .zip(evaluation_proof.modified_commitments.iter())
                 .enumerate()
             {
-                let round_row_counts: &[Felt<C::F>] = evaluation_proof
-                    .row_counts
-                    .get(round_idx)
-                    .map(|v| v.as_slice())
-                    .unwrap_or(&[]);
+                let round_row_counts: &[Felt<C::F>] =
+                    evaluation_proof.row_counts.get(round_idx).map(|v| v.as_slice()).unwrap_or(&[]);
                 let round_col_counts: &[usize] = evaluation_proof
                     .column_counts
                     .get(round_idx)
@@ -346,8 +339,7 @@ pub(crate) fn bind_round_commitments<C, HV, PP>(
                 }
                 let mut felts_vec: Vec<Felt<C::F>> =
                     Vec::with_capacity(1 + round_row_counts.len() + round_col_counts.len());
-                felts_vec
-                    .push(builder.eval(C::F::from_canonical_usize(round_col_counts.len())));
+                felts_vec.push(builder.eval(C::F::from_canonical_usize(round_col_counts.len())));
                 for &rc in round_row_counts.iter() {
                     felts_vec.push(rc);
                 }

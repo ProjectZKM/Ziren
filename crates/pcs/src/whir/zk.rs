@@ -1661,7 +1661,6 @@ mod tests {
     use super::fixture::*;
     use super::*;
     use crate::jagged_pcs::{jagged_mmcs, JaggedMmcs};
-    use crate::whir::stacked::eq_weighted_sum;
 
     /// The committed rows: a preprocessed stripe's row `b` is `X^T·data_b(X)`
     /// on the stage-0 domain, the same on every commit; a main round draws

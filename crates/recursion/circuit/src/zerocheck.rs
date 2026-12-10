@@ -468,37 +468,33 @@ where
                     .sum();
 
                 let eq_sym: SymbolicExt<C::F, C::EF> = zerocheck_eq_val.into();
-                let contribution: Ext<C::F, C::EF> =
-                    match zk_real_heights.filter(|_| !opening.main.local.is_empty()) {
-                        Some(heights) => {
-                            use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
-                            let real = heights[i];
-                            let weight =
-                                crate::univariate_skip::eq_sharp::<C>(
-                                    &gkr_point[..SKIP_BITS],
-                                    &skip_weights,
-                                ) * masked_eq_eval::<C>(
-                                    &gkr_hi_anchor,
-                                    z_hi,
-                                    real.div_ceil(SKIP_SIZE),
-                                );
-                            let held = zkm_pcs::shard_level::zk::committed_height(real, 1)
-                                .next_multiple_of(SKIP_SIZE);
-                            let padding = crate::univariate_skip::skip_geq::<C>(
-                                &height_bits::<C>(real, dimension + 1),
-                                &z_extended,
-                                &skip_suffix_sums,
-                            ) - crate::univariate_skip::skip_geq::<C>(
-                                &height_bits::<C>(held, dimension + 1),
-                                &z_extended,
-                                &skip_suffix_sums,
-                            );
-                            builder.eval(
-                                eq_sym * openings_batch + weight * (ce_sym - pra_sym * padding),
-                            )
-                        }
-                        None => builder.eval(eq_sym * (constraint_eval + openings_batch)),
-                    };
+                let contribution: Ext<C::F, C::EF> = match zk_real_heights
+                    .filter(|_| !opening.main.local.is_empty())
+                {
+                    Some(heights) => {
+                        use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
+                        let real = heights[i];
+                        let weight =
+                            crate::univariate_skip::eq_sharp::<C>(
+                                &gkr_point[..SKIP_BITS],
+                                &skip_weights,
+                            ) * masked_eq_eval::<C>(&gkr_hi_anchor, z_hi, real.div_ceil(SKIP_SIZE));
+                        let held = zkm_pcs::shard_level::zk::committed_height(real, 1)
+                            .next_multiple_of(SKIP_SIZE);
+                        let padding = crate::univariate_skip::skip_geq::<C>(
+                            &height_bits::<C>(real, dimension + 1),
+                            &z_extended,
+                            &skip_suffix_sums,
+                        ) - crate::univariate_skip::skip_geq::<C>(
+                            &height_bits::<C>(held, dimension + 1),
+                            &z_extended,
+                            &skip_suffix_sums,
+                        );
+                        builder
+                            .eval(eq_sym * openings_batch + weight * (ce_sym - pra_sym * padding))
+                    }
+                    None => builder.eval(eq_sym * (constraint_eval + openings_batch)),
+                };
                 contribution
             });
 

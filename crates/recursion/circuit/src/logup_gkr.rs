@@ -297,7 +297,6 @@ where
     A: MachineAir<C::F> + for<'b> Air<ShardConstraintFolder<'b, C>>,
     SymbolicExt<C::F, C::EF>: Algebra<C::EF>,
 {
-
     assert_eq!(
         eval_point.len(),
         log_num_interactions + max_log_row_count,
@@ -362,11 +361,8 @@ where
         .zip(logup_evaluations.chip_openings.values())
         .enumerate()
     {
-        let degree_sym: Vec<SymbolicExt<C::F, C::EF>> = opening
-            .degree
-            .iter()
-            .map(|d| -> SymbolicExt<C::F, C::EF> { (*d).into() })
-            .collect();
+        let degree_sym: Vec<SymbolicExt<C::F, C::EF>> =
+            opening.degree.iter().map(|d| -> SymbolicExt<C::F, C::EF> { (*d).into() }).collect();
         assert_eq!(
             degree_sym.len(),
             point_extended.len(),
@@ -380,7 +376,7 @@ where
                 assert_eq!(degrees[i].len(), point_extended.len(), "a real height's bits");
                 crate::zerocheck::full_geq::<C>(&degrees[i], &point_extended)
             }
-            None => geq_eval.clone(),
+            None => geq_eval,
         };
 
         let main: &[Ext<C::F, C::EF>] = chip_eval
@@ -394,11 +390,8 @@ where
         let padding_main: Vec<Ext<C::F, C::EF>> = vec![zero_ext; main.len()];
         let padding_prep: Option<Vec<Ext<C::F, C::EF>>> = prep.map(|p| vec![zero_ext; p.len()]);
 
-        for (interaction, is_send) in chip
-            .sends()
-            .iter()
-            .map(|s| (s, true))
-            .chain(chip.receives().iter().map(|r| (r, false)))
+        for (interaction, is_send) in
+            chip.sends().iter().map(|s| (s, true)).chain(chip.receives().iter().map(|r| (r, false)))
         {
             let (lookup_alpha, lookup_betas): (
                 SymbolicExt<C::F, C::EF>,
@@ -429,7 +422,7 @@ where
                     lookup_betas,
                 );
 
-            let numerator_eval_i = real_numerator - padding_numerator * numerator_geq.clone();
+            let numerator_eval_i = real_numerator - padding_numerator * numerator_geq;
             let denominator_eval_i =
                 real_denominator + (SymbolicExt::ONE - padding_denominator) * geq_eval;
             let numerator_eval_i = if is_send { numerator_eval_i } else { -numerator_eval_i };

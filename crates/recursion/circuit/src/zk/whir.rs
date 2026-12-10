@@ -41,10 +41,7 @@ pub fn host_zk_whir_to_recursive(
 
 /// `eq(point, ·)` over `2^{point.len()}` entries, bit `j` of the index the
 /// variable `j`.
-fn eq_table<C: CircuitConfig>(
-    builder: &mut Builder<C>,
-    point: &[ExtVar<C>],
-) -> Vec<ExtVar<C>> {
+fn eq_table<C: CircuitConfig>(builder: &mut Builder<C>, point: &[ExtVar<C>]) -> Vec<ExtVar<C>> {
     let mut table: Vec<ExtVar<C>> = vec![builder.constant(C::EF::ONE)];
     for &z in point {
         let hi: Vec<ExtVar<C>> = table.iter().map(|&lo| builder.eval(lo * z)).collect();
@@ -172,7 +169,8 @@ impl<C: CircuitConfig<F = InnerVal, EF = InnerChallenge>> AuxWeights<C> {
             for (&pj, &gj) in p[..k].iter().zip(gamma) {
                 let (pj, gj) = (SymbolicExt::from(pj), SymbolicExt::from(gj));
                 low *= pj * gj
-                    + (SymbolicExt::<C::F, C::EF>::ONE - pj) * (SymbolicExt::<C::F, C::EF>::ONE - gj);
+                    + (SymbolicExt::<C::F, C::EF>::ONE - pj)
+                        * (SymbolicExt::<C::F, C::EF>::ONE - gj);
             }
             let low: ExtVar<C> = builder.eval(low);
             let high = eq_table(builder, &p[k..]);
@@ -315,7 +313,8 @@ impl<HV> RecursiveZkWhirVerifier<HV> {
             "zk opening: more stripes than batch points"
         );
         let n = config.round_parameters.len();
-        let folds: Vec<usize> = config.round_parameters.iter().map(|rp| rp.folding_factor).collect();
+        let folds: Vec<usize> =
+            config.round_parameters.iter().map(|rp| rp.folding_factor).collect();
         assert!(
             n >= 2 && folds.iter().sum::<usize>() <= lsh && config.starting_ood_samples == 0,
             "zk opening: schedule"
@@ -410,8 +409,11 @@ impl<HV> RecursiveZkWhirVerifier<HV> {
             }
             claim = builder.eval(mu_tilde + eps * target);
 
-            let msgs: &[[ExtVar<C>; 3]] =
-                if s + 1 == n { &proof.final_sumcheck_polys } else { &proof.round_sumcheck_polys[s] };
+            let msgs: &[[ExtVar<C>; 3]] = if s + 1 == n {
+                &proof.final_sumcheck_polys
+            } else {
+                &proof.round_sumcheck_polys[s]
+            };
             assert_eq!(msgs.len(), round_cfg.folding_factor, "zk opening: round messages");
             gamma = Vec::with_capacity(round_cfg.folding_factor);
             for (var, poly) in msgs.iter().enumerate() {
@@ -482,7 +484,8 @@ impl<HV> RecursiveZkWhirVerifier<HV> {
                     for (ri, commitment) in commitments.iter().enumerate() {
                         let leaf = &openings.leaves[qi * leaves_per_query + ri];
                         assert_eq!(leaf.values.len(), covered[ri], "zk opening: stripe rows");
-                        let felts: Vec<Felt<C::F>> = leaf.values.iter().flatten().copied().collect();
+                        let felts: Vec<Felt<C::F>> =
+                            leaf.values.iter().flatten().copied().collect();
                         merkle_bind_leaf::<C, HV>(builder, &felts, &leaf.path, bits, commitment);
                         for (values, &g) in leaf.values.iter().zip(coefficients[ri]) {
                             assert_eq!(values.len(), input.width, "zk opening: stripe row width");
@@ -544,7 +547,11 @@ impl<HV> RecursiveZkWhirVerifier<HV> {
                 });
                 let x_seeds = pow_const(builder, x, stage.seeds as u64);
                 let coefficient: ExtVar<C> = builder.eval(c * x_seeds);
-                constraints.push(MainConstraint::Monomial { x, coefficient, vars: next.main_vars() });
+                constraints.push(MainConstraint::Monomial {
+                    x,
+                    coefficient,
+                    vars: next.main_vars(),
+                });
                 c = builder.eval(c * rho);
             }
             aux = next_aux;
@@ -592,7 +599,8 @@ impl<HV> RecursiveZkWhirVerifier<HV> {
                     for (&p, &r) in point[..k].iter().zip(&all_fr[offset..offset + k]) {
                         let (p, r) = (SymbolicExt::from(p), SymbolicExt::from(r));
                         factor *= p * r
-                            + (SymbolicExt::<C::F, C::EF>::ONE - p) * (SymbolicExt::<C::F, C::EF>::ONE - r);
+                            + (SymbolicExt::<C::F, C::EF>::ONE - p)
+                                * (SymbolicExt::<C::F, C::EF>::ONE - r);
                     }
                     let factor: ExtVar<C> = builder.eval(factor);
                     let value = evaluate_mle_ext::<C>(builder, main_block, &point[k..]);
@@ -725,10 +733,8 @@ mod tests {
             claims.iter().map(|c| cell_weights(&c.weights)).collect();
 
         let mut builder = Builder::<InnerConfig>::default();
-        let roots_var: Vec<[Felt<F>; 8]> = roots
-            .iter()
-            .map(|d| core::array::from_fn(|i| d[i].read(&mut builder)))
-            .collect();
+        let roots_var: Vec<[Felt<F>; 8]> =
+            roots.iter().map(|d| core::array::from_fn(|i| d[i].read(&mut builder))).collect();
         let point_var: Vec<ExtVar<InnerConfig>> =
             inst.point.iter().map(|x| x.read(&mut builder)).collect();
         let claim_var = claim.read(&mut builder);

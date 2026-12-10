@@ -413,11 +413,10 @@ mod tests {
                 zk.vk.hash_koalabear(),
                 &shape,
             ));
-            let mut runtime =
-                Runtime::<zkm_pcs::Val<InnerSC>, zkm_pcs::Challenge<InnerSC>, _>::new(
-                    program,
-                    prover.shrink_prover.machine().config().perm.clone(),
-                );
+            let mut runtime = Runtime::<zkm_pcs::Val<InnerSC>, zkm_pcs::Challenge<InnerSC>, _>::new(
+                program,
+                prover.shrink_prover.machine().config().perm.clone(),
+            );
             let mut witness_stream = Vec::new();
             Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
             runtime.witness_stream = witness_stream.into();
@@ -450,7 +449,8 @@ mod tests {
         let public_values = core_proof.public_values.clone();
         let compressed = prover.compress(&vk, core_proof, vec![], opts)?;
 
-        let plain = prover.shrink_with::<CompactShrink<Keccak256Suite>>(compressed.clone(), opts)?;
+        let plain =
+            prover.shrink_with::<CompactShrink<Keccak256Suite>>(compressed.clone(), opts)?;
         let zk = ZkCompress::prove_root(&prover, compressed, opts)?;
         let start = Instant::now();
         let compact = prover

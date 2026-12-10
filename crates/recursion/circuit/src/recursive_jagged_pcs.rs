@@ -162,7 +162,11 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
         );
         assert!(rho.is_none(), "a plain reduction samples no mask challenge");
         let JaggedPcsProofVariable {
-            pcs_proof, sumcheck_proof, original_commitments, expected_eval, ..
+            pcs_proof,
+            sumcheck_proof,
+            original_commitments,
+            expected_eval,
+            ..
         } = proof;
         let jagged_eval_sym: SymbolicExt<C::F, C::EF> = jagged_eval.into();
         let expected_eval_sym_for_lhs: SymbolicExt<C::F, C::EF> = (*expected_eval).into();
