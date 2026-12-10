@@ -1,5 +1,5 @@
 //! The zero-knowledge stacked WHIR opening (feature `zk`): what the zk
-//! shrink ring ([`crate::zk::KoalaBearPoseidon2ZkCompress`]) commits, opens
+//! shrink configuration ([`crate::zk::KoalaBearPoseidon2ZkCompress`]) commits, opens
 //! and verifies in place of [`super::stacked`].
 //!
 //! The plain stacked open is not hiding: it echoes every stripe's evaluation
@@ -54,7 +54,7 @@
 //!   random row is left to hide, is never sent.
 //!
 //! The schedule is the shrink schedule ([`super::jagged::zk_compress_whir_config`]),
-//! and the proof and bundle types are those of every other ring:
+//! and the proof and bundle types are those of every other configuration:
 //! `batch_evaluations` carries `[µ̃_0, …, µ̃_{n−1}, µ⋆]` and `final_poly`
 //! carries `D`.  Nothing here runs on a device: the zk compress is one small
 //! terminal proof.
@@ -556,7 +556,7 @@ fn input_extras<'a>(
     InputExtras { cells, masks, seeds: &rest[..stripes * stage.seeds * stage.width] }
 }
 
-/// Commit one round of the zk ring over the jagged layer's stripes (the
+/// Commit one round of the zk configuration over the jagged layer's stripes (the
 /// `DEFAULT_BATCH_SIZE`-wide interleaves of one dense polynomial of `area`
 /// cells, as [`super::jagged::commit_jagged_whir_from_stripes`] takes
 /// them), every stripe a hiding row block.  A `main` round draws fresh
@@ -650,7 +650,7 @@ where
 }
 
 /// [`crate::config::commit_multilinears_default`] with the round committed
-/// by [`commit_zk_whir_round`]: the zk ring's `commit_multilinears` (`main =
+/// by [`commit_zk_whir_round`]: the zk configuration's `commit_multilinears` (`main =
 /// false`, the preprocessed round) and `commit_main_multilinears` (`main =
 /// true`).
 pub fn commit_multilinears_zk<R: WhirRing>(

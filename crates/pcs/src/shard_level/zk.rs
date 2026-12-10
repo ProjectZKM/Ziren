@@ -1,11 +1,11 @@
-//! Random rows for the zk compress ring: the trace-level half of the
+//! Random rows for the zk compress configuration: the trace-level half of the
 //! zero-knowledge shard proof (feature `zk` for the sampling; the rules and
 //! the verifier's arithmetic are always compiled, so one verifier serves
 //! both builds).
 //!
 //! The verifier of a shard learns every main column's multilinear extension
 //! at two points: the LogUp-GKR anchor and the zerocheck's reduced point.
-//! On the zk ring every chip therefore commits [`ZK_RANDOM_ROWS`] extra
+//! On the zk configuration every chip therefore commits [`ZK_RANDOM_ROWS`] extra
 //! rows after its real ones, so that each column's two openings carry a
 //! uniformly random summand and reveal nothing of the real cells.  The real
 //! rows are first padded with zero rows to a multiple of the zerocheck's
@@ -64,15 +64,15 @@ pub const ZK_RANDOM_ROWS: usize =
     2 * <crate::InnerChallenge as BasedVectorSpace<crate::InnerVal>>::DIMENSION;
 const _: () = assert!(ZK_RANDOM_ROWS <= crate::shard_level::univariate_skip::SKIP_SIZE);
 
-/// Does a ring's shard carry the random rows?  The zk compress ring's does;
-/// prover and verifier both read it off their own ring type, never off a
+/// Does a configuration's shard carry the random rows?  The zk compress configuration's does;
+/// prover and verifier both read it off their own configuration type, never off a
 /// proof.
 #[cfg(feature = "zk")]
 pub fn ring_has_random_rows<SC: crate::WhirRing>() -> bool {
     SC::WHIR_PROFILE == crate::whir::jagged::WhirProfile::ZkCompress
 }
 
-/// Without the `zk` feature no ring carries random rows.
+/// Without the `zk` feature no configuration carries random rows.
 #[cfg(not(feature = "zk"))]
 pub fn ring_has_random_rows<SC: crate::WhirRing>() -> bool {
     false

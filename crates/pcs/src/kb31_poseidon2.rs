@@ -167,11 +167,11 @@ pub mod koala_bear_poseidon2 {
     /// ([`crate::whir::jagged::WhirProfile::Shrink`]): the shrink proof.
     pub const WHIR_PROFILE_SHRINK: u8 = 2;
 
-    /// The `P` of the ring that proves the zero-knowledge compress
+    /// The `P` of the configuration that proves the zero-knowledge compress
     /// ([`crate::zk`], feature `zk`): the shrink schedule over the zk
     /// opening ([`crate::whir::jagged::WhirProfile::ZkCompress`]).  Without
-    /// the feature nothing proves on this ring and it reads as the shrink
-    /// ring's schedule.
+    /// the feature nothing proves on this configuration and it reads as the shrink
+    /// configuration's schedule.
     pub const WHIR_PROFILE_ZK_COMPRESS: u8 = 3;
 
     /// The schedule of [`WHIR_PROFILE_ZK_COMPRESS`].
@@ -453,8 +453,8 @@ pub mod koala_bear_poseidon2 {
         }
 
         // `commit_multilinears` — the ring commit — is the trait DEFAULT
-        // (this ring's `whir_mmcs()` and `WHIR_PROFILE` are what it reads),
-        // except on the zk compress ring, which pads its rounds and randomises
+        // (this configuration's `whir_mmcs()` and `WHIR_PROFILE` are what it reads),
+        // except on the zk compress configuration, which pads its rounds and randomises
         // its main round (`crate::whir::zk`).
 
         #[cfg(feature = "zk")]

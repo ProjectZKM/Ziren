@@ -128,7 +128,7 @@ pub struct ZkBudget {
 }
 
 impl ZkBudget {
-    /// The budget of `config` (the zk ring's schedule) for a shard whose
+    /// The budget of `config` (the zk configuration's schedule) for a shard whose
     /// masks follow `layout` and whose main round covers `main_stripes`
     /// stripes of height `2^lsh`.
     pub fn for_schedule(

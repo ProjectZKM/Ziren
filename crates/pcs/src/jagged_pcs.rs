@@ -765,7 +765,7 @@ pub mod jagged {
     /// Open every round's WHIR data at one point under the WHIR schedule of
     /// `profile`: ONE batched opening across all rounds.
     ///
-    /// `zk`: on the zk ring, the shard's claims on the mask region and the
+    /// `zk`: on the zk configuration, the shard's claims on the mask region and the
     /// jagged reduction's mask claim ([`crate::whir::zk`]); the other
     /// profiles ignore it.
     pub fn open_whir_rounds<Challenger, MT, D>(
@@ -846,8 +846,8 @@ pub mod jagged {
     }
 
     /// [`prove_jagged_rounds_with_profile`] with the shard's claims on the
-    /// zk mask region, which the zk ring's opening binds
-    /// ([`crate::whir::zk`]); empty on every other ring.
+    /// zk mask region, which the zk configuration's opening binds
+    /// ([`crate::whir::zk`]); empty on every other configuration.
     pub fn prove_jagged_rounds_with_profile_zk(
         rounds: &[JaggedOpenRound<'_, JaggedMmcs>],
         z_row: &[InnerChallenge],
@@ -1032,7 +1032,7 @@ pub mod jagged {
     }
 
     /// [`prove_jagged_rounds_generic`] with the shard's claims on the zk
-    /// mask region ([`crate::whir::zk`]), empty on every ring but the zk one.
+    /// mask region ([`crate::whir::zk`]), empty on every configuration but the zk one.
     #[allow(clippy::type_complexity, clippy::too_many_arguments)]
     pub fn prove_jagged_rounds_generic_zk<Challenger, MT, D>(
         rounds: &[JaggedOpenRound<'_, MT>],
@@ -1059,7 +1059,7 @@ pub mod jagged {
     {
         assert!(
             zk_claims.is_empty() || profile.is_zk(),
-            "claims on the zk mask region reach only the zk ring's opening"
+            "claims on the zk mask region reach only the zk configuration's opening"
         );
         let jagged_mask_claim: core::cell::Cell<
             Option<crate::zk_mask::JaggedMaskClaim<InnerChallenge>>,
@@ -1443,8 +1443,8 @@ pub mod jagged {
 
     /// Verifier counterpart of `prove_jagged_rounds_generic`, generic over the
     /// challenger and the MMCS, under the opening protocol and WHIR schedule
-    /// of `profile` at the protocol's stacking height. The outer (wrap) ring
-    /// runs it with `OuterChallenger` and `OuterValMmcs`; the inner ring
+    /// of `profile` at the protocol's stacking height. The outer (wrap) configuration
+    /// runs it with `OuterChallenger` and `OuterValMmcs`; the inner configuration
     /// through [`verify_jagged_no_observe`] with `JaggedChallenger` and
     /// `JaggedMmcs`.
     ///
@@ -1457,7 +1457,7 @@ pub mod jagged {
     /// the row cube `2^|z_row|`, a chip's or a padding column, is rejected.
     #[allow(clippy::too_many_arguments)]
     ///
-    /// `zk_claims`: on the zk ring, the shard's claims on the mask region
+    /// `zk_claims`: on the zk configuration, the shard's claims on the mask region
     /// (the LogUp-GKR's and the zerocheck's, [`crate::zk_mask`]), which the
     /// WHIR opening binds to the committed cells; empty elsewhere.
     pub fn verify_jagged_inner_generic<Challenger, MT>(
@@ -1501,7 +1501,7 @@ pub mod jagged {
     /// Why a jagged bundle was rejected.
     #[derive(Debug, Clone, PartialEq, Eq)]
     pub enum JaggedRejection {
-        /// A challenge of the zk ring under which a mask degenerates: the
+        /// A challenge of the zk configuration under which a mask degenerates: the
         /// jagged reduction's mask challenge is zero, or the jagged point
         /// gives the opening's masked stripe a zero coefficient.  The bundle
         /// may be honest; the prover proves again.
@@ -1573,7 +1573,7 @@ pub mod jagged {
         }
         let masked = profile.is_zk();
         if masked == zk_claims.is_empty() {
-            tracing::warn!("[jagged verify] zk mask claims supplied for the wrong ring");
+            tracing::warn!("[jagged verify] zk mask claims supplied for the wrong configuration");
             return Err(JaggedRejection::Invalid);
         }
         let jagged_rho: Option<InnerChallenge> =

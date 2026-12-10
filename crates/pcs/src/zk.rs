@@ -1,4 +1,4 @@
-//! The zero-knowledge compress ring (feature `zk`).
+//! The zero-knowledge compress configuration (feature `zk`).
 //!
 //! The zk compress proves the compress root's verification once more, on the
 //! shrink machine, and is verified natively; its statement is the application
@@ -6,7 +6,7 @@
 //! (the root digest, see
 //! `zkm_recursion_circuit::machine::PublicValuesOutputDigest::ReduceToRootStatement`).
 //!
-//! The ring is the inner ring at its own profile index,
+//! The configuration is the inner configuration at its own profile index,
 //! [`WHIR_PROFILE_ZK_COMPRESS`], so that a zk compressed proof and key are a
 //! distinct type from the native shrink's.  Its openings run the
 //! zero-knowledge stacked WHIR of [`crate::whir::zk`] under the shrink
@@ -16,7 +16,7 @@
 
 use crate::koala_bear_poseidon2::{KoalaBearPoseidon2Ring, WHIR_PROFILE_ZK_COMPRESS};
 
-/// The inner ring under the zk compress profile.
+/// The inner configuration under the zk compress profile.
 pub type KoalaBearPoseidon2ZkCompress = KoalaBearPoseidon2Ring<WHIR_PROFILE_ZK_COMPRESS>;
 
 #[cfg(test)]
@@ -28,7 +28,7 @@ mod tests {
         whir::jagged::WhirProfile,
     };
 
-    /// The zk ring's schedule is the shrink schedule without the batching
+    /// The zk configuration's schedule is the shrink schedule without the batching
     /// grind and with its query counts raised to the rates the hiding rows
     /// leave: every phase meets the target again, every row has a seed more
     /// than its queries, and the rows fit their oracles.

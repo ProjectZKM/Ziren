@@ -25,8 +25,8 @@ use crate::{Challenge, Chip, ShardOpenedValues, StarkGenericConfig, Val};
 ///
 /// The traces are borrowed: each is relabelled in place, and no cell is copied.
 /// The mask region of a zk shard, read off the main round's extra entry
-/// ([`crate::whir::zk::zk_region`]) as the ring's own field elements; `Val`
-/// is KoalaBear on every ring with a WHIR commitment.
+/// ([`crate::whir::zk::zk_region`]) as the configuration's own field elements; `Val`
+/// is KoalaBear on every configuration with a WHIR commitment.
 #[cfg(feature = "zk")]
 fn zk_region_of<SC>(
     commit: &crate::jagged_pcs::jagged::PrecomputedJaggedCommitGeneric<

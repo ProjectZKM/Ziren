@@ -148,7 +148,7 @@ pub fn shrink_whir_config(lsh: usize) -> WhirConfig {
     core_schedule(lsh, SHRINK_START_LOG_INV_RATE)
 }
 
-/// The shrink schedule of the zk compress ring at the jagged stacking height
+/// The shrink schedule of the zk compress configuration at the jagged stacking height
 /// `lsh`: [`shrink_whir_config`] without the stripe-batching grind, with
 /// each query count solved at the rate its oracle really has.  The zk
 /// opening batches the stripes with the jagged point's own `eq` weights
@@ -370,7 +370,7 @@ pub enum WhirProfile {
     Wrap,
     /// Size-oriented shrink schedule; hash selection belongs to the suite.
     CompactShrink,
-    /// The zk compress ring's schedule: the shrink schedule over stripes one
+    /// The zk compress configuration's schedule: the shrink schedule over stripes one
     /// variable wider, which is where the zk opening keeps its random
     /// padding ([`zk_compress_whir_config`], [`crate::whir::zk`]).
     #[cfg(feature = "zk")]
@@ -388,7 +388,7 @@ impl WhirProfile {
         matches!(self, Self::Core | Self::Shrink)
     }
 
-    /// Is this the zk compress ring's profile, whose opening hides the cells
+    /// Is this the zk compress configuration's profile, whose opening hides the cells
     /// and masks the sumchecks ([`crate::whir::zk`])?
     pub fn is_zk(self) -> bool {
         #[cfg(feature = "zk")]
@@ -910,7 +910,7 @@ where
 /// the zk compress profile verifies the zk opening ([`crate::whir::zk`]),
 /// every other profile the plain stacked one.
 #[allow(clippy::too_many_arguments)]
-/// `masks`: the zk ring's sumcheck-mask claims, ignored by every other
+/// `masks`: the zk configuration's sumcheck-mask claims, ignored by every other
 /// profile.
 pub fn verify_whir_rounds_for_profile<Challenger, MT>(
     profile: WhirProfile,

@@ -260,8 +260,8 @@ pub trait WhirRing: StarkGenericConfig {
     /// BOTH rings (Val == KoalaBear everywhere).  No challenger observe
     /// (the caller surfaces the commitment).
     ///
-    /// The DEFAULT body is [`commit_multilinears_default`], and no ring but
-    /// the zk compress ring (feature `zk`) overrides it, so the per-ring
+    /// The DEFAULT body is [`commit_multilinears_default`], and no configuration but
+    /// the zk compress configuration (feature `zk`) overrides it, so the per-configuration
     /// variation is otherwise entirely in the associated `WhirMmcs` /
     /// `whir_mmcs()` / `WHIR_PROFILE`. There is no `StarkGpuProver` override
     /// of it -- the device path commits through its own separate hook.
@@ -281,7 +281,7 @@ pub trait WhirRing: StarkGenericConfig {
     /// [`Self::commit_multilinears`] for the MAIN round of a shard, which the
     /// shard prover ([`crate::shard_level::prover::commit_traces`]) calls; the
     /// preprocessed round goes through `prep_precompute`.  The two coincide
-    /// on every ring but the zk compress ring, whose main round alone carries
+    /// on every configuration but the zk compress configuration, whose main round alone carries
     /// the randomness that hides the opening (feature `zk`,
     /// [`crate::whir::zk`]).
     fn commit_main_multilinears(
@@ -326,8 +326,8 @@ pub trait WhirRing: StarkGenericConfig {
     ) -> crate::shard_level::shard_proof::EvaluationProof;
 
     /// [`Self::prove_jagged_open`] with the shard's claims on the zk mask
-    /// region ([`crate::zk_mask`]), which only the zk compress ring's opening
-    /// binds; every other ring ignores them.
+    /// region ([`crate::zk_mask`]), which only the zk compress configuration's opening
+    /// binds; every other configuration ignores them.
     fn prove_jagged_open_zk(
         z_row: &[crate::InnerChallenge],
         rounds: alloc::vec::Vec<crate::jagged_pcs::jagged::JaggedOpenRound<'_, Self::WhirMmcs>>,

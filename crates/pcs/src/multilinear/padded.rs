@@ -129,7 +129,7 @@ pub struct PaddedMle<T, A: Backend = CpuBackend> {
     /// `num_real_entries`-gated `VirtualGeq` / `initial_geq_value` are
     /// untouched).
     baked_height: Option<usize>,
-    /// On the zk compress ring, the chip's real height: the trace holds zero
+    /// On the zk compress configuration, the chip's real height: the trace holds zero
     /// rows and random rows past it (see [`crate::shard_level::zk`]).
     zk_real_height: Option<usize>,
 }
@@ -200,7 +200,7 @@ impl<T: Field, A: crate::multilinear::base::MleBaseBackend<T>> PaddedMle<T, A> {
     }
 
     /// The zk real height ([`Self::with_zk_real_height`]); `None` off the
-    /// zk compress ring.
+    /// zk compress configuration.
     #[inline]
     pub fn zk_real_height(&self) -> Option<usize> {
         self.zk_real_height

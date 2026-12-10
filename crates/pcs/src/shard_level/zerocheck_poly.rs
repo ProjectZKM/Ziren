@@ -342,7 +342,7 @@ pub struct ZeroCheckPoly<'a, F: Field, K: Field, EF: ExtensionField<F>, A> {
     c0_vanishes: bool,
     /// The zk shard's constraint weight and padded-row indicator, one value
     /// each per held row, folded with the cells.  `Some` only on the zk
-    /// shrink ring, where the constraint part of the round polynomial is
+    /// shrink configuration, where the constraint part of the round polynomial is
     /// `Σ_rows W(row) · (C(row) − pra · G(row))` in place of
     /// `Σ_rows eq(ζ, row) · (C(row) − pra · geq(row))`: `W` is the equality
     /// table cut below the random rows and `G` marks the rows at or past the
