@@ -12,14 +12,17 @@
 //!   Writes the proof as `<name>` with `_tape` replaced by `_proof`, then the
 //!   tape as `<name>`.
 //! - **Re-record** (also `ZIREN_RERECORD_PROOF=<proof>`): record the verifier
-//!   again on a saved proof, with constant preprocessed column evaluations
-//!   embedded in the tape. Use the same schedule and public-input count as
-//!   when producing the saved proof.
+//!   again on a saved proof, with known preprocessed openings embedded as
+//!   constants. `ZIREN_DEEP_PREP_CAP=18` embeds the preprocessed Merkle nodes
+//!   18 layers below their root, if the tree reaches that depth. Use the same
+//!   schedule and public-input count as when producing the saved proof.
 //!
 //! Every file goes to `ZIREN_TAPE_OUT` (default `target/ziren-tapes`); a
 //! relative `ZIREN_RECURSE_FROM` or `ZIREN_RERECORD_PROOF` is read from there.
 //! `ZIREN_B_SCHEDULE=regime,rate,folding` (as `johnson,10,5`) and
 //! `ZIREN_B_MAX_GRIND` set the narrow schedule.
+//! `ZIREN_B_NARROW` accepts `merge,forms,short,joint,gruen,closing,half-rounds`.
+//! `ZIREN_B_FOLDS=f0,f1,..;kept` sets the per-round folds and optional kept-domain mask.
 //! `ZIREN_NUM_PUBLIC` (default 0) is how many of a tape's first inputs the
 //! narrow machine binds as public values.
 //!
@@ -39,15 +42,17 @@ use p3_air::BaseAir;
 use p3_binary_field::TowerLevel;
 use p3_field::PrimeCharacteristicRing;
 use zkm_binary_recursion::compose::public_values_digest;
-use zkm_binary_recursion::config::{lift_key, reread, TracedConfig, TracedProof};
+use zkm_binary_recursion::config::{lift_key, TracedConfig};
+use zkm_binary_recursion::forms::known_preprocessed;
 use zkm_binary_recursion::machine::ledger::MAX_PUBLIC;
 use zkm_binary_recursion::machine::program::Program;
 use zkm_binary_recursion::machine::TapeMachine;
+use zkm_binary_recursion::mmcs::set_deep_cap;
 use zkm_binary_recursion::node::BinaryRootProof;
 use zkm_binary_recursion::tape::{kb_value, kind_index};
 use zkm_binary_recursion::{KbOp, Op, Operand, Tape, Traced};
 use zkm_binary_stark::config::MachineProof;
-use zkm_binary_stark::{BinarySchedule, WhirRegime, TRANSCRIPT_DOMAIN};
+use zkm_binary_stark::{use_protocol_of, BinarySchedule, WhirRegime, TRANSCRIPT_DOMAIN};
 use zkm_prover::binary_tree::{root_schedule, BinaryKeyStore};
 
 type Fb = zkm_binary_stark::F;
@@ -75,8 +80,7 @@ fn resolve(name: &str, out: &Path) -> PathBuf {
     }
 }
 
-/// The narrow machine's schedule, from `ZIREN_B_SCHEDULE` and
-/// `ZIREN_B_MAX_GRIND`, and its label (`johnson-10-5`).
+/// The tape machine's schedule and the label of its base regime, rate and fold.
 fn narrow_schedule() -> (BinarySchedule, String) {
     let spec = std::env::var("ZIREN_B_SCHEDULE").unwrap_or_else(|_| "unique,5,4".into());
     let parts: Vec<&str> = spec.split(',').map(str::trim).collect();
@@ -95,6 +99,30 @@ fn narrow_schedule() -> (BinarySchedule, String) {
     schedule.budget.max_grinding_bits = std::env::var("ZIREN_B_MAX_GRIND")
         .ok()
         .map_or(40, |v| v.parse().expect("ZIREN_B_MAX_GRIND in bits"));
+    let options = std::env::var("ZIREN_B_NARROW").unwrap_or_default();
+    for option in options.split(',').map(str::trim).filter(|option| !option.is_empty()) {
+        match option {
+            "merge" => schedule.narrow.merge_claims = true,
+            "forms" => schedule.narrow.forms = true,
+            "short" => schedule.narrow.digest_bytes = 25,
+            "joint" => schedule.narrow.joint_switch = true,
+            "gruen" => schedule.narrow.factored_bus = true,
+            "closing" => schedule.narrow.closing = true,
+            "half-rounds" => schedule.narrow.half_rounds = true,
+            _ => panic!("unknown ZIREN_B_NARROW option: {option}"),
+        }
+    }
+    if let Ok(spec) = std::env::var("ZIREN_B_FOLDS") {
+        let (folds, kept) = spec.split_once(';').unwrap_or((&spec, "0"));
+        let mut terminated = false;
+        for (i, fold) in folds.split(',').map(str::trim).enumerate() {
+            let fold = fold.parse().expect("ZIREN_B_FOLDS=f0,f1,..;kept");
+            assert!(!terminated || fold == 0, "ZIREN_B_FOLDS must be zero-terminated");
+            *schedule.narrow.round_folds.get_mut(i).expect("at most eight per-round folds") = fold;
+            terminated = fold == 0;
+        }
+        schedule.narrow.kept_domains = kept.trim().parse().expect("a kept-domain mask");
+    }
     (schedule, parts.join("-"))
 }
 
@@ -183,7 +211,7 @@ fn level_one(out: &Path) {
     let mut public = [Fb::ZERO; MAX_PUBLIC];
     public[..digest.len()].copy_from_slice(&digest);
     machine.verify(&proof, &public).expect("the binary root proof verifies");
-    let tape = record(&machine, &schedule, &public, &proof, &[]);
+    let tape = record(&machine, &schedule, &public, proof, &[]);
     check_and_write(&tape, &out.join("binary_tape.bin"), "level 1 (binary root verifier)");
 }
 
@@ -195,7 +223,10 @@ fn tape_machine(tape: &Tape, schedule: &BinarySchedule) -> TapeMachine {
     let started = Instant::now();
     let program = Program::new(tape, num_public);
     eprintln!("  {}", program.census());
-    let machine = TapeMachine::new(program, schedule).expect("the tape machine");
+    use_protocol_of(schedule);
+    // A shorter public table would contribute readings that cannot be merged.
+    let floor: &[(&str, usize)] = if schedule.narrow.merge_claims { &[("Public", 7)] } else { &[] };
+    let machine = TapeMachine::new_with_floor(program, schedule, floor).expect("the tape machine");
     for air in machine.airs() {
         eprintln!(
             "  {:>7}: 2^{} rows x {} + {} prep",
@@ -232,7 +263,7 @@ fn recurse(tape: &Tape, out: &Path, to: &str) {
         eprintln!("    {part:<55} {size:>9} B");
     }
     machine.verify(&proof, &public).expect("the narrow proof verifies");
-    let own = record(&machine, &schedule, &public, &proof, &[]);
+    let own = record(&machine, &schedule, &public, proof, &[]);
     check_and_write(&own, &out.join(to), "next level (the narrow proof's verifier)");
     let path = out.join(proof_name(to));
     std::fs::write(&path, &bytes).expect("the narrow proof is written");
@@ -242,10 +273,6 @@ fn recurse(tape: &Tape, out: &Path, to: &str) {
 /// Record the tape machine's verifier on a saved proof of `tape`'s run, the
 /// opened values it knows read as constants, and write the tape to `out/to`.
 fn rerecord(tape: &Tape, saved: &Path, out: &Path, to: &str) {
-    assert!(
-        std::env::var_os("ZIREN_DEEP_PREP_CAP").is_none(),
-        "ZIREN_DEEP_PREP_CAP is unavailable with the pinned Plonky3 API"
-    );
     let (schedule, label) = narrow_schedule();
     eprintln!("narrow schedule {label}: {schedule:?}");
     let machine = tape_machine(tape, &schedule);
@@ -253,14 +280,39 @@ fn rerecord(tape: &Tape, saved: &Path, out: &Path, to: &str) {
         postcard::from_bytes(&std::fs::read(saved).unwrap()).expect("a saved narrow proof");
     let public = machine.public_values(&tape.inputs);
     machine.verify(&proof, &public).expect("the saved narrow proof verifies");
-    let prep_known = known_preprocessed_columns(&machine);
-    let prep_values = &proof.preprocessed_opening.as_ref().expect("a preprocessed opening").values;
-    for &(i, v) in &prep_known {
-        assert_eq!(prep_values[i], v, "preprocessed value {i} is not its known constant");
-    }
-    eprintln!("known opened values: {} of {} preprocessed", prep_known.len(), prep_values.len());
-    let own = record(&machine, &schedule, &public, &proof, &prep_known);
+    // Closed openings carry column folds in place of evaluations.
+    let prep_known = if schedule.narrow.closing || proof.indexed.is_some() {
+        Vec::new()
+    } else {
+        known_preprocessed(machine.airs())
+    };
+    let own = {
+        let _deep_cap = DeepPrepCap::from_env(&machine);
+        record(&machine, &schedule, &public, proof, &prep_known)
+    };
     check_and_write(&own, &out.join(to), "re-recorded (known values as constants)");
+}
+
+struct DeepPrepCap;
+
+impl DeepPrepCap {
+    fn from_env(machine: &TapeMachine) -> Option<Self> {
+        let depth = std::env::var("ZIREN_DEEP_PREP_CAP").ok()?;
+        let level: usize = depth.parse().expect("ZIREN_DEEP_PREP_CAP is a Merkle tree depth");
+        assert!(level < usize::BITS as usize, "ZIREN_DEEP_PREP_CAP is too large");
+        let nodes = machine
+            .preprocessed_tree_layer(level)
+            .unwrap_or_else(|| panic!("the preprocessed Merkle tree does not reach depth {level}"));
+        eprintln!("deep preprocessed cap: {} constant nodes at depth {level}", nodes.len());
+        set_deep_cap(Some((level, nodes)));
+        Some(Self)
+    }
+}
+
+impl Drop for DeepPrepCap {
+    fn drop(&mut self) {
+        set_deep_cap(None);
+    }
 }
 
 /// Record the verifier under `schedule`, fixing the provided preprocessed evaluations.
@@ -268,9 +320,30 @@ fn record(
     machine: &TapeMachine,
     schedule: &BinarySchedule,
     public: &[Fb; MAX_PUBLIC],
-    proof: &MachineProof,
+    mut proof: MachineProof,
     prep_known: &[(usize, Fb)],
 ) -> Tape {
+    // Leave known values out of the deserialization that allocates tape inputs.
+    if !prep_known.is_empty() {
+        let values =
+            &mut proof.preprocessed_opening.as_mut().expect("a preprocessed opening").values;
+        eprintln!("known opened values: {} of {} preprocessed", prep_known.len(), values.len());
+        let mut known = prep_known.iter().peekable();
+        let mut index = 0;
+        values.retain(|value| {
+            let constant = known.next_if(|entry| entry.0 == index);
+            if let Some(&(_, expected)) = constant {
+                assert_eq!(
+                    *value, expected,
+                    "preprocessed value {index} is not its known constant"
+                );
+            }
+            index += 1;
+            constant.is_none()
+        });
+        assert!(known.next().is_none(), "known preprocessed indices must be in bounds and ordered");
+    }
+    use_protocol_of(schedule);
     let (main, preprocessed) = machine.shapes();
     let config =
         TracedConfig::new(&main, &preprocessed, schedule).expect("the traced configuration");
@@ -278,11 +351,17 @@ fn record(
     let started = Instant::now();
     let (verdict, tape) = zkm_binary_recursion::record(|| {
         let public = public.map(Traced::input);
-        let mut proof: TracedProof = reread(proof);
-        if let Some(opening) = proof.preprocessed_opening.as_mut() {
+        let mut proof = config.read_proof(&proof);
+        if !prep_known.is_empty() {
+            let opening = proof.preprocessed_opening.as_mut().expect("a preprocessed opening");
+            let mut inputs = std::mem::take(&mut opening.values).into_iter();
+            let mut values = Vec::with_capacity(inputs.len() + prep_known.len());
             for &(i, v) in prep_known {
-                opening.values[i] = Traced::constant(v);
+                values.extend(inputs.by_ref().take(i - values.len()));
+                values.push(Traced::constant(v));
             }
+            values.extend(inputs);
+            opening.values = values;
         }
         let instances = machine.verifier_instances(&vk, &public);
         let mut challenger =
@@ -295,27 +374,6 @@ fn record(
     verdict.expect("the recorded verifier accepts the narrow proof");
     eprintln!("recorded in {:.1} s", started.elapsed().as_secs_f64());
     tape
-}
-
-/// Identify constant columns in the order the preprocessed opening uses.
-fn known_preprocessed_columns(machine: &TapeMachine) -> Vec<(usize, Fb)> {
-    let mut known = Vec::new();
-    let mut offset = 0;
-    for air in machine.airs() {
-        if BaseAir::<Fb>::preprocessed_width(air) == 0 {
-            continue;
-        }
-        let table = air.preprocessed_table();
-        for (index, column) in table.columns().enumerate() {
-            let mut values = column.values();
-            let first = values.next().expect("a preprocessed column has at least one row");
-            if values.all(|value| value == first) {
-                known.push((offset + index, first));
-            }
-        }
-        offset += table.num_polys();
-    }
-    known
 }
 
 /// Check the tape accepts its own inputs, reproducing its values, then

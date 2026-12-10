@@ -19,6 +19,8 @@ use p3_air::{BaseAir, LinearForms};
 use p3_binary_field::TowerLevel;
 use p3_bus::{BusActivation, BusSymbolicBuilder};
 use p3_field::{Field, PrimeCharacteristicRing};
+use p3_sumcheck::layout::plan_stacked_layout;
+use p3_sumcheck::TableShape;
 
 use crate::machine::TapeAir;
 use crate::tape::F;
@@ -606,28 +608,67 @@ fn over_fixed_trace(lf: LinearForms, values: &[F], width: usize) -> LinearForms 
     LinearForms { forms, inverse }
 }
 
-/// whir-gc experiment: the preprocessed opened values a verifier of these tables knows,
-/// as (index in the opening's values, value): a form over constant preprocessed columns
-/// only, or a constant column a table sends as a column.  The opening lays out the
-/// tables with preprocessed columns in machine order, each its forms or its columns.
+/// Whether the PCS can fold each aligned block at the table-relative column point.
+/// The layout planner may fall back to packed placement even when forms are enabled.
+fn forms_fit_placement(shape: TableShape, start: usize, arity: usize, used_cells: usize) -> bool {
+    let row_variables = shape.num_variables();
+    let end = start + shape.width();
+    let limit =
+        if (end << row_variables) >= used_cells { 1 << (arity - row_variables) } else { end };
+    let column_variables = shape.width().next_power_of_two().trailing_zeros();
+    let mut position = start;
+    while position < end {
+        let variables =
+            column_variables.min(position.trailing_zeros()).min((limit - position).ilog2());
+        let block = 1 << variables;
+        if !(position - start).is_multiple_of(block) {
+            return false;
+        }
+        position += block;
+    }
+    true
+}
+
+/// Known values in an ordinary preprocessed opening over `airs`, in wire order.
+/// Each table sends its forms when the PCS can pack them, or its columns otherwise.
 #[must_use]
 pub fn known_preprocessed(airs: &[TapeAir]) -> Vec<(usize, F)> {
+    let tables: Vec<_> = airs
+        .iter()
+        .filter_map(|air| {
+            let width = BaseAir::<F>::preprocessed_width(air);
+            (width != 0).then(|| (air, TableShape::new(air.log_height(), width)))
+        })
+        .collect();
+    if tables.is_empty() {
+        return Vec::new();
+    }
+    let shapes: Vec<_> = tables.iter().map(|&(_, shape)| shape).collect();
+    let (arity, placements) = plan_stacked_layout(&shapes);
+    let mut starts = vec![0; shapes.len()];
+    let mut used_cells = 0;
+    for placement in placements {
+        let shape = shapes[placement.idx()];
+        let start = placement.selectors()[0].index();
+        starts[placement.idx()] = start;
+        used_cells = used_cells.max((start + shape.width()) << shape.num_variables());
+    }
     let mut known = Vec::new();
     let mut offset = 0usize;
-    for air in airs {
-        let Some(trace) = BaseAir::<F>::preprocessed_trace(air) else { continue };
-        let width = trace.width;
-        if width == 0 {
-            continue;
-        }
-        let rows = trace.values.len() / width;
-        let constant: Vec<Option<F>> = (0..width)
-            .map(|c| {
-                let first = trace.values[c];
-                (1..rows).all(|r| trace.values[r * width + c] == first).then_some(first)
+    for ((air, shape), start) in tables.into_iter().zip(starts) {
+        let table = air.preprocessed_table();
+        let constant: Vec<Option<F>> = table
+            .columns()
+            .map(|column| {
+                let mut values = column.values();
+                let first = values.next().expect("a preprocessed column has at least one row");
+                values.all(|value| value == first).then_some(first)
             })
             .collect();
-        match table_forms(air).1 {
+        let forms = table_forms(air).1.filter(|forms| {
+            !forms.forms.is_empty() && forms_fit_placement(shape, start, arity, used_cells)
+        });
+        match forms {
             Some(forms) => {
                 for (j, form) in forms.forms.iter().enumerate() {
                     let value: Option<F> =
@@ -639,8 +680,10 @@ pub fn known_preprocessed(airs: &[TapeAir]) -> Vec<(usize, F)> {
                 offset += forms.forms.len();
             }
             None => {
-                known.extend(constant.iter().enumerate().filter_map(|(c, v)| v.map(|v| (offset + c, v))));
-                offset += width;
+                known.extend(
+                    constant.iter().enumerate().filter_map(|(c, v)| v.map(|v| (offset + c, v))),
+                );
+                offset += shape.width();
             }
         }
     }
