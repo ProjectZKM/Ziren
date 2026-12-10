@@ -55,9 +55,6 @@ pub struct ZkCompress;
 /// failure is a bug.
 pub const ZK_COMPRESS_ATTEMPTS: usize = 4;
 
-/// The stripes the zk compress budget takes the main round to cover.
-pub const ZK_COMPRESS_MAIN_STRIPES: usize = 2;
-
 /// The shard prover of the zk compress: the shrink machine on the zk compress configuration.
 pub fn zk_compress_prover() -> CpuProver<ZkCompressSC, ShrinkAir<KoalaBear>> {
     CpuProver::new(ShrinkAir::shrink_machine(ZkCompressSC::compressed()))
@@ -100,8 +97,8 @@ impl ZkCompress {
     /// The zero-knowledge budget of the zk compress, the layout of its masks
     /// and its interaction variables: the counts of
     /// [`zkm_pcs::zk_budget`] for the schedule [`ZkCompressSC`] opens under
-    /// and the shrink machine's shard shape.  The stripe count enters the
-    /// leaf entropy alone, never a budget [`ZkBudget::violations`] checks.
+    /// and the shrink machine's shard shape, at the fewest main stripes the
+    /// opening accepts ([`zkm_pcs::whir::zk::ZK_MIN_MAIN_STRIPES`]).
     pub fn budget() -> (ZkBudget, ZkCellLayout, usize) {
         let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkCompressSC::compressed());
         let chips: Vec<_> = machine.chips().iter().collect();
@@ -114,7 +111,7 @@ impl ZkCompress {
             &<ZkCompressSC as WhirRing>::whir_config(lsh),
             lsh,
             &layout,
-            ZK_COMPRESS_MAIN_STRIPES,
+            zkm_pcs::whir::zk::ZK_MIN_MAIN_STRIPES,
         );
         (budget, layout, interaction_variables)
     }

@@ -107,6 +107,12 @@ fn basis(u: usize) -> EF {
     ef_from_base(&unit)
 }
 
+/// The fewest stripes the main round of a zk opening covers.  The input
+/// oracle's leaves hold one row block of each main stripe, so an unopened
+/// leaf's entropy grows with the count ([`crate::zk_budget`]); the prover
+/// refuses to open a main round of fewer.
+pub const ZK_MIN_MAIN_STRIPES: usize = 2;
+
 /// Mask coordinates of a row: `ŝ_0(b)` and `ŝ_1(b)`, two extension elements
 /// (the paper's masking degree three over `M = EF`).
 pub const ZK_MASK_COORDS: usize = 2;
@@ -775,7 +781,11 @@ where
     let coefficients = layout.coefficients(&eq_bp);
     let main_round = rounds[layout.main()];
     let main_stripes = layout.covered[layout.main()];
-    assert!(main_stripes > 0, "zk open: the main round covers no stripe");
+    assert!(
+        main_stripes >= ZK_MIN_MAIN_STRIPES,
+        "zk open: the main round covers {main_stripes} stripes, and an unopened leaf of fewer \
+         than {ZK_MIN_MAIN_STRIPES} keeps too little entropy to hide the trace"
+    );
     let last_coefficient = coefficients[layout.main()][main_stripes - 1];
 
     let input = stages[0];
