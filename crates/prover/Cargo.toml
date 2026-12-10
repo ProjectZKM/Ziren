@@ -100,9 +100,6 @@ name = "prove_dump"
 path = "scripts/prove_dump.rs"
 
 [features]
-# The compact shrink is always built. The name stays for dependents that
-# still enable it.
-compact-shrink = []
 default = ["native-gnark"]
 native-gnark = ["zkm-recursion-gnark-ffi/native"]
 debug = ["zkm-core-machine/debug"]

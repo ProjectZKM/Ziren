@@ -31,6 +31,3 @@ test-artifacts = { workspace = true }
 
 [features]
 default = []
-# The compact shrink is always built. The name stays for dependents that
-# still enable it.
-compact-shrink = []
