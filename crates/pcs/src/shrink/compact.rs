@@ -1,7 +1,7 @@
 //! Shared KoalaBear compact shrink proof configuration.
 //! Hash suites define commitments, transcript conventions and key identity.
 //! Consumer adapters and export formats are independent of this module.
-use super::suites::{HashSuite, SuiteHasher};
+use super::suites::HashSuite;
 use crate::config::{PrepCommitRoot, StarkGenericConfig, WhirRing, ZeroCommitment};
 use crate::jagged_pcs::jagged::PrecomputedJaggedCommitGeneric;
 use crate::jagged_pcs::{JaggedDft, JaggedVal};
@@ -22,7 +22,8 @@ pub const DIGEST_FELTS: usize = 8;
 pub type Val = KoalaBear;
 pub type Challenge = crate::InnerChallenge;
 pub type Digest = [u8; DIGEST_BYTES];
-pub type CompactCompress<S> = CompressionFunctionFromHasher<SuiteHasher<S>, 2, DIGEST_BYTES>;
+pub type CompactCompress<S> =
+    CompressionFunctionFromHasher<<S as HashSuite>::Hasher, 2, DIGEST_BYTES>;
 pub type CompactMmcs<S> =
     MerkleTreeMmcs<Val, u8, CanonicalHash<S>, CompactCompress<S>, 2, DIGEST_BYTES>;
 pub type CompactChallengeMmcs<S> = ExtensionMmcs<Val, Challenge, CompactMmcs<S>>;
@@ -49,7 +50,7 @@ impl<S: HashSuite> CryptographicHasher<Val, Digest> for CanonicalHash<S> {
 pub fn compact_mmcs<S: HashSuite>() -> CompactMmcs<S> {
     CompactMmcs::<S>::new(
         CanonicalHash::<S>::default(),
-        CompressionFunctionFromHasher::new(SuiteHasher::<S>::default()),
+        CompressionFunctionFromHasher::new(S::HASHER),
         0,
     )
 }

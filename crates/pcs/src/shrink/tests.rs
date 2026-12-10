@@ -50,14 +50,13 @@ fn descriptor_binds_suite_and_trusted_key_snapshot() {
 #[derive(Clone, Copy, Debug, Default)]
 struct ChangedBoundary;
 impl HashSuite for ChangedBoundary {
+    type Hasher = <Keccak256Suite as HashSuite>::Hasher;
+    const HASHER: Self::Hasher = Keccak256Suite::HASHER;
     const ID: &'static str = Keccak256Suite::ID;
     const TRANSCRIPT_DOMAIN: &'static [u8] = Keccak256Suite::TRANSCRIPT_DOMAIN;
     const ROOT_DOMAIN: &'static [u8] = Keccak256Suite::ROOT_DOMAIN;
     const KEY_DOMAIN: &'static [u8] = Keccak256Suite::KEY_DOMAIN;
     const ABSORB_CAP_BYTES: usize = 99;
-    fn hash(bytes: &[u8]) -> [u8; 32] {
-        Keccak256Suite::hash(bytes)
-    }
 }
 
 #[test]

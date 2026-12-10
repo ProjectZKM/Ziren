@@ -9,8 +9,8 @@ categories = { workspace = true }
 
 [dependencies]
 p3-keccak = { workspace = true }
-sha2 = { workspace = true }
-blake3 = { version = "1" }
+p3-sha256 = { workspace = true }
+p3-blake3 = { workspace = true }
 p3-air = { workspace = true  }
 p3-field = { workspace = true  }
 p3-challenger = { workspace = true  }

@@ -65,6 +65,8 @@ p3-fri = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-koala-bear = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-circle = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-keccak = { git = "https://github.com/ProjectZKM/Plonky3" }
+p3-sha256 = { git = "https://github.com/ProjectZKM/Plonky3" }
+p3-blake3 = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-keccak-air = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-merkle-tree = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-mersenne-31 = { git = "https://github.com/ProjectZKM/Plonky3" }
