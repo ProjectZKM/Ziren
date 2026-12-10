@@ -494,7 +494,7 @@ impl ZKMCudaProver {
 
     /// Executes [zkm_prover::ZKMProver::shrink_with] inside the container. The
     /// strategy picks the server call: [NativeShrink] the native shrink, and
-    /// `CompactShrink<S>` (feature `compact-shrink`) a compact byte-hash shrink,
+    /// `CompactShrink<S>` a compact byte-hash shrink,
     /// whose output is terminal and not accepted by [Self::wrap_bn254]. A compact
     /// shrink is proved on the server's host and needs recursion-key admission
     /// (`VERIFY_VK`, the default) on the server.
@@ -553,13 +553,12 @@ impl ZKMCudaProver {
 mod sealed {
     pub trait Sealed {}
     impl Sealed for zkm_prover::NativeShrink {}
-    #[cfg(feature = "compact-shrink")]
     impl<S: zkm_prover::HashSuite> Sealed for zkm_prover::CompactShrink<S> {}
 }
 
 /// A shrink strategy the GPU server proves: which server call carries it.
-/// Implemented for [NativeShrink] and, with the `compact-shrink` feature, for
-/// `CompactShrink<S>`; other crates cannot implement it.
+/// Implemented for [NativeShrink] and `CompactShrink<S>`; other crates cannot
+/// implement it.
 pub trait CudaShrinkStrategy: ShrinkStrategy + sealed::Sealed {
     fn shrink_on_server(
         prover: &ZKMCudaProver,
@@ -576,7 +575,6 @@ impl CudaShrinkStrategy for NativeShrink {
     }
 }
 
-#[cfg(feature = "compact-shrink")]
 impl<S: zkm_prover::HashSuite> CudaShrinkStrategy for zkm_prover::CompactShrink<S> {
     fn shrink_on_server(
         prover: &ZKMCudaProver,

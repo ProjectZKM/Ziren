@@ -25,7 +25,6 @@ jobs:
         with:
           toolchain: nightly-2026-09-17
       - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/compact-shrink-target" >> "$GITHUB_ENV"
-      - run: 'cargo test --locked -p zkm-pcs --features compact-shrink --lib shrink::'
-      - run: cargo test --locked -p zkm-pcs --features compact-shrink --lib compact_params
+      - run: 'cargo test --locked -p zkm-pcs --lib shrink::'
+      - run: cargo test --locked -p zkm-pcs --lib compact_params
       - run: cargo check --locked -p zkm-prover --lib
-      - run: cargo check --locked -p zkm-prover --features compact-shrink --lib

@@ -321,7 +321,6 @@ pub enum WhirProfile {
     /// own parameters ([`wrap_whir_config`]).
     Wrap,
     /// Size-oriented shrink schedule; hash selection belongs to the suite.
-    #[cfg(feature = "compact-shrink")]
     CompactShrink,
 }
 
@@ -344,7 +343,6 @@ pub fn whir_config_for_profile(profile: WhirProfile, lsh: usize) -> WhirConfig {
         WhirProfile::Compress => compress_whir_config(lsh),
         WhirProfile::Shrink => shrink_whir_config(lsh),
         WhirProfile::Wrap => wrap_whir_config(lsh),
-        #[cfg(feature = "compact-shrink")]
         WhirProfile::CompactShrink => super::compact_params::compact_whir_config(lsh),
     }
 }

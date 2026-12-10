@@ -245,7 +245,6 @@ impl<S: HashSuite> FieldChallenger<Val> for CompactChallenger<S> {}
 /// Domain-separated compression of the full 256-bit root into the shard's
 /// eight-felt seed. No raw-root bits are silently discarded. The seed has the
 /// native eight-felt capacity; the Merkle proof still authenticates full roots.
-#[must_use]
 pub fn root_felts<S: HashSuite>(root: &Digest) -> [Val; DIGEST_FELTS] {
     let digest = S::hash(&S::ROOT_DOMAIN.iter().chain(root).copied().collect::<Vec<_>>());
     core::array::from_fn(|i| {

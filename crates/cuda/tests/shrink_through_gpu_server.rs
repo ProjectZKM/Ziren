@@ -2,9 +2,8 @@
 //! suite, each verified on the host. Run against a server with recursion-key
 //! admission on:
 //!
-//! `CUDA_ENDPOINT=http://HOST:PORT/twirp/ cargo test -r -p zkm-cuda --features compact-shrink
+//! `CUDA_ENDPOINT=http://HOST:PORT/twirp/ cargo test -r -p zkm-cuda
 //! --test shrink_through_gpu_server -- --ignored`
-#![cfg(feature = "compact-shrink")]
 
 use zkm_core_machine::io::ZKMStdin;
 use zkm_core_machine::reduce::ZKMReduceProof;

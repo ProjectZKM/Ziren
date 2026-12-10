@@ -10,11 +10,8 @@ use crate::{
 use zkm_core_executor::ZKMReduceProof;
 use zkm_pcs::{StarkGenericConfig, ZKMProverOpts};
 
-#[cfg(feature = "compact-shrink")]
 pub mod adapter;
-#[cfg(feature = "compact-shrink")]
 mod compact;
-#[cfg(feature = "compact-shrink")]
 pub use compact::compact_shrink_prover;
 
 /// Selects an output proof configuration and its proving implementation.
@@ -33,7 +30,6 @@ pub trait ShrinkStrategy {
 }
 
 /// The existing Poseidon2 shrinker with its frozen, wrap-compatible shape.
-/// Available without the `compact-shrink` feature.
 ///
 /// ```no_run
 /// use zkm_core_executor::ZKMReduceProof;
@@ -86,7 +82,6 @@ impl ShrinkStrategy for NativeShrink {
 ///     prover.wrap_bn254(compact, opts).unwrap();
 /// }
 /// ```
-#[cfg(feature = "compact-shrink")]
 pub trait CompactShrinkStrategy:
     ShrinkStrategy<Config = crate::CompactShrink<Self::Suite>>
 {

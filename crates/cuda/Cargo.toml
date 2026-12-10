@@ -25,10 +25,12 @@ twirp-build = { package = "twirp-build-rs", version = "0.13.0-succinct" }
 
 [dev-dependencies]
 zkm-core-machine = { path = "../core/machine" }
-zkm-pcs = { workspace = true, features = ["compact-shrink"] }
+zkm-pcs = { workspace = true }
 zkm-primitives = { workspace = true }
 test-artifacts = { workspace = true }
 
 [features]
 default = []
-compact-shrink = ["zkm-prover/compact-shrink"]
+# The compact shrink is always built. The name stays for dependents that
+# still enable it.
+compact-shrink = []
