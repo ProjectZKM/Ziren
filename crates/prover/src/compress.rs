@@ -21,8 +21,8 @@ pub trait CompressVariant {
     ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError>;
 }
 
-/// The recursion tree over KoalaBear and Poseidon2. Recursion programs verify
-/// its root: it aggregates, and is a deferred proof.
+/// The recursion tree over KoalaBear and Poseidon2, [`ZKMProver::compress`].
+/// Recursion programs verify its root: it aggregates, and is a deferred proof.
 pub struct NativeCompress;
 
 impl CompressVariant for NativeCompress {
@@ -35,7 +35,7 @@ impl CompressVariant for NativeCompress {
         deferred_proofs: Vec<ZKMReduceProof<CompressedSC>>,
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError> {
-        prover.compress_native(vk, proof, deferred_proofs, opts)
+        prover.compress(vk, proof, deferred_proofs, opts)
     }
 }
 
@@ -49,17 +49,6 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<T::Config>, ZKMRecursionProverError> {
         T::compress(self, vk, proof, deferred_proofs, opts)
-    }
-
-    /// [`Self::compress_with`] as [`NativeCompress`].
-    pub fn compress(
-        &self,
-        vk: &ZKMVerifyingKey,
-        proof: ZKMCoreProof,
-        deferred_proofs: Vec<ZKMReduceProof<CompressedSC>>,
-        opts: ZKMProverOpts,
-    ) -> Result<ZKMReduceProof<CompressedSC>, ZKMRecursionProverError> {
-        self.compress_with::<NativeCompress>(vk, proof, deferred_proofs, opts)
     }
 }
 
@@ -435,9 +424,10 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         Ok(inputs)
     }
 
-    /// Reduce shard proofs to a single shard proof using the recursion prover.
+    /// Reduce shard proofs to a single shard proof using the recursion prover:
+    /// [`Self::compress_with`] as [`NativeCompress`].
     #[instrument(name = "compress", level = "info", skip_all)]
-    pub(crate) fn compress_native(
+    pub fn compress(
         &self,
         vk: &ZKMVerifyingKey,
         proof: ZKMCoreProof,

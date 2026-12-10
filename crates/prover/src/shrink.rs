@@ -59,7 +59,7 @@ impl ShrinkStrategy for NativeShrink {
         reduced_proof: ZKMReduceProof<CompressedSC>,
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError> {
-        prover.shrink_native(reduced_proof, opts)
+        prover.shrink(reduced_proof, opts)
     }
 }
 
@@ -97,14 +97,5 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<T::Config>, ZKMRecursionProverError> {
         T::shrink(self, reduced_proof, opts)
-    }
-
-    /// Compatibility alias for `shrink_with::<NativeShrink>`.
-    pub fn shrink(
-        &self,
-        reduced_proof: ZKMReduceProof<CompressedSC>,
-        opts: ZKMProverOpts,
-    ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
-        self.shrink_with::<NativeShrink>(reduced_proof, opts)
     }
 }
