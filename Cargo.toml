@@ -1,5 +1,5 @@
 [workspace.package]
-version = "2.1.0"
+version = "2.2.0"
 edition = "2021"
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/ProjectZKM/Ziren"
@@ -65,6 +65,8 @@ p3-fri = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-koala-bear = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-circle = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-keccak = { git = "https://github.com/ProjectZKM/Plonky3" }
+p3-sha256 = { git = "https://github.com/ProjectZKM/Plonky3" }
+p3-blake3 = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-keccak-air = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-merkle-tree = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-mersenne-31 = { git = "https://github.com/ProjectZKM/Plonky3" }
