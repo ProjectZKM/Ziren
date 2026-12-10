@@ -351,6 +351,7 @@ impl<HV> RecursiveZkWhirVerifier<HV> {
         }
         let main_round = covered.len() - 1;
         let last_coefficient = coefficients[main_round][covered[main_round] - 1];
+        builder.assert_ext_ne(last_coefficient, C::F::ZERO);
         let input = stages[0];
         let one: ExtVar<C> = builder.constant(C::EF::ONE);
 

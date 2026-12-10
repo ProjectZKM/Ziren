@@ -9,10 +9,11 @@
 //! * [`shard`]: the whole shard, with the masked zerocheck of [`crate::zerocheck`].
 //! * [`whir`]: the hiding WHIR opening.
 //!
-//! The checks that only protect the prover's witness on a degenerate
-//! challenge (the random rows' rank test and a zero mask challenge) stay
-//! with the native verifier: an honest zk compress prover runs them and
-//! proves again when one fails, and they do not affect soundness.
+//! The circuit also makes the native verifier's degenerate-challenge
+//! checks (`JaggedShardVerifyError::DegenerateChallenge`): no mask challenge
+//! is zero, no LogUp-GKR round's first reduced coordinate is 0 or 1, the main
+//! round's last batch coefficient is not zero, and the random rows' weight
+//! matrix has full rank ([`crate::zerocheck::determinant`]).
 
 pub mod cells;
 pub mod jagged;

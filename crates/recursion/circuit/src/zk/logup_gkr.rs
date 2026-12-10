@@ -138,15 +138,15 @@ where
         );
         let lambda = challenger.sample_ext(builder);
         let rho = challenger.sample_ext(builder);
+        builder.assert_ext_ne(rho, C::F::ZERO);
         let lambda_sym: SymbolicExt<C::F, C::EF> = lambda.into();
 
-        builder.assert_ext_eq(
-            round.sumcheck_proof.claimed_sum,
-            lambda_sym.clone() * masked_n.clone() + masked_d.clone(),
-        );
+        builder.assert_ext_eq(round.sumcheck_proof.claimed_sum, lambda_sym * masked_n + masked_d);
         crate::sumcheck::verify_sumcheck::<C, FC>(builder, challenger, &round.sumcheck_proof);
 
         let reduced = &round.sumcheck_proof.point_and_eval.0;
+        builder.assert_ext_ne(reduced[0], C::F::ZERO);
+        builder.assert_ext_ne(reduced[0], C::F::ONE);
         let final_eval = round.sumcheck_proof.point_and_eval.1;
         let reduced_sym: Vec<SymbolicExt<C::F, C::EF>> =
             reduced.iter().map(|e| (*e).into()).collect();

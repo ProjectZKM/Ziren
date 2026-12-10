@@ -242,6 +242,9 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
         let z_col: Vec<Ext<C::F, C::EF>> =
             (0..num_col_variables).map(|_| challenger.sample_ext(builder)).collect();
         let rho = masked.then(|| challenger.sample_ext(builder));
+        if let Some(rho) = rho {
+            builder.assert_ext_ne(rho, C::F::ZERO);
+        }
 
         let z_row: &[Ext<C::F, C::EF>] = point;
 

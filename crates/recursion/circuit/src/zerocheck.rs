@@ -21,7 +21,7 @@ use p3_air::{Air, BaseAir};
 use p3_field::{Algebra, PrimeCharacteristicRing, TwoAdicField};
 use zkm_pcs::folder::PairWindow;
 use zkm_pcs::{air::MachineAir, ChipOpenedValues, MachineChip, OpeningShapeError};
-use zkm_recursion_compiler::ir::{Builder, Ext, Felt, IrIter, SymbolicExt};
+use zkm_recursion_compiler::ir::{Builder, Ext, Felt, IrIter, SymbolicExt, SymbolicFelt};
 
 use crate::challenger::FieldChallengerVariable;
 use crate::chip_opened_values::JaggedShardOpenedValuesVariable;
@@ -376,6 +376,50 @@ where
                 * eq_eval::<C>(&gkr_hi_anchor, z_hi),
         );
 
+        if let (Some(rho), Some(heights)) = (rho, zk_real_heights) {
+            use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
+            use zkm_pcs::shard_level::zk::ZK_RANDOM_ROWS;
+            use zkm_recursion_core::D;
+            let one = SymbolicExt::<C::F, C::EF>::ONE;
+            builder.assert_ext_ne(rho, C::F::ZERO);
+            let mut weights: Vec<Vec<SymbolicFelt<C::F>>> =
+                (0..2 * D).map(|_| Vec::with_capacity(ZK_RANDOM_ROWS)).collect();
+            for (row, skip_weight) in skip_weights.iter().enumerate().take(ZK_RANDOM_ROWS) {
+                let anchor_weight = gkr_point[..SKIP_BITS]
+                    .iter()
+                    .enumerate()
+                    .fold(one, |acc, (i, &x)| acc * if (row >> i) & 1 == 1 { x } else { one - x });
+                for (opening, weight) in [anchor_weight, *skip_weight].into_iter().enumerate() {
+                    let weight: Ext<C::F, C::EF> = builder.eval(weight);
+                    for (c, coordinate) in builder.ext2felt_circuit(weight).into_iter().enumerate()
+                    {
+                        weights[opening * D + c].push(coordinate.into());
+                    }
+                }
+            }
+            let rank: SymbolicFelt<C::F> = determinant(&weights, SymbolicFelt::ZERO, |entry| {
+                let entry: Felt<C::F> = builder.eval(entry);
+                entry.into()
+            });
+            builder.assert_felt_ne(rank, C::F::ZERO);
+            for (opening, &real) in opened_values.chips.iter().zip(heights) {
+                if opening.main.local.is_empty() {
+                    continue;
+                }
+                let block = real.next_multiple_of(SKIP_SIZE) / SKIP_SIZE;
+                let bits = z_hi.len();
+                let scale =
+                    gkr_hi_anchor.iter().zip(z_hi).enumerate().fold(one, |acc, (k, (&a, &z))| {
+                        acc * if (block >> (bits - 1 - k)) & 1 == 1 {
+                            a * z
+                        } else {
+                            (one - a) * (one - z)
+                        }
+                    });
+                builder.assert_ext_ne(scale, C::F::ZERO);
+            }
+        }
+
         let max_elements = shard_chips
             .iter()
             .map(|chip| chip.width() + chip.preprocessed_width())
@@ -589,6 +633,55 @@ fn height_bits<C: CircuitConfig>(height: usize, bit_len: usize) -> Vec<SymbolicE
         .collect()
 }
 
+/// The determinant of the square matrix `a`, without a division (Bird's
+/// algorithm): with `μ(X)` the strict upper triangle of `X` over the diagonal
+/// `μ(X)_ii = −Σ_{k>i} X_kk` and `F(X) = μ(X)·a`,
+/// `det a = (−1)^{n−1}·F^{n−1}(a)_{00}`.  `settle` is applied to every entry
+/// of a product, so that a symbolic entry stays one variable.
+///
+/// The zk zerocheck uses it for the rank of the random rows' weights
+/// (`zkm_pcs::shard_level::zk::random_rows_hide`).  The random rows share
+/// one skip block, so a chip's weights are those inside the block, the same
+/// for every chip, times two per-chip scalars: the rank is full exactly when
+/// this determinant and both scalars are not zero.
+pub fn determinant<T>(a: &[Vec<T>], zero: T, mut settle: impl FnMut(T) -> T) -> T
+where
+    T: Clone + core::ops::Add<Output = T> + core::ops::Sub<Output = T> + core::ops::Mul<Output = T>,
+{
+    let n = a.len();
+    assert!(n > 0 && a.iter().all(|row| row.len() == n), "determinant: a square matrix");
+    let mut x = a.to_vec();
+    for _ in 1..n {
+        let mut mu = vec![vec![zero.clone(); n]; n];
+        let mut tail = zero.clone();
+        for i in (0..n).rev() {
+            mu[i][i] = tail.clone();
+            tail = tail - x[i][i].clone();
+            for j in i + 1..n {
+                mu[i][j] = x[i][j].clone();
+            }
+        }
+        x =
+            (0..n)
+                .map(|i| {
+                    (0..n)
+                        .map(|j| {
+                            settle((i..n).fold(zero.clone(), |acc, k| {
+                                acc + mu[i][k].clone() * a[k][j].clone()
+                            }))
+                        })
+                        .collect()
+                })
+                .collect();
+    }
+    let corner = x[0][0].clone();
+    if n.is_multiple_of(2) {
+        zero - corner
+    } else {
+        corner
+    }
+}
+
 /// `Σ_{b < rows} eq(anchor, b)·eq(z, b)` over the big-endian rows `b` of the
 /// cube, for a constant `rows` (`zkm_pcs::shard_level::zk::masked_eq_eval`).
 pub fn masked_eq_eval<C: CircuitConfig>(
@@ -640,6 +733,49 @@ mod tests {
     type C = InnerConfig;
     type F = InnerVal;
     type EF = InnerChallenge;
+
+    /// The determinant of a product is the product of the determinants, and
+    /// a matrix with a repeated row has none.
+    #[test]
+    fn determinant_is_multiplicative_and_zero_on_a_repeated_row() {
+        use p3_field::PrimeCharacteristicRing;
+        let matrix = |seed: u32, n: usize| -> Vec<Vec<InnerVal>> {
+            (0..n)
+                .map(|i| {
+                    (0..n)
+                        .map(|j| {
+                            let k = u64::from(seed) * 1_000_003 + (i * n + j) as u64;
+                            let mut z = k.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                            InnerVal::from_u32(((z ^ (z >> 31)) >> 33) as u32)
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        let det = |m: &[Vec<InnerVal>]| determinant(m, InnerVal::ZERO, |e| e);
+        for n in [1usize, 2, 3, 10] {
+            let (a, b) = (matrix(3, n), matrix(1000, n));
+            let product: Vec<Vec<InnerVal>> = (0..n)
+                .map(|i| {
+                    (0..n).map(|j| (0..n).map(|k| a[i][k] * b[k][j]).sum::<InnerVal>()).collect()
+                })
+                .collect();
+            assert_ne!(det(&a), InnerVal::ZERO);
+            assert_eq!(det(&product), det(&a) * det(&b), "size {n}");
+        }
+        let mut repeated = matrix(7, 10);
+        repeated[9] = repeated[4].clone();
+        assert_eq!(det(&repeated), InnerVal::ZERO);
+        assert_eq!(
+            det(&[
+                vec![InnerVal::from_u32(2), InnerVal::from_u32(7)],
+                vec![InnerVal::from_u32(3), InnerVal::from_u32(5)]
+            ]),
+            -InnerVal::from_u32(11)
+        );
+    }
 
     /// Construction smoke test: full_geq builds a symbolic
     /// expression from two same-length point vectors without
