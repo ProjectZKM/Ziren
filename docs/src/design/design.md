@@ -1,6 +1,6 @@
 # Design
 
-Ziren is a zkVM for the MIPS32r2 instruction set. It proves that a guest program, compiled to a MIPS ELF, ran to completion on given inputs and produced given public outputs. This section describes Ziren 2.1: the machine that is proved, the proof system that proves it, and the recursion that turns many shard proofs into one small proof.
+Ziren is a zkVM for the MIPS32r2 instruction set. It proves that a guest program, compiled to a MIPS ELF, ran to completion on given inputs and produced given public outputs. This section describes Ziren 2.2: the machine that is proved, the proof system that proves it, and the recursion that turns many shard proofs into one small proof.
 
 - **The machine**
 

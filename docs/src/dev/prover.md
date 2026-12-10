@@ -6,7 +6,7 @@ The `zkm_sdk` crate provides the tools for proof generation. Its `ProverClient` 
 - generate proofs with `prove()`;
 - verify proofs with `verify()`.
 
-When generating Groth16 or PLONK proofs, the `ProverClient` downloads the circuit artifacts of the current release (the proving key from the trusted setup, the verifying key and the Solidity verifier) on first use with `try_install_circuit_artifacts()`, and caches them in `~/.zkm/circuits/{groth16,plonk}/<version>` (for example `v2.1.0`). An installed directory is used only when its verifying key is byte for byte the key in the source tree ([`crates/verifier/bn254-vk`](https://github.com/ProjectZKM/Ziren/tree/main/crates/verifier/bn254-vk)); any other key is refused.
+When generating Groth16 or PLONK proofs, the `ProverClient` downloads the circuit artifacts of the current release (the proving key from the trusted setup, the verifying key and the Solidity verifier) on first use with `try_install_circuit_artifacts()`, and caches them in `~/.zkm/circuits/{groth16,plonk}/<version>` (for example `v2.2.0`). An installed directory is used only when its verifying key is byte for byte the key in the source tree ([`crates/verifier/bn254-vk`](https://github.com/ProjectZKM/Ziren/tree/main/crates/verifier/bn254-vk)); any other key is refused.
 
 ## Example: [Fibonacci](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci/host/src/main.rs)
 
@@ -167,16 +167,16 @@ The client sends each proving step over RPC to a GPU prover server. It either st
 
 ##### Starting the server in Docker (default)
 
-The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version, `v2.1.0` for Ziren 2.1.0: the server must come from the same release (see below). Because the container receives the private input stream, the image must also be pinned by its digest:
+The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version, `v2.2.0` for Ziren 2.2.0: the server must come from the same release (see below). Because the container receives the private input stream, the image must also be pinned by its digest:
 
 ```bash
-export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:<digest>   # the digest of the published v2.1.0 image
+export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:<digest>   # the digest of the published v2.2.0 image
 ```
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `ZKM_GPU_IMAGE` | none | The image, as `repo:tag@sha256:<digest>`, with the tag of the SDK's version: `ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:<digest>` for Ziren 2.1.0. |
-| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.1.0` alone; for local development only. |
+| `ZKM_GPU_IMAGE` | none | The image, as `repo:tag@sha256:<digest>`, with the tag of the SDK's version: `ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:<digest>` for Ziren 2.2.0. |
+| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.2.0` alone; for local development only. |
 | `CUDA_VISIBLE_DEVICE_INDEX` | all GPUs | The one GPU the container uses (`--gpus device=<index>`). |
 | `CUDA_PORT` | `3000` | Host port the container's server is published on. Give each concurrent client its own port. |
 | `RUST_LOG` | `none` | Log level passed to the server. |
@@ -185,7 +185,7 @@ For example, to prove the Fibonacci example on GPU 0:
 
 ```bash
 export ZKM_PROVER=cuda
-export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:<digest>
+export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:<digest>
 export CUDA_VISIBLE_DEVICE_INDEX=0
 cd examples/fibonacci/host && cargo run --release
 ```

@@ -4,7 +4,7 @@
 
 Ziren proves the complete user-mode integer instruction set of MIPS32r2, branch-delay slot included, and proves Ethereum mainnet blocks end to end in production. It is used by the Entangled Rollup protocol for native cross-chain asset circulation, with deployments including the GOAT Network Bitcoin L2 and the Metis Hybrid Rollup.
 
-This documentation describes Ziren 2.1.
+This documentation describes Ziren 2.2.
 
 ## Architectural Workflow
 
