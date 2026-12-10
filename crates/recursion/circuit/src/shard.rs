@@ -206,6 +206,162 @@ pub struct JaggedShardVerifier<P> {
     pub max_log_row_count: usize,
 }
 
+/// Observes a shard's public values, commitments and chip heights, in the
+/// native verifier's order.  `real_heights`, a zk shard's real heights, are
+/// constants of the program; each follows its chip's committed height.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn observe_shard_prologue<C, FC>(
+    builder: &mut Builder<C>,
+    challenger: &mut FC,
+    max_log_row_count: usize,
+    public_values: &[Felt<C::F>],
+    preceding_commitments: &[[Felt<C::F>; 8]],
+    main_commitment: &[Felt<C::F>; 8],
+    chip_height_bits: &[(String, Vec<Felt<C::F>>)],
+    real_heights: Option<&[usize]>,
+) where
+    C: CircuitConfig,
+    FC: FieldChallengerVariable<C, C::Bit>,
+{
+    for value in public_values.iter() {
+        challenger.observe(builder, *value);
+    }
+
+    for limb in preceding_commitments.iter().flatten() {
+        challenger.observe(builder, *limb);
+    }
+
+    for limb in main_commitment.iter() {
+        challenger.observe(builder, *limb);
+    }
+
+    let num_chips: Felt<C::F> = builder
+        .eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(chip_height_bits.len()));
+    challenger.observe(builder, num_chips);
+
+    let two = <C::F as p3_field::PrimeCharacteristicRing>::TWO;
+    for (i, (name, height_bits)) in chip_height_bits.iter().enumerate() {
+        assert_eq!(
+            height_bits.len(),
+            max_log_row_count + 1,
+            "chip height bits must equal max_log_row_count + 1",
+        );
+        let mut acc: Felt<C::F> =
+            builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::ZERO);
+        for bit in height_bits.iter() {
+            let next: Felt<C::F> = builder.eval(*bit + acc * two);
+            acc = next;
+        }
+        challenger.observe(builder, acc);
+        if let Some(heights) = real_heights {
+            let real: Felt<C::F> = builder
+                .eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(heights[i]));
+            challenger.observe(builder, real);
+        }
+
+        let name_bytes = name.as_bytes();
+        let len_felt: Felt<C::F> = builder
+            .eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(name_bytes.len()));
+        challenger.observe(builder, len_felt);
+        for byte in name_bytes {
+            let byte_felt: Felt<C::F> =
+                builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::from_u8(*byte));
+            challenger.observe(builder, byte_felt);
+        }
+    }
+}
+
+/// The column openings the jagged opening binds, a vector a chip: the
+/// preprocessed round's when the proof opens one, then every trace round's.
+pub(crate) fn opening_claims<C, SC, A>(
+    shard_chips: &[&MachineChip<SC, A>],
+    opened_values: &JaggedShardOpenedValuesVariable<C>,
+    insertion_points: &[usize],
+    trace_rounds: &zkm_pcs::shard_level::round_layout::TraceRoundLayout,
+) -> Vec<Vec<Ext<C::F, C::EF>>>
+where
+    C: CircuitConfig<F = SC::Val>,
+    SC: KoalaBearFriParametersVariable<C>,
+    A: MachineAir<C::F>,
+{
+    let prep_positions: Vec<usize> = shard_chips
+        .iter()
+        .enumerate()
+        .filter(|(_, c)| {
+            p3_air::BaseAir::<p3_koala_bear::KoalaBear>::preprocessed_width(**c) > 0
+        })
+        .map(|(i, _)| i)
+        .collect();
+    let has_prep_round = insertion_points.len() > 1 + trace_rounds.preceding().len();
+    let mut evaluation_claims: Vec<Vec<Ext<C::F, C::EF>>> = Vec::new();
+    if has_prep_round && !prep_positions.is_empty() {
+        for &i in prep_positions.iter() {
+            evaluation_claims.push(opened_values.chips[i].preprocessed.local.clone());
+        }
+    }
+    for round in trace_rounds.rounds() {
+        evaluation_claims
+            .extend(round.iter().map(|&i| opened_values.chips[i].main.local.clone()));
+    }
+    evaluation_claims
+}
+
+/// Checks every opening round's hash-bound commitment against its raw
+/// commitment and the round's column geometry, on a configuration that binds
+/// them in the circuit.
+pub(crate) fn bind_round_commitments<C, HV, PP>(
+    builder: &mut Builder<C>,
+    evaluation_proof: &JaggedPcsProofVariable<PP, HV::DigestVariable, C::F, C::EF>,
+) where
+    C: CircuitConfig,
+    HV: crate::hash::FieldHasherVariable<C>,
+    HV::DigestVariable: Copy,
+{
+    {
+        use p3_field::PrimeCharacteristicRing;
+        if HV::jagged_hash_bind_in_circuit() {
+            assert_eq!(
+                evaluation_proof.modified_commitments.len(),
+                evaluation_proof.original_commitments.len(),
+                "every opening round carries both its raw and its hash-bound commitment"
+            );
+            for (round_idx, (original, modified)) in evaluation_proof
+                .original_commitments
+                .iter()
+                .zip(evaluation_proof.modified_commitments.iter())
+                .enumerate()
+            {
+                let round_row_counts: &[Felt<C::F>] = evaluation_proof
+                    .row_counts
+                    .get(round_idx)
+                    .map(|v| v.as_slice())
+                    .unwrap_or(&[]);
+                let round_col_counts: &[usize] = evaluation_proof
+                    .column_counts
+                    .get(round_idx)
+                    .map(|v| v.as_slice())
+                    .unwrap_or(&[]);
+                if round_col_counts.is_empty() {
+                    continue;
+                }
+                let mut felts_vec: Vec<Felt<C::F>> =
+                    Vec::with_capacity(1 + round_row_counts.len() + round_col_counts.len());
+                felts_vec
+                    .push(builder.eval(C::F::from_canonical_usize(round_col_counts.len())));
+                for &rc in round_row_counts.iter() {
+                    felts_vec.push(rc);
+                }
+                for &cc in round_col_counts.iter() {
+                    felts_vec.push(builder.eval(C::F::from_canonical_usize(cc)));
+                }
+                let hash = HV::hash(builder, &felts_vec);
+                let expected = HV::compress(builder, [*original, hash]);
+                HV::assert_digest_eq(builder, expected, *modified);
+            }
+        }
+    }
+}
+
 impl<P> JaggedShardVerifier<P> {
     pub const fn new(
         stacked_pcs_verifier: RecursiveStackedPcsVerifier<P>,
@@ -375,47 +531,16 @@ impl<P> JaggedShardVerifier<P> {
             challenger.observe(builder, *h);
         }
 
-        for value in public_values.iter() {
-            challenger.observe(builder, *value);
-        }
-
-        for limb in preceding_commitments.iter().flatten() {
-            challenger.observe(builder, *limb);
-        }
-
-        for limb in main_commitment.iter() {
-            challenger.observe(builder, *limb);
-        }
-
-        let num_chips: Felt<C::F> = builder
-            .eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(chip_height_bits.len()));
-        challenger.observe(builder, num_chips);
-
-        let two = <C::F as p3_field::PrimeCharacteristicRing>::TWO;
-        for (name, height_bits) in chip_height_bits.iter() {
-            assert_eq!(
-                height_bits.len(),
-                self.max_log_row_count + 1,
-                "chip height bits must equal max_log_row_count + 1",
-            );
-            let mut acc: Felt<C::F> =
-                builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::ZERO);
-            for bit in height_bits.iter() {
-                let next: Felt<C::F> = builder.eval(*bit + acc * two);
-                acc = next;
-            }
-            challenger.observe(builder, acc);
-
-            let name_bytes = name.as_bytes();
-            let len_felt: Felt<C::F> = builder
-                .eval(<C::F as p3_field::PrimeCharacteristicRing>::from_usize(name_bytes.len()));
-            challenger.observe(builder, len_felt);
-            for byte in name_bytes {
-                let byte_felt: Felt<C::F> =
-                    builder.eval(<C::F as p3_field::PrimeCharacteristicRing>::from_u8(*byte));
-                challenger.observe(builder, byte_felt);
-            }
-        }
+        observe_shard_prologue::<C, FC>(
+            builder,
+            challenger,
+            self.max_log_row_count,
+            public_values,
+            preceding_commitments,
+            main_commitment,
+            chip_height_bits,
+            None,
+        );
 
         let _ = num_pv_elts;
 
@@ -451,69 +576,10 @@ impl<P> JaggedShardVerifier<P> {
             max_log_row_count: self.max_log_row_count,
         };
 
-        let prep_positions: Vec<usize> = shard_chips
-            .iter()
-            .enumerate()
-            .filter(|(_, c)| {
-                p3_air::BaseAir::<p3_koala_bear::KoalaBear>::preprocessed_width(**c) > 0
-            })
-            .map(|(i, _)| i)
-            .collect();
-        let has_prep_round = insertion_points.len() > 1 + trace_rounds.preceding().len();
-        let mut evaluation_claims: Vec<Vec<Ext<C::F, C::EF>>> = Vec::new();
-        if has_prep_round && !prep_positions.is_empty() {
-            for &i in prep_positions.iter() {
-                evaluation_claims.push(opened_values.chips[i].preprocessed.local.clone());
-            }
-        }
-        for round in trace_rounds.rounds() {
-            evaluation_claims
-                .extend(round.iter().map(|&i| opened_values.chips[i].main.local.clone()));
-        }
+        let evaluation_claims =
+            opening_claims::<C, SC, A>(shard_chips, opened_values, insertion_points, trace_rounds);
 
-        {
-            use p3_field::PrimeCharacteristicRing;
-            if HV::jagged_hash_bind_in_circuit() {
-                assert_eq!(
-                    evaluation_proof.modified_commitments.len(),
-                    evaluation_proof.original_commitments.len(),
-                    "every opening round carries both its raw and its hash-bound commitment"
-                );
-                for (round_idx, (original, modified)) in evaluation_proof
-                    .original_commitments
-                    .iter()
-                    .zip(evaluation_proof.modified_commitments.iter())
-                    .enumerate()
-                {
-                    let round_row_counts: &[Felt<C::F>] = evaluation_proof
-                        .row_counts
-                        .get(round_idx)
-                        .map(|v| v.as_slice())
-                        .unwrap_or(&[]);
-                    let round_col_counts: &[usize] = evaluation_proof
-                        .column_counts
-                        .get(round_idx)
-                        .map(|v| v.as_slice())
-                        .unwrap_or(&[]);
-                    if round_col_counts.is_empty() {
-                        continue;
-                    }
-                    let mut felts_vec: Vec<Felt<C::F>> =
-                        Vec::with_capacity(1 + round_row_counts.len() + round_col_counts.len());
-                    felts_vec
-                        .push(builder.eval(C::F::from_canonical_usize(round_col_counts.len())));
-                    for &rc in round_row_counts.iter() {
-                        felts_vec.push(rc);
-                    }
-                    for &cc in round_col_counts.iter() {
-                        felts_vec.push(builder.eval(C::F::from_canonical_usize(cc)));
-                    }
-                    let hash = HV::hash(builder, &felts_vec);
-                    let expected = HV::compress(builder, [*original, hash]);
-                    HV::assert_digest_eq(builder, expected, *modified);
-                }
-            }
-        }
+        bind_round_commitments::<C, HV, P::Proof>(builder, evaluation_proof);
 
         let commitments = evaluation_proof.original_commitments.clone();
 
