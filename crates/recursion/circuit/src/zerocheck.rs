@@ -289,6 +289,44 @@ where
     ) where
         FC: FieldChallengerVariable<C, C::Bit>,
     {
+        let mask = Self::verify_zerocheck_masked(
+            builder,
+            shard_chips,
+            opened_values,
+            gkr_evaluations,
+            zerocheck_proof,
+            pcs_max_log_row_count,
+            public_values,
+            challenger,
+            None,
+        );
+        assert!(mask.is_none(), "a plain zerocheck leaves no mask residue");
+    }
+
+    /// [`Self::verify_zerocheck`], and with `zk_real_heights` the masked
+    /// zerocheck of a zk shard
+    /// (`zkm_pcs::shard_level::verifier`, the `zk_real_heights` branches): the
+    /// mask challenge `ρ` follows `λ`, a chip with main columns weighs its
+    /// constraints over the blocks below its random rows and pads between
+    /// its real and held heights, and the final value is not asserted.
+    /// Returns `(ρ, residue)`, the claim the mask region must meet.  The real
+    /// heights are constants of the program: the child's shape is fixed.
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::type_complexity)]
+    pub fn verify_zerocheck_masked<'a, FC>(
+        builder: &mut Builder<C>,
+        shard_chips: &[&MachineChip<SC, A>],
+        opened_values: &'a JaggedShardOpenedValuesVariable<C>,
+        gkr_evaluations: &LogUpEvaluations<Ext<C::F, C::EF>>,
+        zerocheck_proof: &PartialSumcheckProof<Ext<C::F, C::EF>>,
+        pcs_max_log_row_count: usize,
+        public_values: &'a [Felt<C::F>],
+        challenger: &mut FC,
+        zk_real_heights: Option<&[usize]>,
+    ) -> Option<(Ext<C::F, C::EF>, Ext<C::F, C::EF>)>
+    where
+        FC: FieldChallengerVariable<C, C::Bit>,
+    {
         assert_eq!(
             shard_chips.len(),
             opened_values.chips.len(),
@@ -304,6 +342,7 @@ where
         let gkr_batch_open_ext = challenger.sample_ext(builder);
         let gkr_batch_open_challenge: SymbolicExt<C::F, C::EF> = gkr_batch_open_ext.into();
         let lambda = challenger.sample_ext(builder);
+        let rho = zk_real_heights.map(|_| challenger.sample_ext(builder));
 
         use zkm_pcs::shard_level::univariate_skip::SKIP_BITS;
         let point_symbolic: Vec<SymbolicExt<C::F, C::EF>> =
@@ -355,7 +394,8 @@ where
         let chip_contributions: Vec<Ext<C::F, C::EF>> = shard_chips
             .iter()
             .zip(opened_values.chips.iter())
-            .ir_par_map_collect(builder, |builder, (chip, opening)| {
+            .enumerate()
+            .ir_par_map_collect(builder, |builder, (i, (chip, opening))| {
                 let degree = &opening.degree;
 
                 verify_opening_shape_jagged::<C, SC, A>(chip, opening)
@@ -429,7 +469,36 @@ where
 
                 let eq_sym: SymbolicExt<C::F, C::EF> = zerocheck_eq_val.into();
                 let contribution: Ext<C::F, C::EF> =
-                    builder.eval(eq_sym * (constraint_eval + openings_batch));
+                    match zk_real_heights.filter(|_| !opening.main.local.is_empty()) {
+                        Some(heights) => {
+                            use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
+                            let real = heights[i];
+                            let weight =
+                                crate::univariate_skip::eq_sharp::<C>(
+                                    &gkr_point[..SKIP_BITS],
+                                    &skip_weights,
+                                ) * masked_eq_eval::<C>(
+                                    &gkr_hi_anchor,
+                                    z_hi,
+                                    real.div_ceil(SKIP_SIZE),
+                                );
+                            let held = zkm_pcs::shard_level::zk::committed_height(real, 1)
+                                .next_multiple_of(SKIP_SIZE);
+                            let padding = crate::univariate_skip::skip_geq::<C>(
+                                &height_bits::<C>(real, dimension + 1),
+                                &z_extended,
+                                &skip_suffix_sums,
+                            ) - crate::univariate_skip::skip_geq::<C>(
+                                &height_bits::<C>(held, dimension + 1),
+                                &z_extended,
+                                &skip_suffix_sums,
+                            );
+                            builder.eval(
+                                eq_sym * openings_batch + weight * (ce_sym - pra_sym * padding),
+                            )
+                        }
+                        None => builder.eval(eq_sym * (constraint_eval + openings_batch)),
+                    };
                 contribution
             });
 
@@ -439,7 +508,17 @@ where
             rlc_eval = builder.eval(rlc_sym * lambda_sym + contribution);
         }
 
-        builder.assert_ext_eq(rlc_eval, zerocheck_proof.point_and_eval.1);
+        let mask = match rho {
+            Some(rho) => {
+                let final_eval: SymbolicExt<C::F, C::EF> = zerocheck_proof.point_and_eval.1.into();
+                let rlc_sym: SymbolicExt<C::F, C::EF> = rlc_eval.into();
+                Some((rho, builder.eval(final_eval - rlc_sym)))
+            }
+            None => {
+                builder.assert_ext_eq(rlc_eval, zerocheck_proof.point_and_eval.1);
+                None
+            }
+        };
 
         let zerocheck_sum_modifications_from_gkr: Vec<SymbolicExt<C::F, C::EF>> = gkr_evaluations
             .chip_openings
@@ -496,7 +575,61 @@ where
                 &opening.main.local,
             );
         }
+        mask
     }
+}
+
+/// The big-endian bits of a constant height.
+fn height_bits<C: CircuitConfig>(height: usize, bit_len: usize) -> Vec<SymbolicExt<C::F, C::EF>> {
+    (0..bit_len)
+        .map(|i| {
+            let shift = bit_len - 1 - i;
+            if shift < usize::BITS as usize && (height >> shift) & 1 == 1 {
+                SymbolicExt::ONE
+            } else {
+                SymbolicExt::ZERO
+            }
+        })
+        .collect()
+}
+
+/// `Σ_{b < rows} eq(anchor, b)·eq(z, b)` over the big-endian rows `b` of the
+/// cube, for a constant `rows` (`zkm_pcs::shard_level::zk::masked_eq_eval`).
+pub fn masked_eq_eval<C: CircuitConfig>(
+    anchor: &[SymbolicExt<C::F, C::EF>],
+    z: &[SymbolicExt<C::F, C::EF>],
+    rows: usize,
+) -> SymbolicExt<C::F, C::EF> {
+    let m = anchor.len();
+    assert_eq!(z.len(), m, "masked_eq_eval: anchor and point disagree on dimension");
+    assert!(rows <= 1usize << m, "masked_eq_eval: {rows} rows do not fit 2^{m}");
+    let one = SymbolicExt::<C::F, C::EF>::ONE;
+    let lo = |k: usize| (one - anchor[k]) * (one - z[k]);
+    let hi = |k: usize| anchor[k] * z[k];
+    let mut suffix = vec![one; m + 1];
+    for k in (0..m).rev() {
+        suffix[k] = suffix[k + 1] * (lo(k) + hi(k));
+    }
+    if rows == 1usize << m {
+        return suffix[0];
+    }
+    let mut acc = SymbolicExt::<C::F, C::EF>::ZERO;
+    let mut prefix = one;
+    let mut remaining = rows;
+    for k in 0..m {
+        if remaining == 0 {
+            break;
+        }
+        let half = 1usize << (m - 1 - k);
+        if remaining >= half {
+            acc += prefix * lo(k) * suffix[k + 1];
+            prefix *= hi(k);
+            remaining -= half;
+        } else {
+            prefix *= lo(k);
+        }
+    }
+    acc
 }
 
 #[cfg(test)]
