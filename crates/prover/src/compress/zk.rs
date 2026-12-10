@@ -133,6 +133,49 @@ impl ZkCompress {
     }
 }
 
+/// The compact shrink of a zk compressed proof: the shrink program verifies
+/// the proof under its key, which the program pins, and publishes the root
+/// statement.  The compact proof is a plain one: what it opens is of a run
+/// that verified a hiding proof.  A verifier trusts the compact key built
+/// over the zk compress key it trusts.
+impl<S: zkm_pcs::shrink::HashSuite> crate::ShrinkStrategy<ZkCompressSC>
+    for crate::CompactShrink<S>
+{
+    type Config = crate::CompactShrink<S>;
+
+    fn shrink<C: ZKMProverComponents>(
+        prover: &ZKMProver<C>,
+        reduced_proof: ZKMReduceProof<ZkCompressSC>,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError> {
+        use zkm_recursion_circuit::machine::programs::build_zk_wrap_program;
+        use zkm_recursion_circuit::machine::ZKMMerkleProofWitnessValues;
+        use zkm_recursion_circuit::zk::shard::ZkShardShape;
+        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkCompressSC::compressed());
+        let ZKMReduceProof { vk, proof } = reduced_proof;
+        let shape = ZkShardShape::of_proof(&machine, &proof.jagged_shard_proof);
+        let key_digest = vk.hash_koalabear();
+        let input = ZKMWrapWitnessValues::<ZkCompressSC> {
+            vks_and_proofs: vec![(vk, *proof.jagged_shard_proof)],
+            vk_merkle_data: ZKMMerkleProofWitnessValues {
+                vk_merkle_proofs: vec![],
+                values: vec![],
+                root: [KoalaBear::ZERO; 8],
+            },
+        };
+        let program = Arc::new(build_zk_wrap_program(
+            &machine,
+            &input,
+            machine.max_log_row_count(),
+            key_digest,
+            &shape,
+        ));
+        let mut witness_stream = Vec::new();
+        Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
+        crate::shrink::prove_compact::<S, C>(prover, program, witness_stream, opts)
+    }
+}
+
 impl CompressVariant for ZkCompress {
     type Config = ZkCompressSC;
 
@@ -387,6 +430,55 @@ mod tests {
         let mut changed = shard;
         changed.zerocheck_proof.point_and_eval.1 += <zkm_pcs::Challenge<InnerSC>>::ONE;
         assert!(run(changed).is_err(), "a changed zerocheck value verifies");
+        Ok(())
+    }
+
+    /// Chain 7: a compact shrink of a zk compressed proof verifies against
+    /// the application key and public values, and reports its size.
+    #[test]
+    #[ignore]
+    fn test_e2e_compact_shrink_of_zk_compress() -> Result<()> {
+        use crate::{CompactShrink, Keccak256Suite};
+        use zkm_pcs::shrink::ShrinkVerifierData;
+        setup_logger();
+        let elf = test_artifacts::FIBONACCI_ELF;
+        let opts = ZKMProverOpts::default();
+        let prover = ZKMProver::<DefaultProverComponents>::new();
+        let (_, pk_d, program, vk) = prover.setup(elf);
+        let core_proof =
+            prover.prove_core(&pk_d, program, &fib_stdin(10), opts, ZKMContext::default())?;
+        let public_values = core_proof.public_values.clone();
+        let compressed = prover.compress(&vk, core_proof, vec![], opts)?;
+
+        let plain = prover.shrink_with::<CompactShrink<Keccak256Suite>>(compressed.clone(), opts)?;
+        let zk = ZkCompress::prove_root(&prover, compressed, opts)?;
+        let start = Instant::now();
+        let compact = prover
+            .shrink_compressed_with::<CompactShrink<Keccak256Suite>, ZkCompressSC>(zk, opts)?;
+        let secs = start.elapsed().as_secs_f64();
+        let trusted = ShrinkVerifierData::from_trusted_key(compact.vk.clone());
+        prover.verify_shrink_with::<CompactShrink<Keccak256Suite>>(
+            &compact,
+            &vk,
+            &trusted,
+            &public_values,
+        )?;
+        let mut wrong = public_values.clone();
+        wrong.write(&7u32);
+        assert!(prover
+            .verify_shrink_with::<CompactShrink<Keccak256Suite>>(&compact, &vk, &trusted, &wrong)
+            .is_err());
+        let heights = |p: &ZKMReduceProof<CompactShrink<Keccak256Suite>>| {
+            p.proof.jagged_shard_proof.chip_heights.clone()
+        };
+        println!(
+            "compact over zk: {secs:.1} s, {} bytes, heights {:?}; plain compact: {} bytes, \
+             heights {:?}",
+            bincode::serialize(&compact.proof)?.len(),
+            heights(&compact),
+            bincode::serialize(&plain.proof)?.len(),
+            heights(&plain),
+        );
         Ok(())
     }
 

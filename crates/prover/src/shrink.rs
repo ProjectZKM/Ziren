@@ -13,6 +13,8 @@ use zkm_pcs::{StarkGenericConfig, ZKMProverOpts};
 
 pub mod adapter;
 mod compact;
+#[cfg(feature = "zk")]
+pub(crate) use compact::prove_compact;
 pub use compact::{compact_shrink_log_row_count, compact_shrink_prover};
 
 /// Selects an output proof configuration and its proving implementation.
