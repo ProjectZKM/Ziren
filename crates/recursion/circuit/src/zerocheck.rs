@@ -406,7 +406,7 @@ where
                 if opening.main.local.is_empty() {
                     continue;
                 }
-                let block = real.next_multiple_of(SKIP_SIZE) / SKIP_SIZE;
+                let block = real.div_ceil(SKIP_SIZE);
                 let bits = z_hi.len();
                 let scale =
                     gkr_hi_anchor.iter().zip(z_hi).enumerate().fold(one, |acc, (k, (&a, &z))| {
