@@ -4,6 +4,7 @@
 //! shrink can prove the verification of a zk compressed proof.
 //!
 //! * [`cells`]: the claims on the mask region's cells.
+//! * [`logup_gkr`]: the masked LogUp-GKR.
 //! * [`whir`]: the hiding WHIR opening.
 //!
 //! The checks that only protect the prover's witness on a degenerate
@@ -12,4 +13,5 @@
 //! proves again when one fails, and they do not affect soundness.
 
 pub mod cells;
+pub mod logup_gkr;
 pub mod whir;

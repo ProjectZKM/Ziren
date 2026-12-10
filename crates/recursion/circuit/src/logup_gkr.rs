@@ -272,6 +272,186 @@ pub struct LogupGkrShardChipMetadata {
     pub log_num_interactions: usize,
 }
 
+/// The LogUp leaves at the reduced point `eval_point`, `(numerator,
+/// denominator)`: every lookup's fraction read off the chips' openings and
+/// folded over the interaction coordinates.  `numerator_degrees`, the bits of
+/// each chip's real height, replace the committed height in the numerator's
+/// padding term when the shard carries random rows.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn logup_leaves<C, SC, A>(
+    builder: &mut Builder<C>,
+    shard_chips: &[&MachineChip<SC, A>],
+    opened_values: &JaggedShardOpenedValuesVariable<C>,
+    logup_evaluations: &crate::logup_proof::LogUpEvaluations<Ext<C::F, C::EF>>,
+    eval_point: &[Ext<C::F, C::EF>],
+    log_num_interactions: usize,
+    max_log_row_count: usize,
+    alpha: Ext<C::F, C::EF>,
+    beta_seed: &[Ext<C::F, C::EF>],
+    global: Option<&crate::global_challenge::GlobalChallengeVariable<C>>,
+    numerator_degrees: Option<&[Vec<SymbolicExt<C::F, C::EF>>]>,
+) -> (Ext<C::F, C::EF>, Ext<C::F, C::EF>)
+where
+    C: CircuitConfig<F = SC::Val>,
+    SC: KoalaBearFriParametersVariable<C>,
+    A: MachineAir<C::F> + for<'b> Air<ShardConstraintFolder<'b, C>>,
+    SymbolicExt<C::F, C::EF>: Algebra<C::EF>,
+{
+
+    assert_eq!(
+        eval_point.len(),
+        log_num_interactions + max_log_row_count,
+        "logup reconstruction: reduced eval_point dim {} != log_num_interactions {} + \
+         max_log_row_count {}",
+        eval_point.len(),
+        log_num_interactions,
+        max_log_row_count,
+    );
+    let (interaction_point, trace_point) = eval_point.split_at(log_num_interactions);
+
+    assert_eq!(
+        trace_point.len(),
+        max_log_row_count,
+        "logup reconstruction: trace_point dim {} != max_log_row_count {}",
+        trace_point.len(),
+        max_log_row_count,
+    );
+    assert_eq!(
+        logup_evaluations.point.len(),
+        trace_point.len(),
+        "logup reconstruction: logup_evaluations.point dim {} != trace_point dim {}",
+        logup_evaluations.point.len(),
+        trace_point.len(),
+    );
+    for (claimed, expected) in logup_evaluations.point.iter().zip(trace_point.iter()) {
+        builder.assert_ext_eq(*claimed, *expected);
+    }
+
+    let mut point_extended: Vec<SymbolicExt<C::F, C::EF>> =
+        Vec::with_capacity(max_log_row_count + 1);
+    point_extended.push(SymbolicExt::ZERO);
+    point_extended
+        .extend(trace_point.iter().rev().map(|p| -> SymbolicExt<C::F, C::EF> { (*p).into() }));
+
+    let alpha_sym: SymbolicExt<C::F, C::EF> = alpha.into();
+    let beta_seed_sym: Vec<SymbolicExt<C::F, C::EF>> =
+        beta_seed.iter().map(|b| -> SymbolicExt<C::F, C::EF> { (*b).into() }).collect();
+    let betas: Vec<SymbolicExt<C::F, C::EF>> = partial_lagrange_symbolic::<C>(&beta_seed_sym);
+
+    assert_eq!(
+        opened_values.chips.len(),
+        shard_chips.len(),
+        "logup reconstruction: opened_values chip count {} != shard_chips {}",
+        opened_values.chips.len(),
+        shard_chips.len(),
+    );
+    assert_eq!(
+        logup_evaluations.chip_openings.len(),
+        shard_chips.len(),
+        "logup reconstruction: chip_openings count {} != shard_chips {}",
+        logup_evaluations.chip_openings.len(),
+        shard_chips.len(),
+    );
+
+    let mut numerator_values: Vec<SymbolicExt<C::F, C::EF>> = Vec::new();
+    let mut denominator_values: Vec<SymbolicExt<C::F, C::EF>> = Vec::new();
+
+    for (i, ((chip, opening), chip_eval)) in shard_chips
+        .iter()
+        .zip(opened_values.chips.iter())
+        .zip(logup_evaluations.chip_openings.values())
+        .enumerate()
+    {
+        let degree_sym: Vec<SymbolicExt<C::F, C::EF>> = opening
+            .degree
+            .iter()
+            .map(|d| -> SymbolicExt<C::F, C::EF> { (*d).into() })
+            .collect();
+        assert_eq!(
+            degree_sym.len(),
+            point_extended.len(),
+            "logup reconstruction: chip degree dim {} != point_extended dim {}",
+            degree_sym.len(),
+            point_extended.len(),
+        );
+        let geq_eval = crate::zerocheck::full_geq::<C>(&degree_sym, &point_extended);
+        let numerator_geq = match numerator_degrees {
+            Some(degrees) => {
+                assert_eq!(degrees[i].len(), point_extended.len(), "a real height's bits");
+                crate::zerocheck::full_geq::<C>(&degrees[i], &point_extended)
+            }
+            None => geq_eval.clone(),
+        };
+
+        let main: &[Ext<C::F, C::EF>] = chip_eval
+            .main_trace_evaluations_full
+            .as_deref()
+            .expect("logup reconstruction requires main_trace_evaluations_full");
+        let prep: Option<&[Ext<C::F, C::EF>]> =
+            chip_eval.preprocessed_trace_evaluations_full.as_deref();
+
+        let zero_ext: Ext<C::F, C::EF> = builder.constant(C::EF::ZERO);
+        let padding_main: Vec<Ext<C::F, C::EF>> = vec![zero_ext; main.len()];
+        let padding_prep: Option<Vec<Ext<C::F, C::EF>>> = prep.map(|p| vec![zero_ext; p.len()]);
+
+        for (interaction, is_send) in chip
+            .sends()
+            .iter()
+            .map(|s| (s, true))
+            .chain(chip.receives().iter().map(|r| (r, false)))
+        {
+            let (lookup_alpha, lookup_betas): (
+                SymbolicExt<C::F, C::EF>,
+                &[SymbolicExt<C::F, C::EF>],
+            ) = match (interaction.is_global(), global) {
+                (true, Some(g)) => (g.alpha.into(), g.betas.as_slice()),
+                (true, None) => unreachable!("checked above"),
+                (false, _) => (alpha_sym, betas.as_slice()),
+            };
+            assert!(
+                lookup_betas.len() > interaction.values.len(),
+                "a lookup of {} values does not fit a β table of {}",
+                interaction.values.len(),
+                lookup_betas.len()
+            );
+            let (real_numerator, real_denominator) = interaction
+                .eval::<SymbolicExt<C::F, C::EF>, Ext<C::F, C::EF>>(
+                    prep,
+                    main,
+                    lookup_alpha,
+                    lookup_betas,
+                );
+            let (padding_numerator, padding_denominator) = interaction
+                .eval::<SymbolicExt<C::F, C::EF>, Ext<C::F, C::EF>>(
+                    padding_prep.as_deref(),
+                    &padding_main,
+                    lookup_alpha,
+                    lookup_betas,
+                );
+
+            let numerator_eval_i = real_numerator - padding_numerator * numerator_geq.clone();
+            let denominator_eval_i =
+                real_denominator + (SymbolicExt::ONE - padding_denominator) * geq_eval;
+            let numerator_eval_i = if is_send { numerator_eval_i } else { -numerator_eval_i };
+            numerator_values.push(numerator_eval_i);
+            denominator_values.push(denominator_eval_i);
+        }
+    }
+
+    numerator_values.resize(1usize << interaction_point.len(), SymbolicExt::ZERO);
+    denominator_values.resize(1usize << interaction_point.len(), SymbolicExt::ONE);
+    let numerator_values_ext: Vec<Ext<C::F, C::EF>> =
+        numerator_values.into_iter().map(|x| builder.eval(x)).collect();
+    let denominator_values_ext: Vec<Ext<C::F, C::EF>> =
+        denominator_values.into_iter().map(|x| builder.eval(x)).collect();
+
+    let expected_numerator =
+        evaluate_mle_ext::<C>(builder, &numerator_values_ext, interaction_point);
+    let expected_denominator =
+        evaluate_mle_ext::<C>(builder, &denominator_values_ext, interaction_point);
+    (expected_numerator, expected_denominator)
+}
+
 /// Verify a LogUp-GKR proof in-circuit.
 ///
 /// Replays the LogUp-GKR sumcheck stack:
@@ -458,156 +638,21 @@ where
         denominator_eval = d0_sym + (d1_sym - d0_sym) * last_coord_sym;
     }
 
-    {
-        let log_num_interactions = initial_num_variables - 1;
-
-        assert_eq!(
-            eval_point.len(),
-            log_num_interactions + max_log_row_count,
-            "logup reconstruction: reduced eval_point dim {} != log_num_interactions {} + \
-             max_log_row_count {}",
-            eval_point.len(),
-            log_num_interactions,
-            max_log_row_count,
-        );
-        let (interaction_point, trace_point) = eval_point.split_at(log_num_interactions);
-
-        assert_eq!(
-            trace_point.len(),
-            max_log_row_count,
-            "logup reconstruction: trace_point dim {} != max_log_row_count {}",
-            trace_point.len(),
-            max_log_row_count,
-        );
-        assert_eq!(
-            logup_evaluations.point.len(),
-            trace_point.len(),
-            "logup reconstruction: logup_evaluations.point dim {} != trace_point dim {}",
-            logup_evaluations.point.len(),
-            trace_point.len(),
-        );
-        for (claimed, expected) in logup_evaluations.point.iter().zip(trace_point.iter()) {
-            builder.assert_ext_eq(*claimed, *expected);
-        }
-
-        let mut point_extended: Vec<SymbolicExt<C::F, C::EF>> =
-            Vec::with_capacity(max_log_row_count + 1);
-        point_extended.push(SymbolicExt::ZERO);
-        point_extended
-            .extend(trace_point.iter().rev().map(|p| -> SymbolicExt<C::F, C::EF> { (*p).into() }));
-
-        let alpha_sym: SymbolicExt<C::F, C::EF> = alpha.into();
-        let beta_seed_sym: Vec<SymbolicExt<C::F, C::EF>> =
-            beta_seed.iter().map(|b| -> SymbolicExt<C::F, C::EF> { (*b).into() }).collect();
-        let betas: Vec<SymbolicExt<C::F, C::EF>> = partial_lagrange_symbolic::<C>(&beta_seed_sym);
-
-        assert_eq!(
-            opened_values.chips.len(),
-            shard_chips.len(),
-            "logup reconstruction: opened_values chip count {} != shard_chips {}",
-            opened_values.chips.len(),
-            shard_chips.len(),
-        );
-        assert_eq!(
-            logup_evaluations.chip_openings.len(),
-            shard_chips.len(),
-            "logup reconstruction: chip_openings count {} != shard_chips {}",
-            logup_evaluations.chip_openings.len(),
-            shard_chips.len(),
-        );
-
-        let mut numerator_values: Vec<SymbolicExt<C::F, C::EF>> = Vec::new();
-        let mut denominator_values: Vec<SymbolicExt<C::F, C::EF>> = Vec::new();
-
-        for ((chip, opening), chip_eval) in shard_chips
-            .iter()
-            .zip(opened_values.chips.iter())
-            .zip(logup_evaluations.chip_openings.values())
-        {
-            let degree_sym: Vec<SymbolicExt<C::F, C::EF>> = opening
-                .degree
-                .iter()
-                .map(|d| -> SymbolicExt<C::F, C::EF> { (*d).into() })
-                .collect();
-            assert_eq!(
-                degree_sym.len(),
-                point_extended.len(),
-                "logup reconstruction: chip degree dim {} != point_extended dim {}",
-                degree_sym.len(),
-                point_extended.len(),
-            );
-            let geq_eval = crate::zerocheck::full_geq::<C>(&degree_sym, &point_extended);
-
-            let main: &[Ext<C::F, C::EF>] = chip_eval
-                .main_trace_evaluations_full
-                .as_deref()
-                .expect("logup reconstruction requires main_trace_evaluations_full");
-            let prep: Option<&[Ext<C::F, C::EF>]> =
-                chip_eval.preprocessed_trace_evaluations_full.as_deref();
-
-            let zero_ext: Ext<C::F, C::EF> = builder.constant(C::EF::ZERO);
-            let padding_main: Vec<Ext<C::F, C::EF>> = vec![zero_ext; main.len()];
-            let padding_prep: Option<Vec<Ext<C::F, C::EF>>> = prep.map(|p| vec![zero_ext; p.len()]);
-
-            for (interaction, is_send) in chip
-                .sends()
-                .iter()
-                .map(|s| (s, true))
-                .chain(chip.receives().iter().map(|r| (r, false)))
-            {
-                let (lookup_alpha, lookup_betas): (
-                    SymbolicExt<C::F, C::EF>,
-                    &[SymbolicExt<C::F, C::EF>],
-                ) = match (interaction.is_global(), global) {
-                    (true, Some(g)) => (g.alpha.into(), g.betas.as_slice()),
-                    (true, None) => unreachable!("checked above"),
-                    (false, _) => (alpha_sym, betas.as_slice()),
-                };
-                assert!(
-                    lookup_betas.len() > interaction.values.len(),
-                    "a lookup of {} values does not fit a β table of {}",
-                    interaction.values.len(),
-                    lookup_betas.len()
-                );
-                let (real_numerator, real_denominator) = interaction
-                    .eval::<SymbolicExt<C::F, C::EF>, Ext<C::F, C::EF>>(
-                        prep,
-                        main,
-                        lookup_alpha,
-                        lookup_betas,
-                    );
-                let (padding_numerator, padding_denominator) = interaction
-                    .eval::<SymbolicExt<C::F, C::EF>, Ext<C::F, C::EF>>(
-                        padding_prep.as_deref(),
-                        &padding_main,
-                        lookup_alpha,
-                        lookup_betas,
-                    );
-
-                let numerator_eval_i = real_numerator - padding_numerator * geq_eval;
-                let denominator_eval_i =
-                    real_denominator + (SymbolicExt::ONE - padding_denominator) * geq_eval;
-                let numerator_eval_i = if is_send { numerator_eval_i } else { -numerator_eval_i };
-                numerator_values.push(numerator_eval_i);
-                denominator_values.push(denominator_eval_i);
-            }
-        }
-
-        numerator_values.resize(1usize << interaction_point.len(), SymbolicExt::ZERO);
-        denominator_values.resize(1usize << interaction_point.len(), SymbolicExt::ONE);
-        let numerator_values_ext: Vec<Ext<C::F, C::EF>> =
-            numerator_values.into_iter().map(|x| builder.eval(x)).collect();
-        let denominator_values_ext: Vec<Ext<C::F, C::EF>> =
-            denominator_values.into_iter().map(|x| builder.eval(x)).collect();
-
-        let expected_numerator =
-            evaluate_mle_ext::<C>(builder, &numerator_values_ext, interaction_point);
-        let expected_denominator =
-            evaluate_mle_ext::<C>(builder, &denominator_values_ext, interaction_point);
-
-        builder.assert_ext_eq(numerator_eval, expected_numerator);
-        builder.assert_ext_eq(denominator_eval, expected_denominator);
-    }
+    let (expected_numerator, expected_denominator) = logup_leaves::<C, SC, A>(
+        builder,
+        shard_chips,
+        opened_values,
+        logup_evaluations,
+        &eval_point,
+        initial_num_variables - 1,
+        max_log_row_count,
+        alpha,
+        &beta_seed,
+        global,
+        None,
+    );
+    builder.assert_ext_eq(numerator_eval, expected_numerator);
+    builder.assert_ext_eq(denominator_eval, expected_denominator);
 
     let num_chips_felt: Felt<C::F> =
         builder.constant(C::F::from_canonical_usize(shard_chips.len()));
