@@ -235,6 +235,36 @@ where
     program
 }
 
+/// The program that verifies one zk compressed proof of the shape `shape`
+/// under the key whose digest is `key_digest`, and commits its root
+/// statement ([`super::wrap::verify_zk_wrap`]): what a shrink over a zk
+/// compressed proof proves.
+#[cfg(feature = "zk")]
+pub fn build_zk_wrap_program<A>(
+    machine: &StarkMachine<zkm_pcs::zk::KoalaBearPoseidon2ZkCompress, A>,
+    input: &ZKMWrapWitnessValues<zkm_pcs::zk::KoalaBearPoseidon2ZkCompress>,
+    max_log_row_count: usize,
+    key_digest: [KoalaBear; zkm_recursion_core::DIGEST_SIZE],
+    shape: &crate::zk::shard::ZkShardShape,
+) -> RecursionProgram<KoalaBear>
+where
+    A: MachineAir<KoalaBear>
+        + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>>,
+{
+    let mut builder = Builder::<InnerConfig>::new(RecursionProgramType::Shrink);
+    let input_var = input.read(&mut builder);
+    super::wrap::verify_zk_wrap::<InnerConfig, zkm_pcs::zk::KoalaBearPoseidon2ZkCompress, A>(
+        &mut builder,
+        input_var,
+        machine,
+        max_log_row_count,
+        key_digest,
+        shape,
+    );
+    let mut compiler = AsmCompiler::<InnerConfig>::default();
+    compiler.compile(builder.into_operations())
+}
+
 /// Top-level dispatch enum for the recursion stages.  Select a stage
 /// and the dispatch function builds the corresponding program.
 #[derive(Debug, Clone, PartialEq, Eq)]

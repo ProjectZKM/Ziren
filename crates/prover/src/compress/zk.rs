@@ -334,6 +334,62 @@ mod tests {
         assert!(refused.to_string().contains("stage 1 row seeds"), "{refused}");
     }
 
+    /// The recursion circuit verifies a zk compressed proof: the program a
+    /// shrink over it proves runs to its end on the proof, and stops on a
+    /// proof whose zerocheck value is changed.
+    #[test]
+    #[ignore]
+    fn test_e2e_zk_compress_verifies_in_the_circuit() -> Result<()> {
+        use zkm_recursion_circuit::machine::programs::build_zk_wrap_program;
+        use zkm_recursion_circuit::machine::ZKMMerkleProofWitnessValues;
+        use zkm_recursion_circuit::zk::shard::ZkShardShape;
+        setup_logger();
+        let elf = test_artifacts::FIBONACCI_ELF;
+        let opts = ZKMProverOpts::default();
+        let prover = ZKMProver::<DefaultProverComponents>::new();
+        let (_, pk_d, program, vk) = prover.setup(elf);
+        let core_proof =
+            prover.prove_core(&pk_d, program, &fib_stdin(10), opts, ZKMContext::default())?;
+        let zk = prover.compress_with::<ZkCompress>(&vk, core_proof, vec![], opts)?;
+
+        let machine = ShrinkAir::<KoalaBear>::shrink_machine(ZkCompressSC::compressed());
+        let shape = ZkShardShape::of_proof(&machine, &zk.proof.jagged_shard_proof);
+        let run = |shard: zkm_pcs::shard_level::shard_proof::JaggedShardProof<_, _>| {
+            let input = ZKMWrapWitnessValues::<ZkCompressSC> {
+                vks_and_proofs: vec![(zk.vk.clone(), shard)],
+                vk_merkle_data: ZKMMerkleProofWitnessValues {
+                    vk_merkle_proofs: vec![],
+                    values: vec![],
+                    root: [KoalaBear::ZERO; 8],
+                },
+            };
+            let program = Arc::new(build_zk_wrap_program(
+                &machine,
+                &input,
+                machine.max_log_row_count(),
+                zk.vk.hash_koalabear(),
+                &shape,
+            ));
+            let mut runtime =
+                Runtime::<zkm_pcs::Val<InnerSC>, zkm_pcs::Challenge<InnerSC>, _>::new(
+                    program,
+                    prover.shrink_prover.machine().config().perm.clone(),
+                );
+            let mut witness_stream = Vec::new();
+            Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
+            runtime.witness_stream = witness_stream.into();
+            runtime.run().map(|()| runtime.record.public_values)
+        };
+        let shard = (*zk.proof.jagged_shard_proof).clone();
+        let public_values = run(shard.clone()).map_err(|e| anyhow::anyhow!("{e}"))?;
+        assert_eq!(public_values.zkm_vk_digest, vk.hash_koalabear());
+
+        let mut changed = shard;
+        changed.zerocheck_proof.point_and_eval.1 += <zkm_pcs::Challenge<InnerSC>>::ONE;
+        assert!(run(changed).is_err(), "a changed zerocheck value verifies");
+        Ok(())
+    }
+
     fn fib_stdin(n: u32) -> ZKMStdin {
         let mut stdin = ZKMStdin::new();
         stdin.write(&n);

@@ -45,6 +45,58 @@ pub struct ZkShardShape {
     pub layout: ZkCellLayout,
 }
 
+impl ZkShardShape {
+    /// The shape of `proof`, a zk shard of `machine`: the real heights its
+    /// second degree slots state, the areas of its rounds and the mask layout
+    /// of its row cube and lookups.  The verifier of the program this shape
+    /// builds accepts only proofs of this shape.
+    pub fn of_proof<SC, A>(
+        machine: &zkm_pcs::StarkMachine<SC, A>,
+        proof: &zkm_pcs::shard_level::shard_proof::JaggedShardProof<InnerVal, InnerChallenge>,
+    ) -> Self
+    where
+        SC: zkm_pcs::StarkGenericConfig<Val = InnerVal>,
+        A: MachineAir<InnerVal>,
+    {
+        use zkm_pcs::shard_level::shard_proof::EvaluationProof;
+        let mut chips: Vec<&MachineChip<SC, A>> = machine
+            .chips()
+            .iter()
+            .filter(|c| proof.logup_gkr_proof.logup_evaluations.chip_openings.contains_key(&c.name()))
+            .collect();
+        chips.sort_by_key(|c| c.name());
+        assert_eq!(chips.len(), proof.opened_values.chips.len(), "one opening a chip");
+        let real_heights = proof
+            .opened_values
+            .chips
+            .iter()
+            .map(|opening| match opening.quotient.as_slice() {
+                [_, bits] => bits
+                    .iter()
+                    .fold(0usize, |acc, b| (acc << 1) | usize::from(*b == InnerChallenge::ONE)),
+                _ => panic!("a zk shard states two sets of degree bits"),
+            })
+            .collect();
+        let EvaluationProof::Bundle(bundle) = &proof.evaluation_proof else {
+            panic!("a zk shard proof carries its jagged bundle");
+        };
+        let lsh = bundle.commit.log_stacking_height as usize;
+        let mut round_areas: Vec<usize> = Vec::new();
+        if chips.iter().any(|c| c.preprocessed_width() > 0) {
+            let cells: usize =
+                bundle.packing.round_counts[0].iter().map(|(rows, columns)| rows * columns).sum();
+            round_areas.push(cells.div_ceil(1usize << lsh) << lsh);
+        }
+        round_areas.push(bundle.commit.area);
+        let layout = ZkCellLayout::for_shard(
+            zkm_recursion_core::D,
+            machine.max_log_row_count(),
+            zkm_pcs::shard_level::zk::num_interaction_variables(&chips),
+        );
+        Self { real_heights, round_areas, layout }
+    }
+}
+
 /// The big-endian bits of a constant height.
 fn height_bits(height: usize, bit_len: usize) -> Vec<bool> {
     (0..bit_len).map(|i| (height >> (bit_len - 1 - i)) & 1 == 1).collect()

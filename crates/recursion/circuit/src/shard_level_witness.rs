@@ -356,7 +356,7 @@ where
                     }
                     HostEvalProof::Bundle(bundle) => {
                         let whir_host =
-                            crate::whir_circuit::host_stacked_whir_to_recursive(&bundle.whir_proof);
+                            crate::whir_circuit::lift_stacked_whir(&bundle.whir_proof, 2);
                         let whir_proof = crate::whir_circuit::read_stacked_whir_from_stream::<C, _>(
                             &whir_host, builder,
                         );
@@ -423,7 +423,7 @@ where
         if let zkm_pcs::shard_level::shard_proof::EvaluationProof::Bundle(bundle) =
             &self.evaluation_proof
         {
-            let whir_host = crate::whir_circuit::host_stacked_whir_to_recursive(&bundle.whir_proof);
+            let whir_host = crate::whir_circuit::lift_stacked_whir(&bundle.whir_proof, 2);
             crate::whir_circuit::write_stacked_whir_to_stream::<C, _>(&whir_host, witness);
             write_sumcheck_to_stream::<C>(
                 &jagged_reduction_to_partial_sumcheck(&bundle.reduction),
