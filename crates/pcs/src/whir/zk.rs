@@ -119,7 +119,7 @@ pub const ZK_MASK_COORDS: usize = 2;
 
 /// Auxiliary rows the input oracle's mask coordinates take: its rows are base
 /// cells, so each extension coordinate spans `EF_DIM` of them.
-const INPUT_MASK_ROWS: usize = ZK_MASK_COORDS * EF_DIM;
+pub const INPUT_MASK_ROWS: usize = ZK_MASK_COORDS * EF_DIM;
 
 /// The cells of the mask region at log stacking height `lsh`:
 /// [`ZK_MASK_CELLS`], or a quarter of a stripe on a stack too short for
@@ -167,33 +167,33 @@ impl ZkStage {
         self.len() == 0
     }
 
-    fn main_offset(&self) -> usize {
+    pub fn main_offset(&self) -> usize {
         self.seeds * self.width
     }
 
-    fn aux_offset(&self) -> usize {
+    pub fn aux_offset(&self) -> usize {
         (self.seeds + self.main) * self.width
     }
 
-    fn main_len(&self) -> usize {
+    pub fn main_len(&self) -> usize {
         self.main * self.width
     }
 
-    fn aux_len(&self) -> usize {
+    pub fn aux_len(&self) -> usize {
         self.aux * self.width
     }
 
-    fn main_vars(&self) -> usize {
+    pub fn main_vars(&self) -> usize {
         self.main_len().trailing_zeros() as usize
     }
 
-    fn aux_vars(&self) -> usize {
+    pub fn aux_vars(&self) -> usize {
         ceil_log2(self.aux_len())
     }
 
     /// Where the carried entries start in the auxiliary block of a folded
     /// oracle, after its own mask rows.
-    fn carried_offset(&self) -> usize {
+    pub fn carried_offset(&self) -> usize {
         ZK_MASK_COORDS * self.width
     }
 }
@@ -1460,8 +1460,11 @@ where
     Ok(())
 }
 
-#[cfg(test)]
-mod tests {
+/// A small zk opening and its claims: two rounds of pseudo-random stripes
+/// at a short stack, shared by this module's tests and the recursion
+/// circuit's.
+#[cfg(any(test, feature = "test-harness"))]
+pub mod fixture {
     use super::*;
     use crate::jagged_pcs::{jagged_mmcs, JaggedChallenger, JaggedMmcs};
     use crate::whir::jagged::whir_config_for_fold_schedule;
@@ -1470,13 +1473,13 @@ mod tests {
     use p3_dft::Radix2DitParallel;
     use zkm_primitives::poseidon2_init;
 
-    const LSH: usize = 12;
+    pub const LSH: usize = 12;
 
-    fn challenger() -> JaggedChallenger {
+    pub fn challenger() -> JaggedChallenger {
         JaggedChallenger::new(poseidon2_init())
     }
 
-    fn config() -> WhirConfig {
+    pub fn config() -> WhirConfig {
         let mut cfg = whir_config_for_fold_schedule(LSH, &[4, 4, 3], 1);
         for rp in cfg.round_parameters.iter_mut() {
             rp.num_queries = 5;
@@ -1486,7 +1489,7 @@ mod tests {
         cfg
     }
 
-    fn rand_ef(rng: &mut StdRng) -> EF {
+    pub fn rand_ef(rng: &mut StdRng) -> EF {
         let coefficients: Vec<F> =
             (0..EF_DIM).map(|_| F::from_u32(rng.gen::<u32>() >> 2)).collect();
         ef_from_base(&coefficients)
@@ -1494,7 +1497,7 @@ mod tests {
 
     /// A round of `stripes` stripes of pseudo-random cells, as the jagged
     /// layer stacks them, committed by [`commit_zk_whir_round`].
-    fn commit_round(
+    pub fn commit_round(
         rng: &mut StdRng,
         stripes: usize,
         main: bool,
@@ -1520,22 +1523,22 @@ mod tests {
         (cells, data)
     }
 
-    struct Instance {
-        prep: JaggedWhirProverDataGeneric<JaggedMmcs>,
-        main: JaggedWhirProverDataGeneric<JaggedMmcs>,
-        point: Vec<EF>,
-        claim: EF,
-        zerocheck_point: Vec<EF>,
+    pub struct Instance {
+        pub prep: JaggedWhirProverDataGeneric<JaggedMmcs>,
+        pub main: JaggedWhirProverDataGeneric<JaggedMmcs>,
+        pub point: Vec<EF>,
+        pub claim: EF,
+        pub zerocheck_point: Vec<EF>,
     }
 
-    const RHO_ZEROCHECK: u32 = 1234;
-    const RHO_JAGGED: u32 = 5678;
-    const JAGGED_WEIGHT: u32 = 91;
+    pub const RHO_ZEROCHECK: u32 = 1234;
+    pub const RHO_JAGGED: u32 = 5678;
+    pub const JAGGED_WEIGHT: u32 = 91;
 
     /// The claims an honest shard would hand the opening: the zerocheck's
     /// `ρ·g(z) = residue`, one claim on the virtual cells, and the jagged
     /// reduction's mask claim with challenge `ρ'` and weight `w`.
-    fn mask_claims(inst: &Instance) -> (Vec<ZkCellClaim<EF>>, JaggedMaskClaim<EF>) {
+    pub fn mask_claims(inst: &Instance) -> (Vec<ZkCellClaim<EF>>, JaggedMaskClaim<EF>) {
         let layout = ZkCellLayout::new(EF_DIM, &[]);
         let region = zk_region(&inst.main);
         let rho_z = EF::from_u32(RHO_ZEROCHECK);
@@ -1571,20 +1574,20 @@ mod tests {
 
     /// The masked jagged sumcheck's final claim for a dense evaluation
     /// `claim`: `claim·w + ρ'·h(point)`, what the masked opening proves.
-    fn masked_claim(inst: &Instance, claim: EF) -> EF {
+    pub fn masked_claim(inst: &Instance, claim: EF) -> EF {
         let (_, jagged) = mask_claims(inst);
         claim * jagged.weight + jagged.rho * jagged_mask(&inst.main).evaluate(&inst.point)
     }
 
     /// Two rounds (3 + 2 stripes, 8 batch slots) and the dense polynomial's
     /// evaluation at `point`, the claim the jagged layer would reduce to.
-    fn instance(seed: u64) -> Instance {
+    pub fn instance(seed: u64) -> Instance {
         instance_with(seed, false)
     }
 
     /// [`instance`], with the batch point's top coordinate zero when
     /// `zero_last`: stripe 4, the main round's last, then has `eq(bp, 4) = 0`.
-    fn instance_with(seed: u64, zero_last: bool) -> Instance {
+    pub fn instance_with(seed: u64, zero_last: bool) -> Instance {
         let mut rng = StdRng::seed_from_u64(seed);
         let (prep_cells, prep) = commit_round(&mut rng, 3, false);
         let (main_cells, main) = commit_round(&mut rng, 2, true);
@@ -1604,7 +1607,7 @@ mod tests {
         Instance { prep, main, point, claim, zerocheck_point }
     }
 
-    fn open_with(inst: &Instance, masked: bool) -> StackedWhirProof<F, EF, JaggedMmcs> {
+    pub fn open_with(inst: &Instance, masked: bool) -> StackedWhirProof<F, EF, JaggedMmcs> {
         let (claims, jagged) = mask_claims(inst);
         open_zk_whir_rounds::<JaggedChallenger, JaggedMmcs, _, _>(
             &[&inst.prep, &inst.main],
@@ -1618,11 +1621,11 @@ mod tests {
         )
     }
 
-    fn open(inst: &Instance) -> StackedWhirProof<F, EF, JaggedMmcs> {
+    pub fn open(inst: &Instance) -> StackedWhirProof<F, EF, JaggedMmcs> {
         open_with(inst, true)
     }
 
-    fn verify_with(
+    pub fn verify_with(
         inst: &Instance,
         proof: &StackedWhirProof<F, EF, JaggedMmcs>,
         claim: EF,
@@ -1643,7 +1646,7 @@ mod tests {
     }
 
     /// Verify a masked opening of the dense evaluation `claim`.
-    fn verify(
+    pub fn verify(
         inst: &Instance,
         proof: &StackedWhirProof<F, EF, JaggedMmcs>,
         claim: EF,
@@ -1651,6 +1654,14 @@ mod tests {
         let (claims, jagged) = mask_claims(inst);
         verify_with(inst, proof, masked_claim(inst, claim), Some((claims.as_slice(), jagged)))
     }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::fixture::*;
+    use super::*;
+    use crate::jagged_pcs::{jagged_mmcs, JaggedMmcs};
+    use crate::whir::stacked::eq_weighted_sum;
 
     /// The committed rows: a preprocessed stripe's row `b` is `X^T·data_b(X)`
     /// on the stage-0 domain, the same on every commit; a main round draws
