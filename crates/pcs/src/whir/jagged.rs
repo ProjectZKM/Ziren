@@ -334,6 +334,17 @@ impl WhirProfile {
     pub const fn unique_decoding(self) -> bool {
         matches!(self, Self::Core | Self::Shrink)
     }
+
+    /// How a round without an area pin rounds its cells up to stacking
+    /// blocks: whole blocks for the compact shrink, which proves one fixed
+    /// program, and everywhere else the buckets, which keep the normalize keys
+    /// of core shards listable.
+    pub const fn block_rounding(self) -> crate::jagged::BlockRounding {
+        match self {
+            Self::CompactShrink => crate::jagged::BlockRounding::WholeBlocks,
+            _ => crate::jagged::BlockRounding::Buckets,
+        }
+    }
 }
 
 /// The schedule of `profile` at stacking height `lsh`.

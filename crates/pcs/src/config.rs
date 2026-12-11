@@ -279,6 +279,12 @@ pub trait WhirRing: StarkGenericConfig {
 
         let mut packing =
             crate::jagged::compute_jagged_metadata_pinned::<crate::InnerVal>(chip_traces, pin);
+        if pin.is_none() {
+            packing.dense_len = Self::WHIR_PROFILE.block_rounding().dense_len(
+                packing.total_values,
+                crate::jagged_pcs::DEFAULT_LOG_STACKING_HEIGHT as usize,
+            );
+        }
         if packing.dense_len == 0 {
             packing.dense_len = 1;
         }
