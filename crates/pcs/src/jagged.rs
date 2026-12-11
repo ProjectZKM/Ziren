@@ -341,9 +341,52 @@ pub fn unpinned_pad_columns(total_values: usize, log_stacking_height: usize, cub
     (step * block).div_ceil(cube).max(1)
 }
 
+/// How a round without an [`AreaPin`] rounds its cells up to stacking blocks,
+/// and how many padding columns its gap is laid out in. The configuration's
+/// WHIR profile fixes it ([`crate::whir::jagged::WhirProfile::block_rounding`]), so a
+/// verifier never reads it off a proof.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum BlockRounding {
+    /// The buckets of [`committed_dense_len`], with the padding columns of
+    /// [`unpinned_pad_columns`]: a core shard's geometry is then a function of
+    /// its chip set and bucket, so its normalize keys can be listed offline.
+    #[default]
+    Buckets,
+    /// Whole stacking blocks, and the fewest padding columns that hold the
+    /// gap. For a machine that proves one fixed program, whose key is never
+    /// listed: the compact shrink.
+    WholeBlocks,
+}
+
+impl BlockRounding {
+    /// The cells a round of `total_values` real cells commits.
+    pub fn dense_len(self, total_values: usize, log_stacking_height: usize) -> usize {
+        match self {
+            Self::Buckets => committed_dense_len(total_values, log_stacking_height),
+            Self::WholeBlocks => total_values.next_multiple_of(1usize << log_stacking_height),
+        }
+    }
+
+    /// The padding columns the gap of a round of `total_values` real cells is
+    /// split into, in a row cube of `cube` rows; at least one.
+    pub fn pad_columns(
+        self,
+        total_values: usize,
+        log_stacking_height: usize,
+        cube: usize,
+    ) -> usize {
+        match self {
+            Self::Buckets => unpinned_pad_columns(total_values, log_stacking_height, cube),
+            Self::WholeBlocks => (self.dense_len(total_values, log_stacking_height) - total_values)
+                .div_ceil(cube)
+                .max(1),
+        }
+    }
+}
+
 /// The stacking-padding column heights of a round of `total_values` real cells
 /// committed at `area` cells: the gap, split by [`AreaPin::split_padding`] into
-/// the round's fixed column count, or into [`unpinned_pad_columns`] columns
+/// the round's fixed column count, or into the column count of `rounding`
 /// when it has none.
 ///
 /// The prover splits a round's gap with this function and the verifier
@@ -353,11 +396,12 @@ pub fn round_padding_heights(
     total_values: usize,
     area: usize,
     fixed_pad_columns: Option<usize>,
+    rounding: BlockRounding,
     log_stacking_height: usize,
     cube: usize,
 ) -> Option<Vec<usize>> {
     let columns = fixed_pad_columns
-        .unwrap_or_else(|| unpinned_pad_columns(total_values, log_stacking_height, cube));
+        .unwrap_or_else(|| rounding.pad_columns(total_values, log_stacking_height, cube));
     let pad = area.checked_sub(total_values)?;
     if columns == 0 || pad > columns.saturating_mul(cube) {
         return None;

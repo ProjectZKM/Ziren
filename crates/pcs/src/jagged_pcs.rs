@@ -1025,6 +1025,7 @@ pub mod jagged {
                     pk.total_values,
                     area,
                     r.precomputed.fixed_pad_columns,
+                    profile.block_rounding(),
                     DEFAULT_LOG_STACKING_HEIGHT as usize,
                     cube,
                 )

@@ -770,7 +770,16 @@ where
             let total =
                 round.iter().fold(0usize, |a, (h, w)| a.saturating_add(h.saturating_mul(*w)));
             let pin = pins.map(|pins| if r + 1 == rounds { pins.main } else { pins.prep });
-            if expected_round_padding(total, pin, log_stack, cube).as_ref() != Some(pads) {
+            if expected_round_padding(
+                total,
+                pin,
+                SC::WHIR_PROFILE.block_rounding(),
+                log_stack,
+                cube,
+            )
+            .as_ref()
+                != Some(pads)
+            {
                 return Err(JaggedShardVerifyError::JaggedPcs(format!(
                     "outer round {r}: the {} padding columns are not the split its {total} cells \
                      determine",
@@ -868,7 +877,7 @@ where
     let mut n_prep_infos = 0usize;
 
     let push_padding = |infos: &mut Vec<JaggedChipInfo>, total: usize, pad: usize| {
-        let k = crate::jagged::unpinned_pad_columns(total, log_stack, cube);
+        let k = SC::WHIR_PROFILE.block_rounding().pad_columns(total, log_stack, cube);
         for h in crate::jagged::AreaPin::split_padding(pad, k, cube) {
             infos.push(JaggedChipInfo {
                 name: alloc::format!("<stacking-pad:{}>", infos.len()),
@@ -909,7 +918,7 @@ where
             prep_total += width.saturating_mul(*height);
         }
         prep_total_all = prep_total;
-        let prep_natural = crate::jagged::committed_dense_len(prep_total, log_stack);
+        let prep_natural = SC::WHIR_PROFILE.block_rounding().dense_len(prep_total, log_stack);
         match claimed_prep_pad_columns {
             Some(claimed) => {
                 let Some(class) = crate::jagged::RECURSION_PIN_CLASSES
@@ -1046,7 +1055,8 @@ where
                 }
             }
             None => {
-                let global_natural = crate::jagged::committed_dense_len(global_cells, log_stack);
+                let global_natural =
+                    SC::WHIR_PROFILE.block_rounding().dense_len(global_cells, log_stack);
                 push_padding(
                     &mut chip_infos,
                     global_cells,
@@ -1160,7 +1170,15 @@ where
             pin_class.map(|class| crate::jagged::RecursionPins::class(class).main)
         };
         let claimed: Vec<usize> = chip_infos[main_end..].iter().map(|i| i.row_count).collect();
-        if expected_round_padding(main_total, main_pin, log_stack, cube).as_ref() != Some(&claimed)
+        if expected_round_padding(
+            main_total,
+            main_pin,
+            SC::WHIR_PROFILE.block_rounding(),
+            log_stack,
+            cube,
+        )
+        .as_ref()
+            != Some(&claimed)
         {
             return Err(JaggedShardVerifyError::JaggedPcs(format!(
                 "main round: the {} padding columns are not the split its {main_total} cells \
@@ -1319,23 +1337,24 @@ where
 
 /// The stacking-padding column heights a proof must carry for a round of
 /// `total` real cells: the prover's split ([`crate::jagged::round_padding_heights`])
-/// at the round's area, which is its pin's or, without a pin,
-/// `committed_dense_len(total)`.
+/// at the round's area, which is its pin's or, without a pin, the area
+/// `rounding` gives.
 ///
 /// Every input is fixed by the verifying key or by heights the transcript
 /// observed, so a proof has no choice in the split.
 fn expected_round_padding(
     total: usize,
     pin: Option<crate::jagged::AreaPin>,
+    rounding: crate::jagged::BlockRounding,
     log_stack: usize,
     cube: usize,
 ) -> Option<Vec<usize>> {
-    let area =
-        pin.map_or_else(|| crate::jagged::committed_dense_len(total, log_stack), |pin| pin.area);
+    let area = pin.map_or_else(|| rounding.dense_len(total, log_stack), |pin| pin.area);
     crate::jagged::round_padding_heights(
         total,
         area,
         pin.map(|pin| pin.pad_columns),
+        rounding,
         log_stack,
         cube,
     )

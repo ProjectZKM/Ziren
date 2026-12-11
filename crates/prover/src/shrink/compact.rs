@@ -7,8 +7,8 @@ use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_koala_bear::KoalaBear;
 use zkm_core_executor::ZKMReduceProof;
 use zkm_pcs::{
-    CpuProver, MachineProof, MachineProver, MachineVerificationError, StarkGenericConfig,
-    ZKMProverOpts,
+    CpuProver, MachineAir, MachineProof, MachineProver, MachineVerificationError,
+    StarkGenericConfig, StarkVerifyingKey, ZKMProverOpts,
 };
 use zkm_primitives::io::ZKMPublicValues;
 use zkm_recursion_circuit::machine::{
@@ -23,10 +23,29 @@ use crate::{
     CompressedSC, InnerSC, ShrinkAir, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey,
 };
 
-/// Construct only when this optional shrink is needed. Existing prover
-/// construction and the Groth16/PLONK path allocate no extra shrink machine.
-pub fn compact_shrink_prover<S: HashSuite>() -> CpuProver<CompactShrink<S>, ShrinkAir<KoalaBear>> {
-    CpuProver::new(ShrinkAir::shrink_machine(CompactShrink::<S>::default()))
+/// `log2` of the compact shrink machine's row cube under the key `vk`: the
+/// smallest that holds the key's tallest preprocessed table. Every table of
+/// the shrink program has as many rows as its preprocessed table, so the key
+/// fixes the cube, and the key ID binds it through the table heights. Each
+/// row variable is a GKR layer and a zerocheck round of the on-chain verifier.
+#[must_use]
+pub fn compact_shrink_log_row_count<S: HashSuite>(
+    vk: &StarkVerifyingKey<CompactShrink<S>>,
+) -> usize {
+    vk.chip_information.iter().map(|(_, domain, _)| domain.log_size).max().unwrap_or(0)
+}
+
+/// The compact shrink prover for the key `vk`, in the row cube the key fixes
+/// ([`compact_shrink_log_row_count`]). Construct only when this optional
+/// shrink is needed. Existing prover construction and the Groth16/PLONK path
+/// allocate no extra shrink machine.
+pub fn compact_shrink_prover<S: HashSuite>(
+    vk: &StarkVerifyingKey<CompactShrink<S>>,
+) -> CpuProver<CompactShrink<S>, ShrinkAir<KoalaBear>> {
+    CpuProver::new(
+        ShrinkAir::shrink_machine(CompactShrink::<S>::default())
+            .with_max_log_row_count(compact_shrink_log_row_count(vk)),
+    )
 }
 
 impl<S: HashSuite> ShrinkStrategy for CompactShrink<S> {
@@ -68,8 +87,20 @@ impl<S: HashSuite> ShrinkStrategy for CompactShrink<S> {
         Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
         runtime.witness_stream = witness_stream.into();
         runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
-        let prover = compact_shrink_prover::<S>();
-        let (pk, vk) = prover.setup(&program);
+        let (pk, vk) = ShrinkAir::shrink_machine(CompactShrink::<S>::default()).setup(&program);
+        let prover = compact_shrink_prover::<S>(&vk);
+        let cube = 1usize << prover.machine().max_log_row_count();
+        if let Some((name, rows)) = prover
+            .machine()
+            .chips()
+            .iter()
+            .filter_map(|chip| Some((chip.name(), chip.num_rows(&runtime.record)?)))
+            .find(|(_, rows)| *rows > cube)
+        {
+            return Err(ZKMRecursionProverError::RuntimeError(format!(
+                "compact shrink: {name} has {rows} rows, past the {cube}-row cube"
+            )));
+        }
         let mut challenger = prover.machine().config().challenger();
         let mut proof = prover
             .prove(&pk, vec![runtime.record], &mut challenger, opts.recursion_opts)
@@ -116,7 +147,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 "shrink requires single-root cap",
             ));
         }
-        let prover = compact_shrink_prover::<T::Suite>();
+        let prover = compact_shrink_prover::<T::Suite>(trusted.vk());
         let mut challenger = prover.machine().config().challenger();
         prover.machine().verify(
             trusted.vk(),
