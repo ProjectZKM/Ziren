@@ -4,13 +4,24 @@
 
 use crate::*;
 
+#[cfg(feature = "zk")]
+pub mod zk;
+
+/// The configuration of a compressed proof: the recursion tree's
+/// ([`CompressedSC`]) or a compress variant's.  A compressed proof is one
+/// shard that publishes the root statement; a shrink names the configurations
+/// it takes ([`crate::ShrinkStrategy`]).
+pub trait CompressedConfig: StarkGenericConfig {}
+
+impl CompressedConfig for CompressedSC {}
+
 /// Selects the configuration of a compressed proof and how it is proved.
 ///
 /// A variant takes what [`ZKMProver::compress`] takes, a core proof and its
 /// deferred proofs, and returns one compressed proof of the same statement.
 /// A shrink turns a compressed proof into the format of a target verifier.
 pub trait CompressVariant {
-    type Config: StarkGenericConfig;
+    type Config: CompressedConfig;
 
     fn compress<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,

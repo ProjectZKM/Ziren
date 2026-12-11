@@ -148,6 +148,83 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
             &mut FC,
         ) -> (Ext<C::F, C::EF>, Vec<Felt<C::F>>),
     {
+        let (jagged_eval, prefix_sum_felts, rho) = self.reduce_evaluations::<C, FC, JE>(
+            builder,
+            commitments,
+            point,
+            evaluation_claims,
+            proof,
+            insertion_points,
+            challenger,
+            jagged_evaluator_fn,
+            false,
+            None,
+        );
+        assert!(rho.is_none(), "a plain reduction samples no mask challenge");
+        let JaggedPcsProofVariable {
+            pcs_proof,
+            sumcheck_proof,
+            original_commitments,
+            expected_eval,
+            ..
+        } = proof;
+        let jagged_eval_sym: SymbolicExt<C::F, C::EF> = jagged_eval.into();
+        let expected_eval_sym_for_lhs: SymbolicExt<C::F, C::EF> = (*expected_eval).into();
+        let lhs: Ext<C::F, C::EF> = builder.eval(jagged_eval_sym * expected_eval_sym_for_lhs);
+        builder.assert_ext_eq(lhs, sumcheck_proof.point_and_eval.1);
+
+        let evaluation_point = sumcheck_proof.point_and_eval.0.clone();
+        let expected_eval_sym: SymbolicExt<C::F, C::EF> = (*expected_eval).into();
+        builder.cycle_tracker_v2_exit();
+        builder.cycle_tracker_v2_enter("whir_open".to_string());
+        self.stacked_pcs_verifier.verify_untrusted_evaluation::<C, FC>(
+            builder,
+            original_commitments,
+            &evaluation_point,
+            pcs_proof,
+            expected_eval_sym,
+            challenger,
+        );
+        builder.cycle_tracker_v2_exit();
+
+        prefix_sum_felts
+    }
+
+    /// The jagged reduction up to its closing identity: the column sumcheck,
+    /// the jagged evaluation and the prefix-sum checks.  Returns the jagged
+    /// evaluation `w(z*)`, the prefix sums, and with `masked` the mask
+    /// challenge, sampled after the column point as the native verifier of a
+    /// zk shard samples it.  `round_stripes` gives each round's stripe count
+    /// where the proof's batch evaluations do not (a zk opening).
+    #[allow(clippy::too_many_arguments)]
+    pub fn reduce_evaluations<C, FC, JE>(
+        &self,
+        builder: &mut Builder<C>,
+        commitments: &[P::Commitment],
+        point: &[Ext<C::F, C::EF>],
+        evaluation_claims: &[Vec<Ext<C::F, C::EF>>],
+        proof: &JaggedPcsProofVariable<P::Proof, P::Commitment, C::F, C::EF>,
+        insertion_points: &[usize],
+        challenger: &mut FC,
+        jagged_evaluator_fn: JE,
+        masked: bool,
+        round_stripes: Option<&[usize]>,
+    ) -> (Ext<C::F, C::EF>, Vec<Felt<C::F>>, Option<Ext<C::F, C::EF>>)
+    where
+        C: CircuitConfig,
+        FC: FieldChallengerVariable<C, C::Bit>,
+        P: RecursiveMultilinearPcsVerifier<C, FC>,
+        P::Commitment: Copy,
+        JE: FnOnce(
+            &mut Builder<C>,
+            &crate::jagged_circuit::JaggedDimensionMetadata<Felt<C::F>>,
+            &[Ext<C::F, C::EF>],
+            &[Ext<C::F, C::EF>],
+            &[Ext<C::F, C::EF>],
+            &JaggedSumcheckEvalProof<Ext<C::F, C::EF>>,
+            &mut FC,
+        ) -> (Ext<C::F, C::EF>, Vec<Felt<C::F>>),
+    {
         let _ = commitments;
         let JaggedPcsProofVariable {
             pcs_proof,
@@ -157,8 +234,6 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
             column_counts,
             row_counts,
             padding_row_heights,
-            original_commitments,
-            expected_eval,
             ..
         } = proof;
 
@@ -166,6 +241,10 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
         let num_col_variables = num_cols.next_power_of_two().trailing_zeros() as usize;
         let z_col: Vec<Ext<C::F, C::EF>> =
             (0..num_col_variables).map(|_| challenger.sample_ext(builder)).collect();
+        let rho = masked.then(|| challenger.sample_ext(builder));
+        if let Some(rho) = rho {
+            builder.assert_ext_ne(rho, C::F::ZERO);
+        }
 
         let z_row: &[Ext<C::F, C::EF>] = point;
 
@@ -243,7 +322,7 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
         }
 
         assert_eq!(
-            pcs_proof.batch_evaluations.len(),
+            round_stripes.map_or(pcs_proof.batch_evaluations.len(), |stripes| stripes.len()),
             row_counts.len(),
             "jagged-pcs: one committed round for each round of columns",
         );
@@ -260,7 +339,11 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
             if let Some(pads) = padding_row_heights.get(round_idx) {
                 repeated_row_counts.extend(pads.iter().copied());
             }
-            committed_area += pcs_proof.batch_evaluations[round_idx].len() << log_stacking_height;
+            let stripes = match round_stripes {
+                Some(stripes) => stripes[round_idx],
+                None => pcs_proof.batch_evaluations[round_idx].len(),
+            };
+            committed_area += stripes << log_stacking_height;
             round_ends.push((repeated_row_counts.len(), committed_area));
         }
         let mut round_ends = round_ends.into_iter().peekable();
@@ -288,26 +371,7 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
         }
         builder.assert_felt_eq(acc, final_area);
 
-        let jagged_eval_sym: SymbolicExt<C::F, C::EF> = jagged_eval.into();
-        let expected_eval_sym_for_lhs: SymbolicExt<C::F, C::EF> = (*expected_eval).into();
-        let lhs: Ext<C::F, C::EF> = builder.eval(jagged_eval_sym * expected_eval_sym_for_lhs);
-        builder.assert_ext_eq(lhs, sumcheck_proof.point_and_eval.1);
-
-        let evaluation_point = sumcheck_proof.point_and_eval.0.clone();
-        let expected_eval_sym: SymbolicExt<C::F, C::EF> = (*expected_eval).into();
-        builder.cycle_tracker_v2_exit();
-        builder.cycle_tracker_v2_enter("whir_open".to_string());
-        self.stacked_pcs_verifier.verify_untrusted_evaluation::<C, FC>(
-            builder,
-            original_commitments,
-            &evaluation_point,
-            pcs_proof,
-            expected_eval_sym,
-            challenger,
-        );
-        builder.cycle_tracker_v2_exit();
-
-        prefix_sum_felts
+        (jagged_eval, prefix_sum_felts, rho)
     }
 
     /// In-circuit height-binding guard: assert `row_count <= 2^cube_log`.

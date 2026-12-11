@@ -21,7 +21,7 @@ use p3_air::{Air, BaseAir};
 use p3_field::{Algebra, PrimeCharacteristicRing, TwoAdicField};
 use zkm_pcs::folder::PairWindow;
 use zkm_pcs::{air::MachineAir, ChipOpenedValues, MachineChip, OpeningShapeError};
-use zkm_recursion_compiler::ir::{Builder, Ext, Felt, IrIter, SymbolicExt};
+use zkm_recursion_compiler::ir::{Builder, Ext, Felt, IrIter, SymbolicExt, SymbolicFelt};
 
 use crate::challenger::FieldChallengerVariable;
 use crate::chip_opened_values::JaggedShardOpenedValuesVariable;
@@ -289,6 +289,44 @@ where
     ) where
         FC: FieldChallengerVariable<C, C::Bit>,
     {
+        let mask = Self::verify_zerocheck_masked(
+            builder,
+            shard_chips,
+            opened_values,
+            gkr_evaluations,
+            zerocheck_proof,
+            pcs_max_log_row_count,
+            public_values,
+            challenger,
+            None,
+        );
+        assert!(mask.is_none(), "a plain zerocheck leaves no mask residue");
+    }
+
+    /// [`Self::verify_zerocheck`], and with `zk_real_heights` the masked
+    /// zerocheck of a zk shard
+    /// (`zkm_pcs::shard_level::verifier`, the `zk_real_heights` branches): the
+    /// mask challenge `ρ` follows `λ`, a chip with main columns weighs its
+    /// constraints over the blocks below its random rows and pads between
+    /// its real and held heights, and the final value is not asserted.
+    /// Returns `(ρ, residue)`, the claim the mask region must meet.  The real
+    /// heights are constants of the program: the child's shape is fixed.
+    #[allow(clippy::too_many_arguments)]
+    #[allow(clippy::type_complexity)]
+    pub fn verify_zerocheck_masked<'a, FC>(
+        builder: &mut Builder<C>,
+        shard_chips: &[&MachineChip<SC, A>],
+        opened_values: &'a JaggedShardOpenedValuesVariable<C>,
+        gkr_evaluations: &LogUpEvaluations<Ext<C::F, C::EF>>,
+        zerocheck_proof: &PartialSumcheckProof<Ext<C::F, C::EF>>,
+        pcs_max_log_row_count: usize,
+        public_values: &'a [Felt<C::F>],
+        challenger: &mut FC,
+        zk_real_heights: Option<&[usize]>,
+    ) -> Option<(Ext<C::F, C::EF>, Ext<C::F, C::EF>)>
+    where
+        FC: FieldChallengerVariable<C, C::Bit>,
+    {
         assert_eq!(
             shard_chips.len(),
             opened_values.chips.len(),
@@ -304,6 +342,7 @@ where
         let gkr_batch_open_ext = challenger.sample_ext(builder);
         let gkr_batch_open_challenge: SymbolicExt<C::F, C::EF> = gkr_batch_open_ext.into();
         let lambda = challenger.sample_ext(builder);
+        let rho = zk_real_heights.map(|_| challenger.sample_ext(builder));
 
         use zkm_pcs::shard_level::univariate_skip::SKIP_BITS;
         let point_symbolic: Vec<SymbolicExt<C::F, C::EF>> =
@@ -337,6 +376,50 @@ where
                 * eq_eval::<C>(&gkr_hi_anchor, z_hi),
         );
 
+        if let (Some(rho), Some(heights)) = (rho, zk_real_heights) {
+            use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
+            use zkm_pcs::shard_level::zk::ZK_RANDOM_ROWS;
+            use zkm_recursion_core::D;
+            let one = SymbolicExt::<C::F, C::EF>::ONE;
+            builder.assert_ext_ne(rho, C::F::ZERO);
+            let mut weights: Vec<Vec<SymbolicFelt<C::F>>> =
+                (0..2 * D).map(|_| Vec::with_capacity(ZK_RANDOM_ROWS)).collect();
+            for (row, skip_weight) in skip_weights.iter().enumerate().take(ZK_RANDOM_ROWS) {
+                let anchor_weight = gkr_point[..SKIP_BITS]
+                    .iter()
+                    .enumerate()
+                    .fold(one, |acc, (i, &x)| acc * if (row >> i) & 1 == 1 { x } else { one - x });
+                for (opening, weight) in [anchor_weight, *skip_weight].into_iter().enumerate() {
+                    let weight: Ext<C::F, C::EF> = builder.eval(weight);
+                    for (c, coordinate) in builder.ext2felt_circuit(weight).into_iter().enumerate()
+                    {
+                        weights[opening * D + c].push(coordinate.into());
+                    }
+                }
+            }
+            let rank: SymbolicFelt<C::F> = determinant(&weights, SymbolicFelt::ZERO, |entry| {
+                let entry: Felt<C::F> = builder.eval(entry);
+                entry.into()
+            });
+            builder.assert_felt_ne(rank, C::F::ZERO);
+            for (opening, &real) in opened_values.chips.iter().zip(heights) {
+                if opening.main.local.is_empty() {
+                    continue;
+                }
+                let block = real.div_ceil(SKIP_SIZE);
+                let bits = z_hi.len();
+                let scale =
+                    gkr_hi_anchor.iter().zip(z_hi).enumerate().fold(one, |acc, (k, (&a, &z))| {
+                        acc * if (block >> (bits - 1 - k)) & 1 == 1 {
+                            a * z
+                        } else {
+                            (one - a) * (one - z)
+                        }
+                    });
+                builder.assert_ext_ne(scale, C::F::ZERO);
+            }
+        }
+
         let max_elements = shard_chips
             .iter()
             .map(|chip| chip.width() + chip.preprocessed_width())
@@ -355,7 +438,8 @@ where
         let chip_contributions: Vec<Ext<C::F, C::EF>> = shard_chips
             .iter()
             .zip(opened_values.chips.iter())
-            .ir_par_map_collect(builder, |builder, (chip, opening)| {
+            .enumerate()
+            .ir_par_map_collect(builder, |builder, (i, (chip, opening))| {
                 let degree = &opening.degree;
 
                 verify_opening_shape_jagged::<C, SC, A>(chip, opening)
@@ -428,8 +512,33 @@ where
                     .sum();
 
                 let eq_sym: SymbolicExt<C::F, C::EF> = zerocheck_eq_val.into();
-                let contribution: Ext<C::F, C::EF> =
-                    builder.eval(eq_sym * (constraint_eval + openings_batch));
+                let contribution: Ext<C::F, C::EF> = match zk_real_heights
+                    .filter(|_| !opening.main.local.is_empty())
+                {
+                    Some(heights) => {
+                        use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
+                        let real = heights[i];
+                        let weight =
+                            crate::univariate_skip::eq_sharp::<C>(
+                                &gkr_point[..SKIP_BITS],
+                                &skip_weights,
+                            ) * masked_eq_eval::<C>(&gkr_hi_anchor, z_hi, real.div_ceil(SKIP_SIZE));
+                        let held = zkm_pcs::shard_level::zk::committed_height(real, 1)
+                            .next_multiple_of(SKIP_SIZE);
+                        let padding = crate::univariate_skip::skip_geq::<C>(
+                            &height_bits::<C>(real, dimension + 1),
+                            &z_extended,
+                            &skip_suffix_sums,
+                        ) - crate::univariate_skip::skip_geq::<C>(
+                            &height_bits::<C>(held, dimension + 1),
+                            &z_extended,
+                            &skip_suffix_sums,
+                        );
+                        builder
+                            .eval(eq_sym * openings_batch + weight * (ce_sym - pra_sym * padding))
+                    }
+                    None => builder.eval(eq_sym * (constraint_eval + openings_batch)),
+                };
                 contribution
             });
 
@@ -439,7 +548,17 @@ where
             rlc_eval = builder.eval(rlc_sym * lambda_sym + contribution);
         }
 
-        builder.assert_ext_eq(rlc_eval, zerocheck_proof.point_and_eval.1);
+        let mask = match rho {
+            Some(rho) => {
+                let final_eval: SymbolicExt<C::F, C::EF> = zerocheck_proof.point_and_eval.1.into();
+                let rlc_sym: SymbolicExt<C::F, C::EF> = rlc_eval.into();
+                Some((rho, builder.eval(final_eval - rlc_sym)))
+            }
+            None => {
+                builder.assert_ext_eq(rlc_eval, zerocheck_proof.point_and_eval.1);
+                None
+            }
+        };
 
         let zerocheck_sum_modifications_from_gkr: Vec<SymbolicExt<C::F, C::EF>> = gkr_evaluations
             .chip_openings
@@ -496,7 +615,110 @@ where
                 &opening.main.local,
             );
         }
+        mask
     }
+}
+
+/// The big-endian bits of a constant height.
+fn height_bits<C: CircuitConfig>(height: usize, bit_len: usize) -> Vec<SymbolicExt<C::F, C::EF>> {
+    (0..bit_len)
+        .map(|i| {
+            let shift = bit_len - 1 - i;
+            if shift < usize::BITS as usize && (height >> shift) & 1 == 1 {
+                SymbolicExt::ONE
+            } else {
+                SymbolicExt::ZERO
+            }
+        })
+        .collect()
+}
+
+/// The determinant of the square matrix `a`, without a division (Bird's
+/// algorithm): with `μ(X)` the strict upper triangle of `X` over the diagonal
+/// `μ(X)_ii = −Σ_{k>i} X_kk` and `F(X) = μ(X)·a`,
+/// `det a = (−1)^{n−1}·F^{n−1}(a)_{00}`.  `settle` is applied to every entry
+/// of a product, so that a symbolic entry stays one variable.
+///
+/// The zk zerocheck uses it for the rank of the random rows' weights
+/// (`zkm_pcs::shard_level::zk::random_rows_hide`).  The random rows share
+/// one skip block, so a chip's weights are those inside the block, the same
+/// for every chip, times two per-chip scalars: the rank is full exactly when
+/// this determinant and both scalars are not zero.
+pub fn determinant<T>(a: &[Vec<T>], zero: T, mut settle: impl FnMut(T) -> T) -> T
+where
+    T: Clone + core::ops::Add<Output = T> + core::ops::Sub<Output = T> + core::ops::Mul<Output = T>,
+{
+    let n = a.len();
+    assert!(n > 0 && a.iter().all(|row| row.len() == n), "determinant: a square matrix");
+    let mut x = a.to_vec();
+    for _ in 1..n {
+        let mut mu = vec![vec![zero.clone(); n]; n];
+        let mut tail = zero.clone();
+        for i in (0..n).rev() {
+            mu[i][i] = tail.clone();
+            tail = tail - x[i][i].clone();
+            for j in i + 1..n {
+                mu[i][j] = x[i][j].clone();
+            }
+        }
+        x =
+            (0..n)
+                .map(|i| {
+                    (0..n)
+                        .map(|j| {
+                            settle((i..n).fold(zero.clone(), |acc, k| {
+                                acc + mu[i][k].clone() * a[k][j].clone()
+                            }))
+                        })
+                        .collect()
+                })
+                .collect();
+    }
+    let corner = x[0][0].clone();
+    if n.is_multiple_of(2) {
+        zero - corner
+    } else {
+        corner
+    }
+}
+
+/// `Σ_{b < rows} eq(anchor, b)·eq(z, b)` over the big-endian rows `b` of the
+/// cube, for a constant `rows` (`zkm_pcs::shard_level::zk::masked_eq_eval`).
+pub fn masked_eq_eval<C: CircuitConfig>(
+    anchor: &[SymbolicExt<C::F, C::EF>],
+    z: &[SymbolicExt<C::F, C::EF>],
+    rows: usize,
+) -> SymbolicExt<C::F, C::EF> {
+    let m = anchor.len();
+    assert_eq!(z.len(), m, "masked_eq_eval: anchor and point disagree on dimension");
+    assert!(rows <= 1usize << m, "masked_eq_eval: {rows} rows do not fit 2^{m}");
+    let one = SymbolicExt::<C::F, C::EF>::ONE;
+    let lo = |k: usize| (one - anchor[k]) * (one - z[k]);
+    let hi = |k: usize| anchor[k] * z[k];
+    let mut suffix = vec![one; m + 1];
+    for k in (0..m).rev() {
+        suffix[k] = suffix[k + 1] * (lo(k) + hi(k));
+    }
+    if rows == 1usize << m {
+        return suffix[0];
+    }
+    let mut acc = SymbolicExt::<C::F, C::EF>::ZERO;
+    let mut prefix = one;
+    let mut remaining = rows;
+    for k in 0..m {
+        if remaining == 0 {
+            break;
+        }
+        let half = 1usize << (m - 1 - k);
+        if remaining >= half {
+            acc += prefix * lo(k) * suffix[k + 1];
+            prefix *= hi(k);
+            remaining -= half;
+        } else {
+            prefix *= lo(k);
+        }
+    }
+    acc
 }
 
 #[cfg(test)]
@@ -511,6 +733,49 @@ mod tests {
     type C = InnerConfig;
     type F = InnerVal;
     type EF = InnerChallenge;
+
+    /// The determinant of a product is the product of the determinants, and
+    /// a matrix with a repeated row has none.
+    #[test]
+    fn determinant_is_multiplicative_and_zero_on_a_repeated_row() {
+        use p3_field::PrimeCharacteristicRing;
+        let matrix = |seed: u32, n: usize| -> Vec<Vec<InnerVal>> {
+            (0..n)
+                .map(|i| {
+                    (0..n)
+                        .map(|j| {
+                            let k = u64::from(seed) * 1_000_003 + (i * n + j) as u64;
+                            let mut z = k.wrapping_add(0x9e37_79b9_7f4a_7c15);
+                            z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+                            z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+                            InnerVal::from_u32(((z ^ (z >> 31)) >> 33) as u32)
+                        })
+                        .collect()
+                })
+                .collect()
+        };
+        let det = |m: &[Vec<InnerVal>]| determinant(m, InnerVal::ZERO, |e| e);
+        for n in [1usize, 2, 3, 10] {
+            let (a, b) = (matrix(3, n), matrix(1000, n));
+            let product: Vec<Vec<InnerVal>> = (0..n)
+                .map(|i| {
+                    (0..n).map(|j| (0..n).map(|k| a[i][k] * b[k][j]).sum::<InnerVal>()).collect()
+                })
+                .collect();
+            assert_ne!(det(&a), InnerVal::ZERO);
+            assert_eq!(det(&product), det(&a) * det(&b), "size {n}");
+        }
+        let mut repeated = matrix(7, 10);
+        repeated[9] = repeated[4].clone();
+        assert_eq!(det(&repeated), InnerVal::ZERO);
+        assert_eq!(
+            det(&[
+                vec![InnerVal::from_u32(2), InnerVal::from_u32(7)],
+                vec![InnerVal::from_u32(3), InnerVal::from_u32(5)]
+            ]),
+            -InnerVal::from_u32(11)
+        );
+    }
 
     /// Construction smoke test: full_geq builds a symbolic
     /// expression from two same-length point vectors without

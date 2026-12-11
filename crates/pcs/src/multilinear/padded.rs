@@ -129,6 +129,9 @@ pub struct PaddedMle<T, A: Backend = CpuBackend> {
     /// `num_real_entries`-gated `VirtualGeq` / `initial_geq_value` are
     /// untouched).
     baked_height: Option<usize>,
+    /// On the zk compress configuration, the chip's real height: the trace holds zero
+    /// rows and random rows past it (see [`crate::shard_level::zk`]).
+    zk_real_height: Option<usize>,
 }
 
 /// Structural / metadata surface — backend-generic.  Every method here
@@ -149,13 +152,19 @@ impl<T: Field, A: crate::multilinear::base::MleBaseBackend<T>> PaddedMle<T, A> {
             inner.num_polynomials(),
             "PaddedMle::padded: padding num_polynomials must equal inner width",
         );
-        Self { inner: Some(inner), padding, num_variables, baked_height: None }
+        Self {
+            inner: Some(inner),
+            padding,
+            num_variables,
+            baked_height: None,
+            zk_real_height: None,
+        }
     }
 
     /// A fully-virtual ("dummy") padded MLE — no real rows, every row is
     /// the padding value.
     pub fn dummy(num_variables: u32, padding: Padding<T>) -> Self {
-        Self { inner: None, padding, num_variables, baked_height: None }
+        Self { inner: None, padding, num_variables, baked_height: None, zk_real_height: None }
     }
 
     /// A fully-virtual ("dummy") padded MLE that additionally BAKES the
@@ -165,7 +174,13 @@ impl<T: Field, A: crate::multilinear::base::MleBaseBackend<T>> PaddedMle<T, A> {
     /// and the analytic padding is unchanged; only the metadata height is
     /// recorded, so no data op or the zerocheck field-fork is perturbed.
     pub fn dummy_with_height(num_variables: u32, padding: Padding<T>, height: usize) -> Self {
-        Self { inner: None, padding, num_variables, baked_height: Some(height) }
+        Self {
+            inner: None,
+            padding,
+            num_variables,
+            baked_height: Some(height),
+            zk_real_height: None,
+        }
     }
 
     /// Wrap `inner` with `num_variables` variables, zero-padding the
@@ -174,6 +189,21 @@ impl<T: Field, A: crate::multilinear::base::MleBaseBackend<T>> PaddedMle<T, A> {
     pub fn padded_with_zeros(inner: Arc<Mle<T, A>>, num_variables: u32) -> Self {
         let num_polys = inner.num_polynomials();
         Self::padded(inner, num_variables, Padding::Constant(T::ZERO, num_polys))
+    }
+
+    /// Record the zk real height of a trace whose rows past `real` are the
+    /// zk shard's zero rows and random rows.
+    #[must_use]
+    pub fn with_zk_real_height(mut self, real: usize) -> Self {
+        self.zk_real_height = Some(real);
+        self
+    }
+
+    /// The zk real height ([`Self::with_zk_real_height`]); `None` off the
+    /// zk compress configuration.
+    #[inline]
+    pub fn zk_real_height(&self) -> Option<usize> {
+        self.zk_real_height
     }
 
     /// Logical number of variables (`log2` of the padded row count).
@@ -284,6 +314,7 @@ impl<T: Field> PaddedMle<T, CpuBackend> {
             padding: new_padding,
             num_variables: self.num_variables - 1,
             baked_height: self.baked_height.map(|h| h.div_ceil(2)),
+            zk_real_height: None,
         }
     }
 

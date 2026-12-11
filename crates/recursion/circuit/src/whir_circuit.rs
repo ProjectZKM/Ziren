@@ -107,6 +107,24 @@ where
     >,
     Dig: Copy,
 {
+    lift_stacked_whir(proof, 1)
+}
+
+/// The host-value mirror of a stacked-WHIR proof whose later-round leaves
+/// hold up to `ef_leaf_matrices` matrices of extension elements; their
+/// values are concatenated in matrix order, the order the leaf is hashed in.
+pub(crate) fn lift_stacked_whir<MT, Dig>(
+    proof: &zkm_pcs::whir::stacked::StackedWhirProof<InnerVal, InnerChallenge, MT>,
+    ef_leaf_matrices: usize,
+) -> RecursiveStackedWhirProof<InnerVal, InnerChallenge, Dig>
+where
+    MT: p3_commit::Mmcs<
+        InnerVal,
+        Commitment = p3_symmetric::MerkleCap<InnerVal, Dig>,
+        Proof = Vec<Dig>,
+    >,
+    Dig: Copy,
+{
     let whir = &proof.whir_proof;
     let conv_msgs = |msgs: &[zkm_pcs::whir::proof::SumcheckPoly<InnerChallenge>]| {
         msgs.iter()
@@ -146,8 +164,17 @@ where
                         } else {
                             use p3_field::BasedVectorSpace;
                             const D: usize = zkm_recursion_core::D;
-                            assert_eq!(l.values.len(), 1, "whir ef leaf is one matrix");
-                            let ef_values = l.values[0]
+                            assert!(
+                                (1..=ef_leaf_matrices).contains(&l.values.len()),
+                                "whir ef leaf of {} matrices, at most {ef_leaf_matrices} expected",
+                                l.values.len()
+                            );
+                            assert!(
+                                l.values.iter().all(|m| m.len() % D == 0),
+                                "whir ef leaf matrix of whole extension elements"
+                            );
+                            let flat: Vec<InnerVal> = l.values.concat();
+                            let ef_values = flat
                                 .as_chunks::<D>()
                                 .0
                                 .iter()
@@ -317,7 +344,7 @@ impl<HV> Clone for RecursiveStackedWhirVerifier<HV> {
 
 /// `g^index` for a compile-time base `g` and an LSB-first index bit vector:
 /// `Π_j select(bit_j, g^(2^j), 1)`.
-fn exp_bits_lsb<C: CircuitConfig>(
+pub(crate) fn exp_bits_lsb<C: CircuitConfig>(
     builder: &mut Builder<C>,
     base: C::F,
     bits: &[C::Bit],
@@ -335,7 +362,7 @@ fn exp_bits_lsb<C: CircuitConfig>(
 /// Walk a Merkle path from a hashed leaf and bind the root to `commitment`.
 /// Direction bit at level `k` = index bit `k` (LSB-first, full-height tree
 /// — mirror of the host `MerkleTreeMmcs::verify_batch`).
-fn merkle_bind_leaf<C, HV>(
+pub(crate) fn merkle_bind_leaf<C, HV>(
     builder: &mut Builder<C>,
     leaf_felts: &[Felt<C::F>],
     path: &[HV::DigestVariable],

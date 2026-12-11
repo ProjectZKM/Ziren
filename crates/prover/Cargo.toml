@@ -100,6 +100,7 @@ name = "prove_dump"
 path = "scripts/prove_dump.rs"
 
 [features]
+zk = ["zkm-pcs/zk", "zkm-recursion-circuit/zk"]
 default = ["native-gnark"]
 native-gnark = ["zkm-recursion-gnark-ffi/native"]
 debug = ["zkm-core-machine/debug"]

@@ -79,34 +79,45 @@ impl<S: HashSuite> ShrinkStrategy for CompactShrink<S> {
                 PublicValuesOutputDigest::ReduceToRoot,
             ),
         );
-        let mut runtime = Runtime::<zkm_pcs::Val<InnerSC>, zkm_pcs::Challenge<InnerSC>, _>::new(
-            program.clone(),
-            prover.shrink_prover.machine().config().perm.clone(),
-        );
         let mut witness_stream = Vec::new();
         Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
-        runtime.witness_stream = witness_stream.into();
-        runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
-        let (pk, vk) = ShrinkAir::shrink_machine(CompactShrink::<S>::default()).setup(&program);
-        let prover = compact_shrink_prover::<S>(&vk);
-        let cube = 1usize << prover.machine().max_log_row_count();
-        if let Some((name, rows)) = prover
-            .machine()
-            .chips()
-            .iter()
-            .filter_map(|chip| Some((chip.name(), chip.num_rows(&runtime.record)?)))
-            .find(|(_, rows)| *rows > cube)
-        {
-            return Err(ZKMRecursionProverError::RuntimeError(format!(
-                "compact shrink: {name} has {rows} rows, past the {cube}-row cube"
-            )));
-        }
-        let mut challenger = prover.machine().config().challenger();
-        let mut proof = prover
-            .prove(&pk, vec![runtime.record], &mut challenger, opts.recursion_opts)
-            .map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
-        Ok(ZKMReduceProof { vk, proof: proof.shard_proofs.pop().expect("one shrink shard") })
+        prove_compact::<S, C>(prover, program, witness_stream, opts)
     }
+}
+
+/// Runs a shrink program on its witness and proves the run under
+/// `CompactShrink<S>`.
+pub(crate) fn prove_compact<S: HashSuite, C: ZKMProverComponents>(
+    prover: &ZKMProver<C>,
+    program: std::sync::Arc<zkm_recursion_core::RecursionProgram<KoalaBear>>,
+    witness_stream: Vec<zkm_recursion_circuit::witness::WitnessBlock<InnerConfig>>,
+    opts: ZKMProverOpts,
+) -> Result<ZKMReduceProof<CompactShrink<S>>, ZKMRecursionProverError> {
+    let mut runtime = Runtime::<zkm_pcs::Val<InnerSC>, zkm_pcs::Challenge<InnerSC>, _>::new(
+        program.clone(),
+        prover.shrink_prover.machine().config().perm.clone(),
+    );
+    runtime.witness_stream = witness_stream.into();
+    runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
+    let (pk, vk) = ShrinkAir::shrink_machine(CompactShrink::<S>::default()).setup(&program);
+    let prover = compact_shrink_prover::<S>(&vk);
+    let cube = 1usize << prover.machine().max_log_row_count();
+    if let Some((name, rows)) = prover
+        .machine()
+        .chips()
+        .iter()
+        .filter_map(|chip| Some((chip.name(), chip.num_rows(&runtime.record)?)))
+        .find(|(_, rows)| *rows > cube)
+    {
+        return Err(ZKMRecursionProverError::RuntimeError(format!(
+            "compact shrink: {name} has {rows} rows, past the {cube}-row cube"
+        )));
+    }
+    let mut challenger = prover.machine().config().challenger();
+    let mut proof = prover
+        .prove(&pk, vec![runtime.record], &mut challenger, opts.recursion_opts)
+        .map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
+    Ok(ZKMReduceProof { vk, proof: proof.shard_proofs.pop().expect("one shrink shard") })
 }
 
 impl<S: HashSuite> CompactShrinkStrategy for CompactShrink<S> {

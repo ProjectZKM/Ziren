@@ -51,6 +51,8 @@ pub(crate) mod utils;
 pub mod whir_circuit;
 pub mod witness;
 pub mod zerocheck;
+#[cfg(feature = "zk")]
+pub mod zk;
 
 pub use types::*;
 use zkm_pcs::{

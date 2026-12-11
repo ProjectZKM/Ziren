@@ -31,6 +31,11 @@ pub enum PublicValuesOutputDigest {
     /// The child committed a root digest; commit it (the outer circuit over
     /// the wrap proof).
     Root,
+    /// The child committed a reduce digest; commit a root digest and no
+    /// public value outside the root statement
+    /// ([`zkm_recursion_core::air::RecursionPublicValues::root_statement`]):
+    /// the zk compress, whose proof must not say how the execution ran.
+    ReduceToRootStatement,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Hash)]

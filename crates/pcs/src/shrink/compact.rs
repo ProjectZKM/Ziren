@@ -67,9 +67,10 @@ pub struct TranscriptState {
 /// A suite-defined hash-chain transcript with canonical LE32 field observations.
 /// Digest words are consumed little-endian, in order. Base-field challenges
 /// use 31-bit rejection sampling for an exactly uniform KoalaBear element;
-/// extension challenges sample four independent coefficients. Bit challenges
-/// consume one full word, masking to the requested width. An observation
-/// invalidates unread output. The protocol is specific to this terminal.
+/// extension challenges sample one independent coefficient per basis
+/// element. Bit challenges consume one full word, masking to the requested
+/// width. An observation invalidates unread output. The protocol is specific
+/// to this terminal.
 #[derive(Clone, Debug)]
 pub struct CompactChallenger<S: HashSuite> {
     suite: core::marker::PhantomData<S>,
@@ -806,11 +807,10 @@ mod tests {
                 &mut challenger,
                 keccak_mmcs(),
                 true,
-                <KoalaBearKeccak as WhirRing>::whir_config(
-                    bundle.commit.log_stacking_height as usize,
-                ),
+                <KoalaBearKeccak as WhirRing>::WHIR_PROFILE,
                 &[(prep_root.clone(), prep.prover_data.area)],
                 opened,
+                &[],
             )
         };
         let honest = bundle.y_per_chip.clone();

@@ -31,3 +31,5 @@ test-artifacts = { workspace = true }
 
 [features]
 default = []
+# The zk compress and the compact shrink over it, proved on the host.
+zk = ["zkm-prover/zk"]
