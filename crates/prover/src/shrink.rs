@@ -12,7 +12,7 @@ use zkm_pcs::{StarkGenericConfig, ZKMProverOpts};
 
 pub mod adapter;
 mod compact;
-pub use compact::compact_shrink_prover;
+pub use compact::{compact_shrink_prover, COMPACT_SHRINK_LOG_ROW_COUNT};
 
 /// Selects an output proof configuration and its proving implementation.
 ///

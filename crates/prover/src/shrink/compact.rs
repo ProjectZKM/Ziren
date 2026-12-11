@@ -7,8 +7,8 @@ use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_koala_bear::KoalaBear;
 use zkm_core_executor::ZKMReduceProof;
 use zkm_pcs::{
-    CpuProver, MachineProof, MachineProver, MachineVerificationError, StarkGenericConfig,
-    ZKMProverOpts,
+    CpuProver, MachineAir, MachineProof, MachineProver, MachineVerificationError,
+    StarkGenericConfig, ZKMProverOpts,
 };
 use zkm_primitives::io::ZKMPublicValues;
 use zkm_recursion_circuit::machine::{
@@ -23,10 +23,18 @@ use crate::{
     CompressedSC, InnerSC, ShrinkAir, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey,
 };
 
+/// `log2` of the compact shrink machine's row cube: the smallest that holds
+/// the tallest table of the shrink program. Each row variable is a GKR layer
+/// and a zerocheck round of the on-chain verifier.
+pub const COMPACT_SHRINK_LOG_ROW_COUNT: usize = 16;
+
 /// Construct only when this optional shrink is needed. Existing prover
 /// construction and the Groth16/PLONK path allocate no extra shrink machine.
 pub fn compact_shrink_prover<S: HashSuite>() -> CpuProver<CompactShrink<S>, ShrinkAir<KoalaBear>> {
-    CpuProver::new(ShrinkAir::shrink_machine(CompactShrink::<S>::default()))
+    CpuProver::new(
+        ShrinkAir::shrink_machine(CompactShrink::<S>::default())
+            .with_max_log_row_count(COMPACT_SHRINK_LOG_ROW_COUNT),
+    )
 }
 
 impl<S: HashSuite> ShrinkStrategy for CompactShrink<S> {
@@ -69,6 +77,18 @@ impl<S: HashSuite> ShrinkStrategy for CompactShrink<S> {
         runtime.witness_stream = witness_stream.into();
         runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
         let prover = compact_shrink_prover::<S>();
+        let cube = 1usize << COMPACT_SHRINK_LOG_ROW_COUNT;
+        if let Some((name, rows)) = prover
+            .machine()
+            .chips()
+            .iter()
+            .filter_map(|chip| Some((chip.name(), chip.num_rows(&runtime.record)?)))
+            .find(|(_, rows)| *rows > cube)
+        {
+            return Err(ZKMRecursionProverError::RuntimeError(format!(
+                "compact shrink: {name} has {rows} rows, past the {cube}-row cube"
+            )));
+        }
         let (pk, vk) = prover.setup(&program);
         let mut challenger = prover.machine().config().challenger();
         let mut proof = prover
