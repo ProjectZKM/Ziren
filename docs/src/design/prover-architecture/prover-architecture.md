@@ -1,13 +1,41 @@
 # Prover Architecture
 
-The Ziren prover turns one execution of a guest ELF into a proof in four stages. Each stage is a method of `ZKMProver` (`crates/prover/src/lib.rs`, `compress.rs` and `wrap.rs`), and the SDK calls them in this order:
+The Ziren prover turns one execution of a guest ELF into a proof in four stages. Each stage is a method of `ZKMProver` (`crates/prover/src/lib.rs`, `compress.rs`, `shrink.rs` and `wrap.rs`), and the SDK calls them in this order:
 
 1. **Execute and prove shards** (`prove_core`). The executor runs the program and cuts the execution into shards. Each shard's events become chip traces, and each shard gets its own shard proof (see [STARK Protocol](../stark.md)). The result is a `ZKMCoreProof`, a list of shard proofs.
-2. **Compress** (`compress`). A recursion tree verifies all shard proofs, and any deferred proofs, and reduces them to one recursion proof over the whole execution (see [STARK Aggregation](./stark-aggregation.md) and [Recursive STARK](./recursive-stark.md)).
-3. **Shrink and wrap** (`shrink`, `wrap_bn254`). The compressed proof is verified by a fixed-shape shrink program and then by a wrap program. The wrap program is proved with a BN254-friendly hash so that a SNARK can verify it.
+2. **Compress** (`compress`, or `compress_with::<T: CompressVariant>`). A recursion tree verifies all shard proofs, and any deferred proofs, and reduces them to one recursion proof over the whole execution, the root (see [STARK Aggregation](./stark-aggregation.md) and [Recursive STARK](./recursive-stark.md)). `compress` is the `NativeCompress` variant. With the `zk` build feature, `ZkCompress` runs the same tree and proves the root once more under a hiding configuration (`ZkCompressSC`); `verify_zk_compressed` checks it, and the [paper](https://eprint.iacr.org/2026/2330) describes it in the section on zero knowledge.
+3. **Shrink and wrap** (`shrink`, or `shrink_with::<T: ShrinkStrategy>`, then `wrap_bn254`). A shrink program verifies one compressed proof and proves it, in a fixed shape, in the configuration of the proof's one reader:
+   - `NativeShrink` (`shrink`) for the wrap program, which is proved with a BN254-friendly hash so that a SNARK can verify it;
+   - `CompactShrink<S>`, over a byte hash `S` (`Keccak256Suite`, `Sha256Suite` or `Blake3Suite`), for a verifier outside Ziren such as a Solidity contract. `verify_shrink_with` checks it against the trusted shrink key, and `compact_shrink_prover` builds the prover of a compact key.
+
+   A shrink takes the root by default. `CompactShrink<S>` also takes a zk compressed proof (`ShrinkStrategy<ZkCompressSC>`).
 4. **SNARK** (`wrap_groth16_bn254`, `wrap_plonk_bn254`, `wrap_dvsnark_bn254`). A gnark circuit verifies the wrap proof and produces a Groth16, PLONK or designated-verifier SNARK over BN254 (see [STARK to SNARK](./stark-to-snark.md)).
 
-The SDK proof kinds stop at different stages: `core` after stage 1, `compressed` after stage 2, and `groth16`, `plonk` or `dvsnark` after stage 4.
+The SDK proof kinds stop at different stages: `core` after stage 1, `compressed` after stage 2, and `groth16`, `plonk` or `dvsnark` after stage 4. The compact shrink and the zk compress have no SDK mode yet and are called on `ZKMProver`:
+
+```rust
+let prover = ZKMProver::<DefaultProverComponents>::new();
+let (pk, pk_d, program, vk) = prover.setup(elf);
+let core = prover.prove_core(&pk_d, program, &stdin, opts, context)?;
+let public_values = core.public_values.clone();
+
+// compress, then Groth16
+let root = prover.compress(&vk, core.clone(), Vec::new(), opts)?;
+let outer = prover.wrap_bn254(prover.shrink(root.clone(), opts)?, opts)?;
+let groth16 = prover.wrap_groth16_bn254(outer, &groth16_dir);
+
+// compact shrink, read by a Solidity verifier
+let compact = prover.shrink_with::<CompactShrink<Keccak256Suite>>(root, opts)?;
+prover.verify_shrink_with::<CompactShrink<Keccak256Suite>>(&compact, &vk, &trusted_compact, &public_values)?;
+
+// zk compress (feature `zk`), and its compact shrink
+let zk = prover.compress_with::<ZkCompress>(&vk, core, Vec::new(), opts)?;
+prover.verify_zk_compressed(&zk, &vk, &trusted_zk, &public_values)?;
+let compact_zk =
+    <CompactShrink<Keccak256Suite> as ShrinkStrategy<ZkCompressSC>>::shrink(&prover, zk, opts)?;
+```
+
+`trusted_compact` and `trusted_zk` are the keys of the fixed programs, which the verifier takes from its own setup, never from the proof.
 
 ## Execution and sharding
 
