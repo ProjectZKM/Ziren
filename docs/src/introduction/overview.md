@@ -1,6 +1,6 @@
 # Overview
 
-[Ziren](https://github.com/ProjectZKM/Ziren) is an open-source zero-knowledge virtual machine (zkVM) for the MIPS32r2 instruction set architecture (ISA), developed by ZKM. A program compiled for MIPS32r2, for example from Rust or Go, runs inside Ziren, and Ziren produces a proof that the execution was correct. A verifier checks the proof far faster than it could replay the execution, either natively or on-chain after the proof is wrapped into a SNARK.
+[Ziren](https://github.com/ProjectZKM/Ziren) is an open-source zero-knowledge virtual machine (zkVM) for the MIPS32r2 instruction set architecture (ISA), developed by ZKM. A program compiled for MIPS32r2, for example from Rust or Go, runs inside Ziren, and Ziren produces a proof that the execution was correct. With the `zk` feature, the proof is also zero-knowledge: it reveals nothing about the program's private input beyond the public values it commits. A verifier checks the proof far faster than it could replay the execution, either natively or on-chain after the proof is wrapped into a SNARK.
 
 Ziren proves the complete user-mode integer instruction set of MIPS32r2, branch-delay slot included, and proves Ethereum mainnet blocks end to end in production. It is used by the Entangled Rollup protocol for native cross-chain asset circulation, with deployments including the GOAT Network Bitcoin L2 and the Metis Hybrid Rollup.
 
@@ -23,6 +23,8 @@ This documentation describes Ziren 2.2.
 - **Verification.** Groth16 and PLONK proofs are verified by Solidity contracts or by the `zkm-verifier` crate; core and compressed proofs are verified natively by the SDK.
 
 ## Design Choices
+
+- **Zero-knowledge proofs.** The `zk` build feature adds a zero-knowledge compressed proof (`ZkCompress`) of the same statement as the compressed proof, and a compact shrink of it for verifiers outside Ziren (see [Zero-Knowledge Compressed Proof](../dev/prover.md#zero-knowledge-compressed-proof)). The [paper](https://eprint.iacr.org/2026/2330) describes it in the section on zero knowledge.
 
 - **MIPS32r2 execution.** The guest executes the MIPS32r2 integer instructions listed in [MIPS ISA](../mips-vm/mips-isa.md), including the branch-delay slot, with a minimal Linux ABI for runtimes such as Go (see [Linux ABI](../mips-vm/linux-abi.md)).
 

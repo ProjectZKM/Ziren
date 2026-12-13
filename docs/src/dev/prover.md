@@ -103,6 +103,29 @@ let client = ProverClient::new();
 client.prove(&pk, stdin).compressed().run().unwrap();
 ```
 
+### Zero-Knowledge Compressed Proof
+
+The core and compressed proofs are not hiding. The `zk` feature of `zkm-prover` adds a zero-knowledge compressed proof of the same statement: it reveals nothing about the private input beyond the committed public values. The [paper](https://eprint.iacr.org/2026/2330) describes it in the section on zero knowledge.
+
+```toml
+zkm-prover = { git = "https://github.com/ProjectZKM/Ziren", features = ["zk"] }
+```
+
+It has no SDK mode yet and is generated and verified on `ZKMProver`:
+
+```rust
+use zkm_prover::{CompactShrink, Keccak256Suite, ShrinkStrategy, ZkCompress, ZkCompressSC};
+
+let zk = prover.compress_with::<ZkCompress>(&vk, core_proof, Vec::new(), opts)?;
+prover.verify_zk_compressed(&zk, &vk, &trusted_zk, &public_values)?;
+
+// A compact shrink of the zk compressed proof, for a verifier outside Ziren.
+let compact_zk =
+    <CompactShrink<Keccak256Suite> as ShrinkStrategy<ZkCompressSC>>::shrink(&prover, zk, opts)?;
+```
+
+`trusted_zk` is the zk compress key, which the verifier takes from its own setup, never from the proof. See [Prover Architecture](../design/prover-architecture/prover-architecture.md) for where the zk compress sits among the other proving steps.
+
 ### [Groth16 Proof (Recommended)](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci/host/bin/groth16_bn254.rs)
 
 The Groth16 mode wraps the compressed proof into a Groth16 proof over BN254 of 260 bytes (a 4-byte verifier selector and 8 field elements), verifiable on-chain.
@@ -167,16 +190,16 @@ The client sends each proving step over RPC to a GPU prover server. It either st
 
 ##### Starting the server in Docker (default)
 
-The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version, `v2.2.0` for Ziren 2.2.0: the server must come from the same release (see below). Because the container receives the private input stream, the image must also be pinned by its digest:
+The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version: the server must come from the same release (see below). Because the container receives the private input stream, the image must also be pinned by its digest. For Ziren 2.1.0, the current release:
 
 ```bash
-export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:<digest>   # the digest of the published v2.2.0 image
+export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:5dac8a15ab1a4b04a74c31426148389a030fa6e483d665d6072c8326b65ae553
 ```
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `ZKM_GPU_IMAGE` | none | The image, as `repo:tag@sha256:<digest>`, with the tag of the SDK's version: `ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:<digest>` for Ziren 2.2.0. |
-| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.2.0` alone; for local development only. |
+| `ZKM_GPU_IMAGE` | none | The image, as `repo:tag@sha256:<digest>`, with the tag of the SDK's version: `ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:5dac8a15ab1a4b04a74c31426148389a030fa6e483d665d6072c8326b65ae553` for Ziren 2.1.0. |
+| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.1.0` alone; for local development only. |
 | `CUDA_VISIBLE_DEVICE_INDEX` | all GPUs | The one GPU the container uses (`--gpus device=<index>`). |
 | `CUDA_PORT` | `3000` | Host port the container's server is published on. Give each concurrent client its own port. |
 | `RUST_LOG` | `none` | Log level passed to the server. |
@@ -185,7 +208,7 @@ For example, to prove the Fibonacci example on GPU 0:
 
 ```bash
 export ZKM_PROVER=cuda
-export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:<digest>
+export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:5dac8a15ab1a4b04a74c31426148389a030fa6e483d665d6072c8326b65ae553
 export CUDA_VISIBLE_DEVICE_INDEX=0
 cd examples/fibonacci/host && cargo run --release
 ```
