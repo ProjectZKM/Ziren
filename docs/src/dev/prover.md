@@ -103,6 +103,29 @@ let client = ProverClient::new();
 client.prove(&pk, stdin).compressed().run().unwrap();
 ```
 
+### Zero-Knowledge Compressed Proof
+
+The core and compressed proofs are not hiding. The `zk` feature of `zkm-prover` adds a zero-knowledge compressed proof of the same statement: it reveals nothing about the private input beyond the committed public values. The [paper](https://eprint.iacr.org/2026/2330) describes it in the section on zero knowledge.
+
+```toml
+zkm-prover = { git = "https://github.com/ProjectZKM/Ziren", features = ["zk"] }
+```
+
+It has no SDK mode yet and is generated and verified on `ZKMProver`:
+
+```rust
+use zkm_prover::{CompactShrink, Keccak256Suite, ShrinkStrategy, ZkCompress, ZkCompressSC};
+
+let zk = prover.compress_with::<ZkCompress>(&vk, core_proof, Vec::new(), opts)?;
+prover.verify_zk_compressed(&zk, &vk, &trusted_zk, &public_values)?;
+
+// A compact shrink of the zk compressed proof, for a verifier outside Ziren.
+let compact_zk =
+    <CompactShrink<Keccak256Suite> as ShrinkStrategy<ZkCompressSC>>::shrink(&prover, zk, opts)?;
+```
+
+`trusted_zk` is the zk compress key, which the verifier takes from its own setup, never from the proof. See [Prover Architecture](../design/prover-architecture/prover-architecture.md) for where the zk compress sits among the other proving steps.
+
 ### [Groth16 Proof (Recommended)](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci/host/bin/groth16_bn254.rs)
 
 The Groth16 mode wraps the compressed proof into a Groth16 proof over BN254 of 260 bytes (a 4-byte verifier selector and 8 field elements), verifiable on-chain.
