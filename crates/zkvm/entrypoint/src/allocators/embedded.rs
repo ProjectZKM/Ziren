@@ -1,6 +1,4 @@
-use crate::{
-    syscalls::MAX_MEMORY, EMBEDDED_RESERVED_INPUT_REGION_SIZE, EMBEDDED_RESERVED_INPUT_START,
-};
+use crate::EMBEDDED_RESERVED_INPUT_START;
 use alloc::alloc::{GlobalAlloc, Layout};
 use critical_section::RawRestoreState;
 use embedded_alloc::TlsfHeap as Heap;
@@ -22,7 +20,7 @@ pub fn init() {
     }
 
     let heap_pos: usize = unsafe { (&_end) as *const u8 as usize };
-    let heap_size: usize = MAX_MEMORY - heap_pos - EMBEDDED_RESERVED_INPUT_REGION_SIZE;
+    let heap_size: usize = EMBEDDED_RESERVED_INPUT_START - heap_pos;
     unsafe { INNER_HEAP.init(heap_pos, heap_size) };
 }
 

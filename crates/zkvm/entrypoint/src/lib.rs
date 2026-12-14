@@ -29,7 +29,7 @@ pub(crate) const EMBEDDED_RESERVED_INPUT_REGION_SIZE: usize = 1024 * 1024 * 1024
 /// Start of the reserved region for inputs with the embedded allocator.
 #[cfg(all(target_os = "zkvm", feature = "embedded"))]
 pub(crate) const EMBEDDED_RESERVED_INPUT_START: usize =
-    MAX_MEMORY - EMBEDDED_RESERVED_INPUT_REGION_SIZE;
+    syscalls::STACK_FLOOR - EMBEDDED_RESERVED_INPUT_REGION_SIZE;
 
 /// Pointer to the current position in the reserved region for inputs with the embedded allocator.
 #[cfg(all(target_os = "zkvm", feature = "embedded"))]
@@ -75,7 +75,7 @@ pub extern "C" fn read_vec_raw() -> ReadVecResult {
         cfg_if! {
             if #[cfg(feature = "embedded")] {
                 let ptr = unsafe { EMBEDDED_RESERVED_INPUT_PTR };
-                if ptr + capacity > MAX_MEMORY {
+                if ptr + capacity > syscalls::STACK_FLOOR {
                     panic!("Input region overflowed.")
                 }
 
