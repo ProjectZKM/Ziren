@@ -23,6 +23,9 @@ pub struct JumpColumns<T> {
     /// The next program counter.
     pub next_next_pc: Word<T>,
     pub next_next_pc_range_checker: KoalaBearWordRangeChecker<T>,
+    /// The inverse of `next_next_pc`: a jump target is never address 0, which
+    /// is where a halt sends execution.
+    pub next_next_pc_inv: T,
 
     /// Jump Instructions Selectors.
     #[picus(selector)]

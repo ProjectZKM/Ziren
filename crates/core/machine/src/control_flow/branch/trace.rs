@@ -159,6 +159,7 @@ impl BranchChip {
         cols.next_next_pc = Word::from(event.next_next_pc);
         cols.next_pc_range_checker.populate(blu, event.next_pc);
         cols.next_next_pc_range_checker.populate(blu, event.next_next_pc);
+        cols.next_next_pc_inv = F::from_u32(event.next_next_pc).inverse();
         cols.is_branching = F::from_bool(branching);
         if branching {
             crate::operations::AddOperation::<F>::default()
