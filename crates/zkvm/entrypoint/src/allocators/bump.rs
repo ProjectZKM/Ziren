@@ -23,9 +23,12 @@ const CLASSES: usize = (MAX_CLASS_LOG - MIN_CLASS_LOG + 1) as usize;
 /// program allocates and frees over and over keep touching new memory; reusing
 /// them keeps the working set, and with it those events, small.
 ///
-/// A recycled block keeps its old contents, as `GlobalAlloc::alloc` allows;
-/// `alloc_zeroed` zeroes.  A hint read writes only into untouched memory and
-/// takes [`alloc_untouched`].
+/// Every fresh block is zeroed, in whole words, before it is handed out, so the
+/// program's first access to a heap word is always this store.  A proof leaves
+/// the first value of a heap word free, and the program can never see it.  A
+/// recycled block keeps its old contents, as `GlobalAlloc::alloc` allows;
+/// `alloc_zeroed` zeroes it.  A hint read writes only into untouched memory and
+/// takes [`alloc_untouched`], which zeroes only what the hint does not write.
 ///
 /// A fresh class block is aligned to its class size, capped at
 /// `MAX_CLASS_ALIGN`, so any block of a class satisfies every alignment up to
@@ -47,19 +50,60 @@ fn class_of(layout: Layout) -> Option<u32> {
     (log <= MAX_CLASS_LOG).then_some(log)
 }
 
+/// `bytes` rounded up to whole words.
+const fn whole_words(bytes: usize) -> usize {
+    bytes.next_multiple_of(4)
+}
+
+/// A fresh block of class `log`, not yet zeroed.
+unsafe fn class_block(log: u32) -> *mut u8 {
+    let size = 1usize << log;
+    sys_alloc_aligned(size, size.min(MAX_CLASS_ALIGN))
+}
+
+/// A fresh block for a layout too large to recycle, in whole words, not yet
+/// zeroed.
+unsafe fn large_block(layout: Layout) -> (*mut u8, usize) {
+    let size = whole_words(layout.size());
+    (sys_alloc_aligned(size, layout.align().max(4)), size)
+}
+
+/// A fresh block for `layout`, zeroed.
+unsafe fn fresh(layout: Layout) -> *mut u8 {
+    let (ptr, size) = match class_of(layout) {
+        Some(log) => (class_block(log), 1usize << log),
+        None => large_block(layout),
+    };
+    core::ptr::write_bytes(ptr, 0, size);
+    ptr
+}
+
+impl SimpleAlloc {
+    /// A freed block of class `log`, if its list holds one.
+    unsafe fn recycled(&self, log: u32) -> Option<*mut u8> {
+        let head = &mut (*self.free.get())[(log - MIN_CLASS_LOG) as usize];
+        if *head == 0 {
+            return None;
+        }
+        let block = *head as *mut usize;
+        *head = *block;
+        Some(block as *mut u8)
+    }
+}
+
 unsafe impl GlobalAlloc for SimpleAlloc {
     unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
-        let Some(log) = class_of(layout) else {
-            return sys_alloc_aligned(layout.size(), layout.align());
-        };
-        let head = &mut (*self.free.get())[(log - MIN_CLASS_LOG) as usize];
-        if *head != 0 {
-            let block = *head as *mut usize;
-            *head = *block;
-            return block as *mut u8;
+        class_of(layout).and_then(|log| self.recycled(log)).unwrap_or_else(|| fresh(layout))
+    }
+
+    unsafe fn alloc_zeroed(&self, layout: Layout) -> *mut u8 {
+        match class_of(layout).and_then(|log| self.recycled(log)) {
+            Some(block) => {
+                core::ptr::write_bytes(block, 0, layout.size());
+                block
+            }
+            None => fresh(layout),
         }
-        let size = 1usize << log;
-        sys_alloc_aligned(size, size.min(MAX_CLASS_ALIGN))
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
@@ -80,12 +124,15 @@ static HEAP: SimpleAlloc = SimpleAlloc { free: UnsafeCell::new([0; CLASSES]) };
 /// memory, so a recycled block would keep its old contents.  Shaped as a class
 /// block when the layout is recycled, so freeing it later puts a block of the
 /// right size on its class list.
+///
+/// The hint writes the first `whole_words(layout.size())` bytes; the rest of a
+/// class block is zeroed.
 pub(crate) unsafe fn alloc_untouched(layout: Layout) -> *mut u8 {
-    match class_of(layout) {
-        Some(log) => {
-            let size = 1usize << log;
-            sys_alloc_aligned(size, size.min(MAX_CLASS_ALIGN))
-        }
-        None => sys_alloc_aligned(layout.size(), layout.align()),
-    }
+    let (ptr, size) = match class_of(layout) {
+        Some(log) => (class_block(log), 1usize << log),
+        None => large_block(layout),
+    };
+    let written = whole_words(layout.size());
+    core::ptr::write_bytes(ptr.add(written), 0, size - written);
+    ptr
 }
