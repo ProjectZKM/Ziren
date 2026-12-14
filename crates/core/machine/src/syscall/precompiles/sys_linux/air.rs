@@ -2,7 +2,7 @@ use core::borrow::Borrow;
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
-use zkm_core_executor::{syscalls::SyscallCode, Register};
+use zkm_core_executor::{syscalls::SyscallCode, ByteOpcode, Register, INPUT_FLOOR};
 use zkm_pcs::{
     air::{LookupScope, ZKMAirBuilder},
     Word,
@@ -262,6 +262,13 @@ impl SysLinuxChip {
             .when(is_brk)
             .when_not(local.is_a0_gt_brk.result)
             .assert_word_eq(local.result, local.inorout.prev_value);
+        builder.send_byte(
+            AB::Expr::from_u8(ByteOpcode::LTU as u8),
+            AB::Expr::one(),
+            local.result[3],
+            AB::Expr::from_u32(INPUT_FLOOR >> 24),
+            is_brk,
+        );
         builder.when(is_brk).assert_word_zero(*local.output.value());
     }
 
@@ -278,6 +285,11 @@ impl SysLinuxChip {
         builder.when(is_clone).assert_zero(local.result[3]);
     }
 
+    /// Constrains an `mmap` row. Its size is `a1` rounded up to a page, and the
+    /// mapping starts at the heap register when `a0` is zero, which then moves
+    /// past it, and at `a0` otherwise. The start, the size and their sum all have
+    /// a top byte below [`INPUT_FLOOR`]'s, so the sum does not wrap and the whole
+    /// mapping lies below the input region and the stack.
     fn eval_mmap<AB: ZKMAirBuilder>(
         &self,
         builder: &mut AB,
@@ -298,9 +310,7 @@ impl SysLinuxChip {
             local.a1[1],
             a1_byte1_lo.clone() + a1_byte1_hi.clone() * AB::Expr::from_u32(16),
         );
-
         let page_offset: AB::Expr = local.a1[0].into() + a1_byte1_lo * AB::Expr::from_u32(256);
-
         IsZeroOperation::<AB::F>::eval(
             builder,
             page_offset.clone(),
@@ -308,36 +318,27 @@ impl SysLinuxChip {
             local.is_mmap.into(),
         );
         let is_offset_0 = local.is_page_offset_zero.result;
-
         let base = AB::Expr::from_u32(256);
         let sixteen = AB::Expr::from_u32(16);
-        let not_aligned: AB::Expr = local.is_mmap_a0_0.into() * (AB::Expr::one() - is_offset_0);
-
-        builder.when(local.is_mmap_a0_0).assert_bool(local.mmap_size_carry[0]);
-        builder.when(local.is_mmap_a0_0).assert_bool(local.mmap_size_carry[1]);
-
-        builder.when(local.is_mmap_a0_0).assert_zero(local.mmap_size[0]);
-
-        builder.when(local.is_mmap_a0_0).assert_eq(
+        let not_aligned: AB::Expr = local.is_mmap.into() * (AB::Expr::one() - is_offset_0);
+        builder.when(local.is_mmap).assert_bool(local.mmap_size_carry[0]);
+        builder.when(local.is_mmap).assert_bool(local.mmap_size_carry[1]);
+        builder.when(local.is_mmap).assert_zero(local.mmap_size[0]);
+        builder.when(local.is_mmap).assert_eq(
             local.mmap_size[1],
             a1_byte1_hi.clone() * sixteen.clone() + not_aligned.clone() * sixteen
                 - local.mmap_size_carry[0] * base.clone(),
         );
-
-        builder.when(local.is_mmap_a0_0).assert_eq(
+        builder.when(local.is_mmap).assert_eq(
             local.mmap_size[2],
             local.a1[2] + local.mmap_size_carry[0] - local.mmap_size_carry[1] * base,
         );
-
-        builder
-            .when(local.is_mmap_a0_0)
-            .assert_eq(local.mmap_size[3], local.a1[3] + local.mmap_size_carry[1]);
-
         builder
             .when(local.is_mmap)
-            .when(is_a0_0)
-            .slice_range_check_u8(&local.mmap_size.0, local.is_mmap_a0_0.into());
+            .assert_eq(local.mmap_size[3], local.a1[3] + local.mmap_size_carry[1]);
+        builder.slice_range_check_u8(&local.mmap_size.0, local.is_mmap.into());
 
+        let is_mmap_at_a0: AB::Expr = local.is_mmap.into() - local.is_mmap_a0_0.into();
         AddOperation::<AB::F>::eval(
             builder,
             local.inorout.prev_value,
@@ -345,10 +346,32 @@ impl SysLinuxChip {
             local.heap_add,
             local.is_mmap_a0_0.into(),
         );
+        AddOperation::<AB::F>::eval(
+            builder,
+            local.a0,
+            local.mmap_size,
+            local.heap_add,
+            is_mmap_at_a0.clone(),
+        );
+        let input_floor_top = AB::Expr::from_u32(INPUT_FLOOR >> 24);
+        for (top_byte, multiplicity) in [
+            (local.inorout.prev_value[3], local.is_mmap_a0_0.into()),
+            (local.a0[3], is_mmap_at_a0),
+            (local.mmap_size[3], local.is_mmap.into()),
+            (local.heap_add.value[3], local.is_mmap.into()),
+        ] {
+            builder.send_byte(
+                AB::Expr::from_u8(ByteOpcode::LTU as u8),
+                AB::Expr::one(),
+                top_byte,
+                input_floor_top.clone(),
+                multiplicity,
+            );
+        }
+
         builder
             .when(local.is_mmap_a0_0)
             .assert_word_eq(*local.inorout.value(), local.heap_add.value);
-
         builder.eval_memory_access(
             local.shard,
             local.clk,
@@ -356,7 +379,6 @@ impl SysLinuxChip {
             &local.inorout,
             local.is_mmap_a0_0,
         );
-
         builder.when(local.is_mmap_a0_0).assert_word_eq(local.inorout.prev_value, local.result);
         builder.when(local.is_mmap).when_not(is_a0_0).assert_word_eq(local.a0, local.result);
         builder.when(local.is_mmap).assert_word_zero(*local.output.value());

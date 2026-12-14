@@ -79,6 +79,10 @@ where
         );
 
         builder
+            .when(is_real.clone())
+            .assert_one(local.next_next_pc.reduce::<AB>() * local.next_next_pc_inv);
+
+        builder
             .when(local.is_jump + local.is_jumpi)
             .assert_word_eq(local.next_next_pc, local.frame.op_b_val());
 

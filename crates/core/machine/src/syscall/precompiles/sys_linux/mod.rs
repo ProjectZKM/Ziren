@@ -52,8 +52,10 @@ pub(crate) const NOP_SYSCALLS: [zkm_core_executor::syscalls::SyscallCode; 17] = 
 #[cfg(test)]
 pub mod sys_linux_tests {
 
-    use zkm_core_executor::{syscalls::SyscallCode, Instruction, Opcode, Program};
-    use zkm_pcs::CpuProver;
+    use zkm_core_executor::{
+        syscalls::SyscallCode, Executor, Instruction, Opcode, Program, INPUT_FLOOR,
+    };
+    use zkm_pcs::{CpuProver, ZKMCoreOpts};
 
     use crate::utils::{run_test, setup_logger};
 
@@ -244,34 +246,58 @@ pub mod sys_linux_tests {
         run_test::<CpuProver<_, _>>(sys_linux_large_arg_program()).unwrap();
     }
 
-    /// Exercise byte lookups, syscall transport, result binding and register memory
-    /// together with honest executor traces, including both multiples of p in u32.
-    #[test]
-    fn prove_linux_modulus_alias_arguments() {
-        const P: u32 = 0x7F00_0001;
+    /// A program that makes each `(code, a0, a1)` call in turn, then halts.
+    fn linux_calls_program(calls: &[(SyscallCode, u32, u32)]) -> Program {
         let mut instructions = Vec::new();
-        let mut call = |code: SyscallCode, a0: u32, a1: u32| {
+        for &(code, a0, a1) in calls.iter().chain(&[(SyscallCode::HALT, 0, 0)]) {
             instructions.extend([
                 Instruction::new(Opcode::ADD, 2, 0, code as u32, false, true),
                 Instruction::new(Opcode::ADD, 4, 0, a0, false, true),
                 Instruction::new(Opcode::ADD, 5, 0, a1, false, true),
                 Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
             ]);
-        };
+        }
+        Program::new(instructions, 0, 0)
+    }
+
+    /// Exercise byte lookups, syscall transport, result binding and register memory
+    /// together with honest executor traces, including both multiples of p in u32.
+    #[test]
+    fn prove_linux_modulus_alias_arguments() {
+        const P: u32 = 0x7F00_0001;
+        let mut calls = Vec::new();
         for fd in [0, 1, 2, P, P + 1, P + 2, 2 * P, 2 * P + 1, 2 * P + 2, u32::MAX] {
-            call(SyscallCode::SYS_READ, fd, 0);
+            calls.push((SyscallCode::SYS_READ, fd, 0));
             for cmd in [1, 3, P + 1, P + 3, 2 * P + 1, 2 * P + 3] {
-                call(SyscallCode::SYS_FCNTL, fd, cmd);
+                calls.push((SyscallCode::SYS_FCNTL, fd, cmd));
             }
         }
         for code in [SyscallCode::SYS_MMAP, SyscallCode::SYS_MMAP2] {
-            for addr in [0, P, 2 * P, u32::MAX] {
-                call(code, addr, 0x1000);
+            for addr in [0, 0x1000_0000, INPUT_FLOOR - 0x2000] {
+                calls.push((code, addr, 0x1000));
             }
         }
-        call(SyscallCode::HALT, 0, 0);
         setup_logger();
-        run_test::<CpuProver<_, _>>(Program::new(instructions, 0, 0)).unwrap();
+        run_test::<CpuProver<_, _>>(linux_calls_program(&calls)).unwrap();
+    }
+
+    /// The executor refuses a mapping that reaches the input region, which holds every
+    /// multiple of p in u32, so no such mapping is ever proven.
+    #[test]
+    fn a_mapping_reaching_the_input_region_does_not_execute() {
+        const P: u32 = 0x7F00_0001;
+        for (addr, len) in [
+            (INPUT_FLOOR - 0x1000, 0x1001),
+            (INPUT_FLOOR, 0x1000),
+            (P, 0x1000),
+            (2 * P, 0x1000),
+            (u32::MAX, 0x1000),
+            (0x1000, u32::MAX),
+        ] {
+            let program = linux_calls_program(&[(SyscallCode::SYS_MMAP, addr, len)]);
+            let mut runtime = Executor::new(program, ZKMCoreOpts::default());
+            assert!(runtime.run().is_err(), "mmap({addr:#x}, {len:#x}) executed");
+        }
     }
 
     #[test]

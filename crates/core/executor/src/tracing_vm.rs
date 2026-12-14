@@ -1979,7 +1979,7 @@ mod hint_gap_tests {
 
     const SYSHINTLEN: u32 = 0x0000_00F0;
     const SYSHINTREAD: u32 = 0x0000_00F1;
-    const HINT_DST: u32 = 0x0010_0000;
+    const HINT_DST: u32 = crate::INPUT_FLOOR;
 
     fn li(reg: Register, value: u32) -> Instruction {
         Instruction::new(Opcode::ADD, reg as u8, 0, value, false, true)

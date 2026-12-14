@@ -15,7 +15,38 @@
 // Memory addresses must be lower than KoalaBear prime.
 pub const MAX_MEMORY: usize = 0x7f000000;
 
-/// Bump-allocates `bytes` bytes aligned to `align` above `_end`.
+/// Size of the region below `MAX_MEMORY` that belongs to the stack: `main`
+/// starts the stack at `MAX_MEMORY`, and it grows down. The heap and the
+/// embedded allocator's input region stay below this region.
+pub const STACK_RESERVE: usize = 0x0400_0000;
+
+/// The lowest address of the stack's reserved region.
+pub const STACK_FLOOR: usize = MAX_MEMORY - STACK_RESERVE;
+
+/// Size of the region input is read into, just below the stack's. The proof
+/// allows a nonzero first value only there, so every other word the program
+/// touches, the heap's among them, starts at zero.
+pub const INPUT_REGION_SIZE: usize = 0x1000_0000;
+
+/// The lowest address of the input region, and the ceiling of the heap.
+pub const INPUT_FLOOR: usize = STACK_FLOOR - INPUT_REGION_SIZE;
+
+/// The live stack pointer, `$sp`.
+#[inline(always)]
+fn stack_pointer() -> usize {
+    #[cfg(target_os = "zkvm")]
+    {
+        let sp: usize;
+        unsafe { core::arch::asm!("move {0}, $sp", out(reg) sp, options(nomem, nostack)) };
+        sp
+    }
+    #[cfg(not(target_os = "zkvm"))]
+    usize::MAX
+}
+
+/// Bump-allocates `bytes` bytes aligned to `align` above `_end`, below
+/// `INPUT_FLOOR` and below the live stack pointer, so no allocation reaches
+/// the input region or a stack frame.
 ///
 /// # Safety
 ///
@@ -37,16 +68,17 @@ pub unsafe extern "C" fn sys_alloc_aligned(bytes: usize, align: usize) -> *mut u
     }
 
     let offset = heap_pos & (align - 1);
-    if offset != 0 {
-        heap_pos += align - offset;
-    }
+    let start = if offset != 0 { heap_pos.checked_add(align - offset) } else { Some(heap_pos) };
+    let end = start.and_then(|start| start.checked_add(bytes));
+    let sp = stack_pointer();
 
-    let ptr = heap_pos as *mut u8;
-    let (heap_pos, overflowed) = heap_pos.overflowing_add(bytes);
-
-    if overflowed || MAX_MEMORY < heap_pos {
-        panic!("Memory limit exceeded ({MAX_MEMORY:#x})");
+    let (Some(start), Some(heap_pos)) = (start, end) else {
+        panic!("Memory limit exceeded ({INPUT_FLOOR:#x})");
+    };
+    if heap_pos > INPUT_FLOOR || heap_pos > sp {
+        panic!("Memory limit exceeded ({INPUT_FLOOR:#x})");
     }
+    let ptr = start as *mut u8;
 
     unsafe { HEAP_POS = heap_pos };
     ptr

@@ -32,6 +32,9 @@ pub struct BranchColumns<T> {
     /// Use it instead of check on target pc since reduced next_next_pc is directly used
     /// and target_pc equals to next_next_pc when it really works(the branch is taken).
     pub next_next_pc_range_checker: KoalaBearWordRangeChecker<T>,
+    /// The inverse of `next_next_pc`: a branch target is never address 0,
+    /// which is where a halt sends execution.
+    pub next_next_pc_inv: T,
 
     /// Branch Instructions Selectors.
     #[picus(selector)]

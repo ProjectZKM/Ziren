@@ -1,6 +1,6 @@
 use crate::{
     events::{LinuxEvent, PrecompileEvent},
-    program::MAX_MEMORY,
+    program::INPUT_FLOOR,
     syscalls::{Syscall, SyscallCode, SyscallContext},
     ExecutionError, Register,
 };
@@ -13,10 +13,12 @@ pub(crate) struct SysBrkSyscall;
 /// expanding memory usage without limit.
 const MAX_HEAP_SIZE: u32 = 0x4000_0000;
 
+/// The highest break: `MAX_HEAP_SIZE` above the initial one, and below
+/// [`INPUT_FLOOR`], which the chip checks with the break's top byte.
 fn max_brk(initial_brk: u32) -> Result<u32, ExecutionError> {
     let limit =
         initial_brk.checked_add(MAX_HEAP_SIZE).ok_or(ExecutionError::InvalidSyscallArgs())?;
-    Ok(limit.min(MAX_MEMORY as u32))
+    Ok(limit.min(INPUT_FLOOR - 1))
 }
 
 fn resolve_brk(

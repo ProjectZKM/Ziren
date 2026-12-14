@@ -113,6 +113,7 @@ impl JumpChip {
         cols.next_pc_range_checker.populate(blu, event.next_pc);
         cols.next_next_pc = Word::from(event.next_next_pc);
         cols.next_next_pc_range_checker.populate(blu, event.next_next_pc);
+        cols.next_next_pc_inv = F::from_u32(event.next_next_pc).inverse();
         if matches!(event.opcode, Opcode::JumpDirect) {
             crate::operations::AddOperation::<F>::default()
                 .populate_carries_only(event.next_pc, event.b);

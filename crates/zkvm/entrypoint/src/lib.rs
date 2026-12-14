@@ -12,28 +12,21 @@ pub mod lib {
 }
 
 #[cfg(target_os = "zkvm")]
-use {
-    cfg_if::cfg_if,
-    syscalls::{syscall_hint_len, syscall_hint_read},
-};
+use syscalls::{syscall_hint_len, syscall_hint_read};
 
 extern crate alloc;
 
 #[cfg(target_os = "zkvm")]
 pub mod allocators;
 
-/// Size of the reserved region for input values with the embedded allocator.
-#[cfg(all(target_os = "zkvm", feature = "embedded"))]
-pub(crate) const EMBEDDED_RESERVED_INPUT_REGION_SIZE: usize = 1024 * 1024 * 1024;
+/// The next free address of the input region, `[INPUT_FLOOR, STACK_FLOOR)`.
+#[cfg(target_os = "zkvm")]
+static mut INPUT_PTR: usize = syscalls::INPUT_FLOOR;
 
-/// Start of the reserved region for inputs with the embedded allocator.
-#[cfg(all(target_os = "zkvm", feature = "embedded"))]
-pub(crate) const EMBEDDED_RESERVED_INPUT_START: usize =
-    MAX_MEMORY - EMBEDDED_RESERVED_INPUT_REGION_SIZE;
-
-/// Pointer to the current position in the reserved region for inputs with the embedded allocator.
-#[cfg(all(target_os = "zkvm", feature = "embedded"))]
-static mut EMBEDDED_RESERVED_INPUT_PTR: usize = EMBEDDED_RESERVED_INPUT_START;
+/// The longest input `read_vec_raw` accepts: the input region's size. The host
+/// chooses each input's length, and the guest copies that many bytes.
+#[cfg(target_os = "zkvm")]
+pub const MAX_INPUT_LEN: usize = syscalls::INPUT_REGION_SIZE;
 
 #[repr(C)]
 pub struct ReadVecResult {
@@ -44,19 +37,13 @@ pub struct ReadVecResult {
 
 /// Read a buffer from the input stream.
 ///
-/// The buffer is read into uninitialized memory.
-///
-/// When the `bump` feature is enabled, the buffer is read into a new buffer allocated by the
-/// program.
-///
-/// When the `embedded` feature is enabled, the buffer is read into the reserved input region.
-///
-/// When there is no allocator selected, the program will fail to compile.
+/// The buffer is read into the input region, the one place a proof allows a
+/// nonzero first value, after the inputs read before it. The region is never
+/// freed: both allocators ignore a free of a pointer into it.
 ///
 /// If the input stream is exhausted, the failed flag is returned as true. In this case, the other outputs from the function are likely incorrect, which is fine as `zkm-lib` always panics in the case that the input stream is exhausted.
 ///
-/// The `unsafe` accesses are sound because the VM is single threaded and the
-/// layout comes from the checked constructor.
+/// The `unsafe` accesses are sound because the VM is single threaded.
 #[no_mangle]
 pub extern "C" fn read_vec_raw() -> ReadVecResult {
     #[cfg(not(target_os = "zkvm"))]
@@ -69,43 +56,25 @@ pub extern "C" fn read_vec_raw() -> ReadVecResult {
         if len == usize::MAX {
             return ReadVecResult { ptr: std::ptr::null_mut(), len: 0, capacity: 0 };
         }
-
-        let capacity = (len + 3) / 4 * 4;
-
-        cfg_if! {
-            if #[cfg(feature = "embedded")] {
-                let ptr = unsafe { EMBEDDED_RESERVED_INPUT_PTR };
-                if ptr + capacity > MAX_MEMORY {
-                    panic!("Input region overflowed.")
-                }
-
-                unsafe { EMBEDDED_RESERVED_INPUT_PTR += capacity };
-
-                syscall_hint_read(ptr as *mut u8, len);
-
-                ReadVecResult {
-                    ptr: ptr as *mut u8,
-                    len,
-                    capacity,
-                }
-            } else if #[cfg(feature = "bump")] {
-                let layout = std::alloc::Layout::from_size_align(capacity, 4).expect("vec is too large");
-
-                let ptr = unsafe { crate::allocators::alloc_untouched(layout) };
-
-                syscall_hint_read(ptr as *mut u8, len);
-
-                ReadVecResult {
-                    ptr: ptr as *mut u8,
-                    len,
-                    capacity,
-                }
-            } else {
-                compile_error!("There is no allocator selected. Please enable the `bump` or `embedded` feature.");
-            }
+        if len > MAX_INPUT_LEN {
+            panic!("input of {len} bytes is over the {MAX_INPUT_LEN}-byte limit");
         }
+
+        let capacity = len.next_multiple_of(4);
+        let ptr = unsafe { INPUT_PTR };
+        if capacity > syscalls::STACK_FLOOR - ptr {
+            panic!("Input region overflowed.")
+        }
+        unsafe { INPUT_PTR = ptr + capacity };
+
+        syscall_hint_read(ptr as *mut u8, len);
+
+        ReadVecResult { ptr: ptr as *mut u8, len, capacity }
     }
 }
+
+#[cfg(all(target_os = "zkvm", not(any(feature = "bump", feature = "embedded"))))]
+compile_error!("There is no allocator selected. Please enable the `bump` or `embedded` feature.");
 
 #[macro_export]
 macro_rules! entrypoint {

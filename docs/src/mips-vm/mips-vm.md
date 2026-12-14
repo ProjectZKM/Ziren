@@ -37,32 +37,33 @@ After execution, the prover uses the execution record:
 The memory layout for guest program is controlled by VM, runtime and toolchain.
 ### Rust guest program
 Two kinds of allocators are provided to rust guest program
- - bump allocator: both normal memory and program I/O is allocated from the heap. And the heap address is always increased and cannot be reused.
+ - bump allocator: the heap grows up from `_end` and recycles freed small blocks. Program I/O is read into the input region below the stack, the only region where a proof allows a word to start at a nonzero value.
 
 |   Section	  |    Start	 |     Size	        |   Access		| Controlled-by |	
 | ----------- | ---------- | ---------------- | ----------- | ------------- |
 | registers 	|    0x00	   | 36	              |     rw      |     VM        |
-| Stack	      | 0x7f000000 |(stack grows down)|		  rw      |   runtime     |
+| Stack	      | 0x7f000000 |0x4000000 (grows down to 0x7b000000)|		  rw      |   runtime     |
 | Code			  |            |                  |             |               |
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
-| Heap (contains program I/O) |	_end | 0x7f000000 - _end | rw | runtime     | 
+| Program I/O | 0x6b000000 | 0x10000000	      |     rw      |    runtime    |
+| Heap        |	_end       | 0x6b000000 - _end | rw         |    runtime    | 
 
- - embedded allocator： Program I/O address space is reserved and split from heap address space. A [TLS heap](https://github.com/rust-embedded/embedded-alloc) is used for heap management.
+ - embedded allocator: the same layout, with a [TLS heap](https://github.com/rust-embedded/embedded-alloc) for heap management.
 
 |   Section	  |    Start	 |     Size	        |   Access		| Controlled-by |	
 | ----------- | ---------- | ---------------- | ----------- | ------------- |
 | registers 	|    0x00	   | 36	              |     rw      |     VM        |
-| Stack	      | 0x7f000000 |(stack grows down)|		  rw      |   runtime     |
+| Stack	      | 0x7f000000 |0x4000000 (grows down to 0x7b000000)|		  rw      |   runtime     |
 | Code			  |            |                  |             |               |
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
-| Program I/O | 0x3f000000 | 0x40000000	      |     rw      |    runtime    |
-| Heap        |	_end       | 0x3f000000 - _end | rw         |    runtime    | 
+| Program I/O | 0x6b000000 | 0x10000000	      |     rw      |    runtime    |
+| Heap        |	_end       | 0x6b000000 - _end | rw         |    runtime    | 
 
 ### Go guest program
 Go guest program is similar to embedded-mode rust guest program, except that the initial args is set by VM at the top of the stack. The memory layout is as follows:
@@ -70,12 +71,12 @@ Go guest program is similar to embedded-mode rust guest program, except that the
 |   Section	  |    Start	 |     Size	        |   Access		| Controlled-by |	
 | ----------- | ---------- | ---------------- | ----------- | ------------- |
 | registers 	|    0x00	   | 36	              |     rw      |     VM        |
-| Stack	      | 0x7f000000 |(stack grows down)|		  rw      |   runtime     |
+| Stack	      | 0x7f000000 |0x4000000 (grows down to 0x7b000000)|		  rw      |   runtime     |
 |   Initial args | 0x7effc000 |   0x4000      |     ro      |     VM        |
 | Code			  |            |                  |             |               |
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
-| Program I/O | 0x3f000000 | 0x40000000	      |     rw      |    runtime    |
+| Program I/O | 0x6b000000 | 0x10000000	      |     rw      |    runtime    |
 | Heap        |	_end       | 0x3f000000 - _end | rw         |    runtime    |

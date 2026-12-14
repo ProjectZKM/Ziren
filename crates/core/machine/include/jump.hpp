@@ -27,5 +27,6 @@ __ZKM_HOSTDEV__ void event_to_row(
     populate_range_checker(cols.next_pc_range_checker, event.next_pc);
     write_word_from_u32<F>(cols.next_next_pc, event.next_next_pc);
     populate_range_checker(cols.next_next_pc_range_checker, event.next_next_pc);
+    cols.next_next_pc_inv = F::from_canonical_u32(event.next_next_pc).reciprocal();
 }
 }  // namespace zkm::jump
