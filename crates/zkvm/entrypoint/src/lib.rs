@@ -35,6 +35,11 @@ pub(crate) const EMBEDDED_RESERVED_INPUT_START: usize =
 #[cfg(all(target_os = "zkvm", feature = "embedded"))]
 static mut EMBEDDED_RESERVED_INPUT_PTR: usize = EMBEDDED_RESERVED_INPUT_START;
 
+/// The longest input `read_vec_raw` accepts. The host chooses each input's
+/// length, and the guest allocates and copies that many bytes.
+#[cfg(target_os = "zkvm")]
+pub const MAX_INPUT_LEN: usize = 1 << 30;
+
 #[repr(C)]
 pub struct ReadVecResult {
     pub ptr: *mut u8,
@@ -68,6 +73,9 @@ pub extern "C" fn read_vec_raw() -> ReadVecResult {
 
         if len == usize::MAX {
             return ReadVecResult { ptr: std::ptr::null_mut(), len: 0, capacity: 0 };
+        }
+        if len > MAX_INPUT_LEN {
+            panic!("input of {len} bytes is over the {MAX_INPUT_LEN}-byte limit");
         }
 
         let capacity = (len + 3) / 4 * 4;
