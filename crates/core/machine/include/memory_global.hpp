@@ -17,7 +17,7 @@ namespace zkm_core_machine_sys::memory_global {
             record.timestamp = 0;
             record.value = event->value;
         }
-        cols->shard = F::from_canonical_u32(event->shard);
+        cols->shard = is_receive ? F::from_canonical_u32(event->shard) : F::from_bool(event->value != 0);
         cols->timestamp = F::from_canonical_u32(event->timestamp);
         cols->addr[0] = F::from_canonical_u32(event->addr & 0xffff);
         cols->addr[1] = F::from_canonical_u32(event->addr >> 16);

@@ -16,6 +16,16 @@ use crate::{Instruction, Register};
 pub const MAX_MEMORY: usize = 0x7F000000;
 pub const MAX_CODE_MEMORY: usize = 0x3F000000;
 pub const INIT_SP: u32 = MAX_MEMORY as u32 - 0x4000;
+/// Size of the region below `MAX_MEMORY` that belongs to the stack.
+pub const STACK_RESERVE: u32 = 0x0400_0000;
+/// The lowest address of the stack's reserved region.
+pub const STACK_FLOOR: u32 = MAX_MEMORY as u32 - STACK_RESERVE;
+/// The lowest address an input may be read into: the registers and the rest of
+/// the first 64 KiB lie below it.
+pub const INPUT_FLOOR: u32 = 0x1_0000;
+/// Input is read only into `[INPUT_FLOOR, STACK_FLOOR)`, so an address outside it
+/// that the image does not set starts at zero. Both ends are multiples of `2^16`.
+const _: () = assert!(INPUT_FLOOR.is_multiple_of(1 << 16) && STACK_FLOOR.is_multiple_of(1 << 16));
 pub const WORD_SIZE: usize = core::mem::size_of::<u32>();
 /// Upper bound on the instruction image, in words. See `Program::from`.
 pub const MAX_INSTRUCTIONS: usize = 1 << 26;
