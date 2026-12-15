@@ -172,7 +172,7 @@ impl<S: zkm_pcs::shrink::HashSuite> crate::ShrinkStrategy<ZkCompressSC>
         ));
         let mut witness_stream = Vec::new();
         Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
-        crate::shrink::prove_compact::<S, C>(prover, program, witness_stream, opts)
+        crate::shrink::prove_compact_shrink::<S, C>(prover, program, witness_stream, opts)
     }
 }
 
