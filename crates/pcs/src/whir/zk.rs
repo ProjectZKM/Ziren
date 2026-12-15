@@ -119,6 +119,8 @@ pub const ZK_MASK_COORDS: usize = 2;
 
 /// Auxiliary rows the input oracle's mask coordinates take: its rows are base
 /// cells, so each extension coordinate spans `EF_DIM` of them.
+///
+/// cbindgen:ignore
 pub const INPUT_MASK_ROWS: usize = ZK_MASK_COORDS * EF_DIM;
 
 /// The cells of the mask region at log stacking height `lsh`:
