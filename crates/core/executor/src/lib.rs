@@ -12,6 +12,7 @@ mod executor;
 /// Flat guest memory for the minimal-trace producer (one 16-byte
 /// `{value, timestamp, shard}` entry per word, undo-logged unconstrained blocks).
 pub mod flat_mem;
+mod h2;
 pub mod hook;
 mod instruction;
 mod io;
@@ -45,6 +46,7 @@ pub use air::*;
 pub use context::*;
 pub use cost::*;
 pub use executor::*;
+pub use h2::*;
 pub use hook::*;
 pub use instruction::*;
 pub use opcode::*;

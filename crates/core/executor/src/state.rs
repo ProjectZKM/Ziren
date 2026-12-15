@@ -77,6 +77,8 @@ pub struct ExecutionState {
     pub public_values_stream_ptr: usize,
     // /// Keeps track of how many times a certain syscall has been called.
     pub syscall_counts: HashMap<SyscallCode, u64>,
+    /// Preserved by whole-state checkpoints and shard transitions.
+    pub h2: crate::H2Carry,
 }
 
 impl ExecutionState {
@@ -84,6 +86,7 @@ impl ExecutionState {
     /// Create a new [`ExecutionState`].
     pub fn new(pc_start: u32, next_pc: u32) -> Self {
         Self {
+            h2: Default::default(),
             global_clk: 0,
             current_shard: 1,
             clk: 0,

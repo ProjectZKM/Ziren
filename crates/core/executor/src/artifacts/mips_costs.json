@@ -1,5 +1,5 @@
 {
-  "Poseidon2Permute": 582,
+  "Poseidon2Permute": 602,
   "LoadWord": 45,
   "MovCond": 45,
   "MiscInstrs": 428,
@@ -31,7 +31,7 @@
   "BitwiseImm": 30,
   "Bn254AddAssign": 1685,
   "ShaCompress": 19920,
-  "Jump": 50,
+  "Jump": 69,
   "MemoryGlobalInit": 18,
   "ShiftRightImm": 80,
   "KeccakSpongeControl": 1096,

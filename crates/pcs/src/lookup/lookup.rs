@@ -74,6 +74,15 @@ pub enum LookupKind {
     /// The program's memory image, from its preprocessed table to the table
     /// that sends it on the cross-shard memory bus: `(addr, value)`.
     MemoryImage = 14,
+
+    /// Global frame (call id, parent id, link). Consumed by a return or at exit.
+    ReturnLink = 16,
+    /// Global chronological chain (last action id, current stack top).
+    ReturnOrder = 17,
+    /// Local terminal unwind, from the last live top to the empty stack.
+    ReturnDrain = 18,
+    /// Local receipt from the syscall instruction that ends execution.
+    ReturnHalt = 19,
 }
 
 impl LookupKind {
@@ -92,6 +101,10 @@ impl LookupKind {
             LookupKind::MemoryGlobalInitControl,
             LookupKind::MemoryGlobalFinalizeControl,
             LookupKind::MemoryImage,
+            LookupKind::ReturnLink,
+            LookupKind::ReturnOrder,
+            LookupKind::ReturnDrain,
+            LookupKind::ReturnHalt,
         ]
     }
 
@@ -212,6 +225,10 @@ impl Display for LookupKind {
             LookupKind::MemoryGlobalFinalizeControl => write!(f, "MemoryGlobalFinalizeControl"),
             LookupKind::PrecompileChain => write!(f, "PrecompileChain"),
             LookupKind::MemoryImage => write!(f, "MemoryImage"),
+            LookupKind::ReturnLink => write!(f, "ReturnLink"),
+            LookupKind::ReturnOrder => write!(f, "ReturnOrder"),
+            LookupKind::ReturnDrain => write!(f, "ReturnDrain"),
+            LookupKind::ReturnHalt => write!(f, "ReturnHalt"),
         }
     }
 }

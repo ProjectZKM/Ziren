@@ -2174,6 +2174,11 @@ impl<'a> Executor<'a> {
         let mut hi_or_prev_a = None;
         let mut syscall_code = 0u32;
 
+        if self.executor_mode == ExecutorMode::Trace
+            && !self.unconstrained && self.record.cpu_events.is_empty()
+        {
+            self.record.h2_start = self.state.h2.clone();
+        }
         self.state.next_is_delayslot = false;
 
         if self.executor_mode == ExecutorMode::Trace {
@@ -2203,6 +2208,9 @@ impl<'a> Executor<'a> {
             } else {
                 self.execute_jump_direct(instruction)
             };
+            if !self.unconstrained {
+                self.state.h2.step(instruction, (self.state.current_shard, clk), a);
+            }
             self.state.next_is_delayslot = true;
         } else if instruction.is_mov_cond_instruction() {
             (hi_or_prev_a, a, b, c) = self.execute_condmov(instruction);
@@ -2282,6 +2290,10 @@ impl<'a> Executor<'a> {
             if matches!(syscall, SyscallCode::HALT | SyscallCode::SYS_EXT_GROUP)
                 && returned_exit_code == 0
             {
+                if charged {
+                    // Terminal row and one cleanup row per outstanding frame.
+                    self.split_acct.add_air(MipsAirId::Jump, 1 + self.state.h2.frames.len() as u64);
+                }
                 self.state.exited = true;
             }
 
@@ -2911,6 +2923,7 @@ impl<'a> Executor<'a> {
                 self.recording_chunk_mem_reads.clear();
             }
             trace.chunks.push(TraceChunk {
+                h2_start: self.state.h2.clone(),
                 shard_index: trace.next_shard_index(),
                 shape_fingerprint: 0,
                 shape_classes: Vec::new(),
@@ -3220,6 +3233,7 @@ impl<'a> Executor<'a> {
                     }
                 }
                 trace.chunks.push(TraceChunk {
+                    h2_start: self.state.h2.clone(),
                     shard_index: 0,
                     shape_fingerprint: 0,
                     shape_classes: Vec::new(),
@@ -3330,10 +3344,12 @@ impl<'a> Executor<'a> {
             *slot = self.register(Register::from(i as u8));
         }
 
+        let h2_start = self.state.h2.clone();
         self.run_fast()?;
 
         let clk_end = self.state.global_clk;
         let chunk = crate::minimal_trace::TraceChunk {
+            h2_start,
             input_stream_slice: None,
             shard_index: 0,
             shape_fingerprint: 0,
@@ -3374,6 +3390,7 @@ impl<'a> Executor<'a> {
         let program = self.program.clone();
 
         let start_shard = self.state.current_shard;
+        let first_new_record = self.records.len();
 
         if self.state.global_clk == 0 {
             self.initialize();
@@ -3423,7 +3440,8 @@ impl<'a> Executor<'a> {
 
         let mut last_next_pc = 0;
         let mut last_exit_code = 0;
-        for (i, record) in self.records.iter_mut().enumerate() {
+        // Earlier batches already have their execution shard and clock namespace.
+        for (i, record) in self.records[first_new_record..].iter_mut().enumerate() {
             let shard_last_timestamp = record.public_values.last_timestamp;
             record.program = program.clone();
             record.public_values = public_values;
@@ -3485,6 +3503,7 @@ impl<'a> Executor<'a> {
             })
             .collect();
         let checkpoint = crate::minimal_trace::ReplayCheckpoint {
+            h2_start: self.state.h2.clone(),
             global_clk: self.state.global_clk,
             clk: self.state.clk,
             pc: self.state.pc,
