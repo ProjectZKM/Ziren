@@ -1,6 +1,6 @@
 //! Building the compose and wrap programs and keys ahead of the first proof.
 
-use crate::poseidon2::*;
+use crate::*;
 
 impl<C: ZKMProverComponents> ZKMProver<C> {
     /// Build EVERY compose program a run can reach, once, at construction —

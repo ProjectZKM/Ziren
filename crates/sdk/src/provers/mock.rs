@@ -8,7 +8,7 @@ use crate::{
 };
 use anyhow::Result;
 use p3_field::PrimeField;
-use zkm_prover::{
+use zkm_prover::binary::{
     components::DefaultProverComponents,
     verify::{verify_groth16_bn254_public_inputs, verify_plonk_bn254_public_inputs},
     DvSnarkBn254Proof, Groth16Bn254Proof, HashableKey, PlonkBn254Proof, ZKMProver,

@@ -1,7 +1,7 @@
 //! The allowed recursion vk set: Merkle proofs of membership and the
 //! `ZIREN_VK_COLLECT` digest sink.
 
-use crate::poseidon2::*;
+use crate::*;
 
 /// Digest sink for `ZIREN_VK_COLLECT=<path>`.
 ///

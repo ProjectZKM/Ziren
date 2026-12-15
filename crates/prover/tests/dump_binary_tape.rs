@@ -53,7 +53,7 @@ use zkm_binary_recursion::tape::{kb_value, kind_index};
 use zkm_binary_recursion::{KbOp, Op, Operand, Tape, Traced};
 use zkm_binary_stark::config::MachineProof;
 use zkm_binary_stark::{use_protocol_of, BinarySchedule, WhirRegime, TRANSCRIPT_DOMAIN};
-use zkm_prover::binary_tree::{root_schedule, BinaryKeyStore};
+use zkm_prover::binary::binary_tree::{root_schedule, BinaryKeyStore};
 
 type Fb = zkm_binary_stark::F;
 
@@ -171,8 +171,8 @@ fn level_one(out: &Path) {
     use zkm_core_executor::ZKMContext;
     use zkm_core_machine::io::ZKMStdin;
     use zkm_pcs::ZKMProverOpts;
-    use zkm_prover::components::DefaultProverComponents;
-    use zkm_prover::ZKMProver;
+    use zkm_prover::binary::components::DefaultProverComponents;
+    use zkm_prover::binary::ZKMProver;
 
     let dump = std::env::var_os("ZIREN_BINARY_WITNESS_DUMP").map(PathBuf::from);
     let root: BinaryRootProof = match &dump {

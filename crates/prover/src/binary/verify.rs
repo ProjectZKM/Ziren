@@ -4,12 +4,16 @@ use anyhow::Result;
 use num_bigint::BigUint;
 use p3_field::{PrimeCharacteristicRing, PrimeField};
 use p3_koala_bear::KoalaBear;
-use zkm_core_executor::{subproof::SubproofVerifier, ZKMReduceProof};
+use zkm_core_executor::{
+    subproof::{SubproofCompressedRing, SubproofCoreRing, SubproofVerifier},
+    ZKMReduceProof,
+};
 use zkm_primitives::{consts::WORD_SIZE, io::ZKMPublicValues};
 
-use crate::poseidon2::utils::koalabears_to_bn254;
+use crate::utils::koalabears_to_bn254;
 
-use thiserror::Error;
+use crate::build::zkm_imm_wrap_vk_mode;
+pub use crate::verify::{Groth16VerificationError, PlonkVerificationError};
 use zkm_pcs::{
     air::{PublicValues, POSEIDON_NUM_WORDS, PV_DIGEST_NUM_WORDS},
     shard_level::verifier::JaggedShardVerifyError,
@@ -17,43 +21,23 @@ use zkm_pcs::{
     StarkGenericConfig, VerificationError, Word,
 };
 use zkm_recursion_circuit::machine::RootPublicValues;
-use zkm_recursion_core::{
-    air::RecursionPublicValues, hash_vkey_with_part_vk, stark::KoalaBearPoseidon2Outer,
-};
+use zkm_recursion_core::{hash_vkey_with_part_vk, stark::KoalaBearPoseidon2Outer};
 use zkm_recursion_gnark_ffi::{
     Groth16Bn254Proof, Groth16Bn254Prover, PlonkBn254Proof, PlonkBn254Prover,
 };
 
-use crate::poseidon2::{
-    build::zkm_imm_wrap_vk_mode,
-    components::ZKMProverComponents,
-    utils::{is_recursion_public_values_valid, is_root_public_values_valid},
-    CompressedSC, CoreSC, HashableKey, OuterSC, ShrinkSC, ZKMCoreProofData, ZKMProver,
-    ZKMVerifyingKey,
+use crate::binary::{
+    components::ZKMProverComponents, types::RingDigests, CoreSC, HashableKey, OuterSC, ShrinkSC,
+    ZKMCoreProofData, ZKMProver, ZKMVerifyingKey,
 };
 
-#[derive(Error, Debug)]
-pub enum PlonkVerificationError {
-    #[error(
-        "the verifying key does not match the inner plonk bn254 proof's committed verifying key"
-    )]
-    InvalidVerificationKey,
-    #[error(
-        "the public values in the Ziren proof do not match the public values in the inner plonk bn254 proof"
-    )]
-    InvalidPublicValues,
-}
-
-#[derive(Error, Debug)]
-pub enum Groth16VerificationError {
-    #[error(
-        "the verifying key does not match the inner groth16 bn254 proof's committed verifying key"
-    )]
-    InvalidVerificationKey,
-    #[error(
-        "the public values in the Ziren proof do not match the public values in the inner groth16 bn254 proof"
-    )]
-    InvalidPublicValues,
+/// One core shard as the verifier walks it: its public values and which of
+/// its chips have rows.  A grouped shard proof yields one per instance.
+struct ShardView<'a> {
+    public_values: &'a PublicValues<Word<KoalaBear>, KoalaBear>,
+    execution: bool,
+    memory_init: bool,
+    memory_finalize: bool,
 }
 
 impl<C: ZKMProverComponents> ZKMProver<C> {
@@ -81,10 +65,27 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             ));
         }
 
+        let shards: Vec<ShardView<'_>> = proof
+            .0
+            .iter()
+            .flat_map(|shard_proof| {
+                let instances = shard_proof.instance_count();
+                let stride = shard_proof.public_values.len() / instances;
+                (0..instances as u32).map(move |instance| {
+                    let at = instance as usize * stride;
+                    ShardView {
+                        public_values: shard_proof.public_values[at..at + num_pv_elts].borrow(),
+                        execution: shard_proof.contains_execution_at(instance),
+                        memory_init: shard_proof.contains_global_memory_init_at(instance),
+                        memory_finalize: shard_proof.contains_global_memory_finalize_at(instance),
+                    }
+                })
+            })
+            .collect();
+
         let mut current_shard = KoalaBear::ZERO;
-        for shard_proof in proof.0.iter() {
-            let public_values: &PublicValues<Word<_>, _> =
-                shard_proof.public_values.as_slice().borrow();
+        for shard in shards.iter() {
+            let public_values = shard.public_values;
             current_shard += KoalaBear::ONE;
             if public_values.shard != current_shard {
                 return Err(MachineVerificationError::InvalidPublicValues(
@@ -94,10 +95,9 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         }
 
         let mut current_execution_shard = KoalaBear::ZERO;
-        for shard_proof in proof.0.iter() {
-            let public_values: &PublicValues<Word<_>, _> =
-                shard_proof.public_values.as_slice().borrow();
-            if shard_proof.contains_execution() {
+        for shard in shards.iter() {
+            let public_values = shard.public_values;
+            if shard.execution {
                 current_execution_shard += KoalaBear::ONE;
                 if public_values.execution_shard != current_execution_shard {
                     return Err(MachineVerificationError::InvalidPublicValues(
@@ -108,9 +108,8 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         }
 
         let mut prev_next_pc = KoalaBear::ZERO;
-        for (i, shard_proof) in proof.0.iter().enumerate() {
-            let public_values: &PublicValues<Word<_>, _> =
-                shard_proof.public_values.as_slice().borrow();
+        for (i, shard) in shards.iter().enumerate() {
+            let public_values = shard.public_values;
             if i == 0 && public_values.start_pc != vk.vk.pc_start {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "start_pc != vk.start_pc: program counter should start at vk.start_pc",
@@ -119,18 +118,15 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "start_pc != next_pc_prev: start_pc should equal next_pc_prev for all shards",
                 ));
-            } else if !shard_proof.contains_execution()
-                && public_values.start_pc != public_values.next_pc
-            {
+            } else if !shard.execution && public_values.start_pc != public_values.next_pc {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "start_pc != next_pc: start_pc should equal next_pc for non-cpu shards",
                 ));
-            } else if shard_proof.contains_execution() && public_values.start_pc == KoalaBear::ZERO
-            {
+            } else if shard.execution && public_values.start_pc == KoalaBear::ZERO {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "start_pc == 0: execution should never start at halted state",
                 ));
-            } else if shard_proof.contains_execution()
+            } else if shard.execution
                 && (public_values.start_next_pc != public_values.start_pc + KoalaBear::from_u32(4)
                     || public_values.next_next_pc != public_values.next_pc + KoalaBear::from_u32(4))
             {
@@ -138,14 +134,13 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                     "start_next_pc != start_pc + 4 or next_next_pc != next_pc + 4: \
                      an execution shard enters and exits outside a delay slot",
                 ));
-            } else if !shard_proof.contains_execution()
-                && public_values.start_next_pc != public_values.next_next_pc
+            } else if !shard.execution && public_values.start_next_pc != public_values.next_next_pc
             {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "start_next_pc != next_next_pc: a non-execution shard's State-bus \
                      endpoints must cancel",
                 ));
-            } else if i == proof.0.len() - 1 && public_values.next_pc != KoalaBear::ZERO {
+            } else if i == shards.len() - 1 && public_values.next_pc != KoalaBear::ZERO {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "next_pc != 0: execution should have halted",
                 ));
@@ -153,9 +148,8 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             prev_next_pc = public_values.next_pc;
         }
 
-        for shard_proof in proof.0.iter() {
-            let public_values: &PublicValues<Word<_>, _> =
-                shard_proof.public_values.as_slice().borrow();
+        for shard in shards.iter() {
+            let public_values = shard.public_values;
             if public_values.exit_code != KoalaBear::ZERO {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "exit_code != 0: exit code should be zero for all shards",
@@ -165,9 +159,8 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
 
         let mut last_init_addr_bits_prev = [KoalaBear::ZERO; 32];
         let mut last_finalize_addr_bits_prev = [KoalaBear::ZERO; 32];
-        for shard_proof in proof.0.iter() {
-            let public_values: &PublicValues<Word<_>, _> =
-                shard_proof.public_values.as_slice().borrow();
+        for shard in shards.iter() {
+            let public_values = shard.public_values;
             if public_values.previous_init_addr_bits != last_init_addr_bits_prev {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "previous_init_addr_bits != last_init_addr_bits_prev",
@@ -176,13 +169,13 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "last_init_addr_bits != last_finalize_addr_bits_prev",
                 ));
-            } else if !shard_proof.contains_global_memory_init()
+            } else if !shard.memory_init
                 && public_values.previous_init_addr_bits != public_values.last_init_addr_bits
             {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "previous_init_addr_bits != last_init_addr_bits",
                 ));
-            } else if !shard_proof.contains_global_memory_finalize()
+            } else if !shard.memory_finalize
                 && public_values.previous_finalize_addr_bits
                     != public_values.last_finalize_addr_bits
             {
@@ -198,9 +191,8 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let zero_deferred_proofs_digest = [KoalaBear::ZERO; POSEIDON_NUM_WORDS];
         let mut committed_value_digest_prev = zero_committed_value_digest;
         let mut deferred_proofs_digest_prev = zero_deferred_proofs_digest;
-        for shard_proof in proof.0.iter() {
-            let public_values: &PublicValues<Word<_>, _> =
-                shard_proof.public_values.as_slice().borrow();
+        for shard in shards.iter() {
+            let public_values = shard.public_values;
             if committed_value_digest_prev != zero_committed_value_digest
                 && public_values.committed_value_digest != committed_value_digest_prev
             {
@@ -213,13 +205,13 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "deferred_proofs_digest != deferred_proofs_digest_prev",
                 ));
-            } else if !shard_proof.contains_execution()
+            } else if !shard.execution
                 && public_values.committed_value_digest != committed_value_digest_prev
             {
                 return Err(MachineVerificationError::InvalidPublicValues(
                     "committed_value_digest != committed_value_digest_prev",
                 ));
-            } else if !shard_proof.contains_execution()
+            } else if !shard.execution
                 && public_values.deferred_proofs_digest != deferred_proofs_digest_prev
             {
                 return Err(MachineVerificationError::InvalidPublicValues(
@@ -242,87 +234,6 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         Ok(())
     }
 
-    /// Verify a compressed proof.
-    pub fn verify_compressed(
-        &self,
-        proof: &ZKMReduceProof<CompressedSC>,
-        vk: &ZKMVerifyingKey,
-    ) -> Result<(), MachineVerificationError<CompressedSC>> {
-        let ZKMReduceProof { vk: compress_vk, proof } = proof;
-        let mut challenger = self.root_prover.machine().config().challenger();
-        let machine_proof = MachineProof::from_shards(vec![proof.clone()]);
-        self.root_prover.machine().verify(compress_vk, &machine_proof, &mut challenger)?;
-
-        let public_values: &RecursionPublicValues<_> = proof.public_values.as_slice().borrow();
-        if !is_recursion_public_values_valid(self.root_prover.machine().config(), public_values) {
-            return Err(MachineVerificationError::InvalidPublicValues(
-                "recursion public values are invalid",
-            ));
-        }
-
-        if public_values.vk_root != self.recursion_vk_root {
-            return Err(MachineVerificationError::InvalidPublicValues("vk_root mismatch"));
-        }
-
-        crate::poseidon2::vk_collect_record(&compress_vk.hash_koalabear());
-        if self.vk_verification
-            && !self.recursion_vk_map.contains_key(&compress_vk.hash_koalabear())
-        {
-            return Err(MachineVerificationError::InvalidVerificationKey);
-        }
-
-        if public_values.is_complete != KoalaBear::ONE {
-            return Err(MachineVerificationError::InvalidPublicValues("is_complete is not 1"));
-        }
-
-        let vkey_hash = vk.hash_koalabear();
-        if public_values.zkm_vk_digest != vkey_hash {
-            return Err(MachineVerificationError::InvalidPublicValues("Ziren vk hash mismatch"));
-        }
-
-        Ok(())
-    }
-
-    /// Verify a shrink proof.
-    pub fn verify_shrink(
-        &self,
-        proof: &ZKMReduceProof<ShrinkSC>,
-        vk: &ZKMVerifyingKey,
-    ) -> Result<(), MachineVerificationError<ShrinkSC>> {
-        let mut challenger = self.shrink_prover.machine().config().challenger();
-        let machine_proof = MachineProof::from_shards(vec![proof.proof.clone()]);
-        self.shrink_prover.machine().verify(&proof.vk, &machine_proof, &mut challenger)?;
-
-        let public_values: &RecursionPublicValues<_> =
-            proof.proof.public_values.as_slice().borrow();
-        if !is_recursion_public_values_valid(self.compress_prover.machine().config(), public_values)
-        {
-            return Err(MachineVerificationError::InvalidPublicValues(
-                "recursion public values are invalid",
-            ));
-        }
-
-        if public_values.vk_root != self.recursion_vk_root {
-            return Err(MachineVerificationError::InvalidPublicValues("vk_root mismatch"));
-        }
-
-        crate::poseidon2::vk_collect_record(&proof.vk.hash_koalabear());
-        if self.vk_verification && !self.recursion_vk_map.contains_key(&proof.vk.hash_koalabear()) {
-            return Err(MachineVerificationError::InvalidVerificationKey);
-        }
-
-        if public_values.is_complete != KoalaBear::ONE {
-            return Err(MachineVerificationError::InvalidPublicValues("is_complete is not 1"));
-        }
-
-        let vkey_hash = vk.hash_koalabear();
-        if public_values.zkm_vk_digest != vkey_hash {
-            return Err(MachineVerificationError::InvalidPublicValues("Ziren vk hash mismatch"));
-        }
-
-        Ok(())
-    }
-
     /// Verify a wrap bn254 proof.
     pub fn verify_wrap_bn254(
         &self,
@@ -332,13 +243,12 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let mut challenger = self.wrap_prover.machine().config().challenger();
         let machine_proof = MachineProof::from_shards(vec![proof.proof.clone()]);
 
-        let wrap_vk = self
-            .wrap_vk()
-            .expect("no wrap keys: wrap a proof or call prewarm_wrap_keys before verifying");
-        self.wrap_prover.machine().verify(&wrap_vk, &machine_proof, &mut challenger)?;
+        let wrap_vk = self.wrap_vk.get().expect("Wrap verifier key not set");
+        self.wrap_prover.machine().verify(wrap_vk, &machine_proof, &mut challenger)?;
 
         let public_values: &RootPublicValues<_> = proof.proof.public_values.as_slice().borrow();
-        if !is_root_public_values_valid(self.shrink_prover.machine().config(), public_values) {
+        let input = crate::utils::root_digest_input(public_values);
+        if public_values.digest() != &ShrinkSC::default().hash_public_felts(&input) {
             return Err(MachineVerificationError::InvalidPublicValues(
                 "root public values are invalid",
             ));
@@ -347,11 +257,11 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             return Err(MachineVerificationError::InvalidPublicValues("is_complete is not 1"));
         }
 
-        if *public_values.vk_root() != self.recursion_vk_root {
+        if *public_values.vk_root() != self.vk_root_felts() {
             return Err(MachineVerificationError::InvalidPublicValues("vk_root mismatch"));
         }
 
-        let vkey_hash = vk.hash_koalabear();
+        let vkey_hash = <CoreSC as RingDigests>::vk_public_digest(&vk.vk);
         if *public_values.zkm_vk_digest() != vkey_hash {
             return Err(MachineVerificationError::InvalidPublicValues("Ziren vk hash mismatch"));
         }
@@ -373,7 +283,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let committed_values_digest = BigUint::from_str(&proof.public_inputs[1])?;
         let vk_root = BigUint::from_str(&proof.public_inputs[2])?;
 
-        let expected_vk_root = koalabears_to_bn254(&self.recursion_vk_root).as_canonical_biguint();
+        let expected_vk_root = koalabears_to_bn254(&self.vk_root_felts()).as_canonical_biguint();
         if vk_root != expected_vk_root {
             return Err(PlonkVerificationError::InvalidVerificationKey.into());
         }
@@ -399,7 +309,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         let committed_values_digest = BigUint::from_str(&proof.public_inputs[1])?;
         let vk_root = BigUint::from_str(&proof.public_inputs[2])?;
 
-        let expected_vk_root = koalabears_to_bn254(&self.recursion_vk_root).as_canonical_biguint();
+        let expected_vk_root = koalabears_to_bn254(&self.vk_root_felts()).as_canonical_biguint();
         if vk_root != expected_vk_root {
             return Err(Groth16VerificationError::InvalidVerificationKey.into());
         }
@@ -477,32 +387,13 @@ pub fn groth16_vk_hash(vk: &ZKMVerifyingKey) -> Result<BigUint> {
 impl<C: ZKMProverComponents> SubproofVerifier for ZKMProver<C> {
     fn verify_deferred_proof(
         &self,
-        proof: &zkm_core_machine::reduce::ZKMReduceProof<CompressedSC>,
-        vk: &zkm_pcs::StarkVerifyingKey<CoreSC>,
-        vk_hash: [u32; 8],
-        committed_value_digest: [u32; 8],
-    ) -> Result<(), MachineVerificationError<CompressedSC>> {
-        if vk.hash_u32() != vk_hash {
-            return Err(MachineVerificationError::InvalidPublicValues(
-                "vk hash from syscall does not match vkey from input",
-            ));
-        }
-        self.verify_compressed(
-            &ZKMReduceProof { vk: proof.vk.clone(), proof: proof.proof.clone() },
-            &ZKMVerifyingKey { vk: vk.clone() },
-        )?;
-        let public_values: &RecursionPublicValues<_> =
-            proof.proof.public_values.as_slice().borrow();
-        if public_values.vk_root != self.recursion_vk_root {
-            return Err(MachineVerificationError::InvalidPublicValues("vk_root mismatch"));
-        }
-        for (i, word) in public_values.committed_value_digest.iter().enumerate() {
-            if *word != committed_value_digest[i].into() {
-                return Err(MachineVerificationError::InvalidPublicValues(
-                    "committed_value_digest does not match",
-                ));
-            }
-        }
-        Ok(())
+        _proof: &zkm_core_machine::reduce::ZKMReduceProof<SubproofCompressedRing>,
+        _vk: &zkm_pcs::StarkVerifyingKey<SubproofCoreRing>,
+        _vk_hash: [u32; 8],
+        _committed_value_digest: [u32; 8],
+    ) -> Result<(), MachineVerificationError<SubproofCompressedRing>> {
+        Err(MachineVerificationError::InvalidPublicValues(
+            "deferred proofs are not supported by the binary compress",
+        ))
     }
 }

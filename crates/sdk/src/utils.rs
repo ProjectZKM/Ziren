@@ -7,8 +7,8 @@ use p3_koala_bear::KoalaBear;
 use zkm_core_machine::io::ZKMStdin;
 pub use zkm_core_machine::utils::{setup_cli_logger, setup_logger};
 use zkm_primitives::io::ZKMPublicValues;
+use zkm_prover::binary::{HashableKey, ZKMVerifyingKey};
 use zkm_prover::utils::koalabear_bytes_to_bn254;
-use zkm_prover::{HashableKey, ZKMVerifyingKey};
 
 /// Dump the program and stdin to files for debugging if `ZKM_DUMP` is set.
 pub(crate) fn zkm_dump(elf: &[u8], stdin: &ZKMStdin) {

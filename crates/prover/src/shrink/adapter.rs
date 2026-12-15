@@ -2,7 +2,7 @@
 //! The backend proves verification of the input; field conversion is never a
 //! reinterpretation of KoalaBear proof elements as binary-field elements.
 use super::CompactShrinkStrategy;
-use crate::poseidon2::{components::ZKMProverComponents, HashableKey, ZKMProver, ZKMVerifyingKey};
+use crate::{components::ZKMProverComponents, HashableKey, ZKMProver, ZKMVerifyingKey};
 use zkm_core_executor::ZKMReduceProof;
 use zkm_pcs::{
     shrink::{CompactShrink, HashSuite, ShrinkVerifierData},

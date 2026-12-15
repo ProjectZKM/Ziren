@@ -18,7 +18,7 @@ use zkm_recursion_circuit::witness::Witnessable;
 use zkm_recursion_compiler::config::InnerConfig;
 use zkm_recursion_core::{air::RecursionPublicValues, Runtime};
 
-use crate::poseidon2::{
+use crate::{
     components::ZKMProverComponents, utils::is_root_public_values_valid, CompactShrink,
     CompressedSC, InnerSC, ShrinkAir, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey,
 };
@@ -135,7 +135,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         trusted: &ShrinkVerifierData<T::Suite>,
         public_values: &ZKMPublicValues,
     ) -> Result<(), MachineVerificationError<CompactShrink<T::Suite>>> {
-        use crate::poseidon2::HashableKey;
+        use crate::HashableKey;
         use zkm_pcs::shard_level::shard_proof::EvaluationProof;
         if !self.vk_verification || zkm_pcs::shrink::shrink_key_digest(&proof.vk) != *trusted.id() {
             return Err(MachineVerificationError::InvalidVerificationKey);

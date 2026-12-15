@@ -19,8 +19,8 @@ use zkm_core_executor::ZKMContext;
 use zkm_core_machine::io::ZKMStdin;
 use zkm_core_machine::ZKM_CIRCUIT_VERSION;
 use zkm_primitives::io::ZKMPublicValues;
-use zkm_prover::components::DefaultProverComponents;
-use zkm_prover::{ZKMProver, ZKMProvingKey, ZKMVerifyingKey};
+use zkm_prover::binary::components::DefaultProverComponents;
+use zkm_prover::binary::{ZKMProver, ZKMProvingKey, ZKMVerifyingKey};
 
 pub mod stage_service {
     tonic::include_proto!("stage.v1");

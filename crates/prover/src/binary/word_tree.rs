@@ -33,9 +33,11 @@ use zkm_recursion_r1cs::prove::{
     WordKey, WordKeys,
 };
 
-use crate::binary_tree::{plan, root_schedule};
-use crate::components::ZKMProverComponents;
-use crate::{ZKMCoreProof, ZKMLeafWitness, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey};
+use crate::binary::binary_tree::{plan, root_schedule};
+use crate::binary::components::ZKMProverComponents;
+use crate::binary::{
+    ZKMCoreProof, ZKMLeafWitness, ZKMProver, ZKMRecursionProverError, ZKMVerifyingKey,
+};
 use rayon::prelude::*;
 use zkm_recursion_core::RecursionProgram;
 
@@ -723,8 +725,9 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         if public_values.is_complete != 1 {
             return Err(stage("the execution is not complete"));
         }
-        let vk_digest = <crate::CoreSC as crate::types::RingDigests>::vk_public_digest(&vk.vk)
-            .map(|x| x.as_canonical_u32());
+        let vk_digest =
+            <crate::binary::CoreSC as crate::binary::types::RingDigests>::vk_public_digest(&vk.vk)
+                .map(|x| x.as_canonical_u32());
         if public_values.zkm_vk_digest != vk_digest {
             return Err(stage("the proof is of another program"));
         }

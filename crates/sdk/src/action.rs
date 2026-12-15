@@ -1,7 +1,7 @@
 use zkm_core_executor::{ExecutionError, ExecutionReport, HookEnv, ZKMContextBuilder};
 use zkm_core_machine::io::ZKMStdin;
 use zkm_primitives::io::ZKMPublicValues;
-use zkm_prover::{components::DefaultProverComponents, ZKMProvingKey};
+use zkm_prover::binary::{components::DefaultProverComponents, ZKMProvingKey};
 
 use anyhow::{Ok, Result};
 use std::time::Duration;

@@ -32,9 +32,9 @@ use zkm_recursion_circuit::merkle_tree::MerkleTree;
 use zkm_recursion_core::air::RecursionPublicValues;
 use zkm_recursion_core::VK_MERKLE_TREE_HEIGHT;
 
-use crate::components::ZKMProverComponents;
-use crate::types::RingDigests;
-use crate::{
+use crate::binary::components::ZKMProverComponents;
+use crate::binary::types::RingDigests;
+use crate::binary::{
     BinaryLeafProof, CoreSC, InnerSC, VkDigest, ZKMCoreProof, ZKMLeafWitness, ZKMProver,
     ZKMRecursionProverError, ZKMVerifyingKey,
 };
@@ -375,7 +375,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         }
         // Sample names encode a shape class, so separate different protocol profiles.
         let store =
-            &BinaryKeyStore::new(store.dir.join(zkm_pcs::profile::transcript_profile_digest_hex()));
+            &BinaryKeyStore::new(store.dir.join(zkm_pcs::profile::binary_profile_digest_hex()));
         let schedule = BinarySchedule::default();
         let mut inputs = self.get_recursion_leaf_inputs(&vk.vk, &proof.proof, 1, false)?;
         let started = std::time::Instant::now();

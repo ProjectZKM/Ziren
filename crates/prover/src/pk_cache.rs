@@ -1,7 +1,7 @@
 //! Recursion proving keys, cached by the setup digest of their program, and
 //! the guard that lets one thread build a key while others wait for it.
 
-use crate::poseidon2::*;
+use crate::*;
 
 /// Program-identity-keyed recursion proving keys, capped so the retained
 /// WHIR data cannot grow without bound.

@@ -7,8 +7,12 @@ use p3_commit::Pcs;
 use p3_field::{PrimeField, PrimeField32};
 use p3_koala_bear::KoalaBear;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
-use zkm_core_machine::io::ZKMStdin;
+use zkm_core_machine::{io::ZKMStdin, reduce::ZKMReduceProof};
 use zkm_primitives::{io::ZKMPublicValues, poseidon2_hash};
+
+use zkm_recursion_circuit::machine::compress_jagged::ZKMCompressWitnessValues;
+use zkm_recursion_circuit::machine::core_jagged::ZKMCoreWitnessValues;
+use zkm_recursion_circuit::machine::deferred_jagged::ZKMDeferredWitnessValues;
 
 use zkm_recursion_gnark_ffi::proof::{Groth16Bn254Proof, PlonkBn254Proof};
 
@@ -17,7 +21,7 @@ use zkm_pcs::{ShardProof, StarkGenericConfig, StarkProvingKey, StarkVerifyingKey
 
 use crate::{
     utils::{koalabears_to_bn254, words_to_bytes_be},
-    CoreSC,
+    CompressedSC, CoreSC, InnerSC,
 };
 
 /// The information necessary to generate a proof for a given MIPS program.
@@ -60,11 +64,11 @@ pub trait HashableKey {
 
 impl HashableKey for ZKMVerifyingKey {
     fn hash_koalabear(&self) -> [KoalaBear; DIGEST_SIZE] {
-        <CoreSC as RingDigests>::vk_public_digest(&self.vk)
+        self.vk.hash_koalabear()
     }
 
     fn hash_u32(&self) -> [u32; DIGEST_SIZE] {
-        self.hash_koalabear().map(|n| n.as_canonical_u32())
+        self.vk.hash_u32()
     }
 }
 
@@ -124,6 +128,10 @@ impl<P: std::fmt::Debug + Clone> std::fmt::Debug for ZKMProofWithMetadata<P> {
 /// A proof of a Ziren program without any wrapping.
 pub type ZKMCoreProof = ZKMProofWithMetadata<ZKMCoreProofData>;
 
+/// A Ziren proof that has been recursively reduced into a single proof. This proof can be verified
+/// within Ziren programs.
+pub type ZKMReducedProof = ZKMProofWithMetadata<ZKMReducedProofData>;
+
 /// A Ziren proof that has been wrapped into a single PLONK proof and can be verified onchain.
 pub type ZKMPlonkBn254Proof = ZKMProofWithMetadata<ZKMPlonkBn254ProofData>;
 
@@ -160,33 +168,8 @@ impl ZKMCoreProofData {
     }
 }
 
-/// A first-layer leaf witness of the binary or word compress tree: either a
-/// global-round proof (unwinding the global hash chain before the shards) or
-/// a core shard batch (winding the global hash chain forward).
-#[allow(clippy::large_enum_variant)]
-#[derive(Clone)]
-pub enum ZKMLeafWitness {
-    Global(zkm_recursion_circuit::machine::ZKMGlobalRoundWitnessValues<CoreSC>),
-    Core(zkm_recursion_circuit::machine::ZKMCoreWitnessValues<CoreSC>),
-}
-
-impl ZKMLeafWitness {
-    /// The verifier shape key, separated by leaf kind.
-    pub fn shape_key(&self) -> u64 {
-        match self {
-            Self::Global(input) => input.shape_key() ^ 0x676c_6f62_616c_5f72,
-            Self::Core(input) => input.shape_key(),
-        }
-    }
-
-    /// Set the verifying-key root shared by all leaves of the compression tree.
-    pub fn set_vk_root(&mut self, vk_root: [KoalaBear; DIGEST_SIZE]) {
-        match self {
-            Self::Global(input) => input.vk_root = vk_root,
-            Self::Core(input) => input.vk_root = vk_root,
-        }
-    }
-}
+#[derive(Serialize, Deserialize, Clone)]
+pub struct ZKMReducedProofData(pub ShardProof<InnerSC>);
 
 #[derive(Serialize, Deserialize, Clone)]
 pub struct ZKMPlonkBn254ProofData(pub PlonkBn254Proof);
@@ -241,6 +224,13 @@ impl ProofSystem {
     }
 }
 
+/// A proof that can be reduced along with other proofs into one proof.
+#[derive(Serialize, Deserialize, Clone)]
+pub enum ZKMReduceProofWrapper {
+    Core(ZKMReduceProof<CoreSC>),
+    Recursive(ZKMReduceProof<InnerSC>),
+}
+
 #[derive(Error, Debug)]
 pub enum ZKMRecursionProverError {
     #[error("Runtime error: {0}")]
@@ -249,106 +239,42 @@ pub enum ZKMRecursionProverError {
     TracesGenerationError,
     #[error("Generate dependencies error")]
     DependenciesGenerationError,
+    #[cfg(feature = "binary")]
     #[error("Binary stage error: {0}")]
     BinaryStage(String),
+    /// The wrap keys of this prover were built for another wrap program.
+    #[error("wrap program mismatch: the wrap keys are of program {cached}, not {requested}")]
+    WrapProgramMismatch { cached: String, requested: String },
 }
 
-/// A binary leaf: the normalize program it executes, the digest it commits
-/// to, and the proof of the recursion machine over bits.
-pub struct BinaryLeafProof {
-    /// The normalize program, which fixes the machine and its keys.
-    pub program: std::sync::Arc<zkm_recursion_core::RecursionProgram<p3_koala_bear::KoalaBear>>,
-    /// The digest the program commits to: the stage's public values.
-    pub digest: [u32; zkm_recursion_core::DIGEST_SIZE],
-    /// The public values the digest is of, as canonical elements.
-    pub public_values: Vec<u32>,
-    /// The proof.
-    pub proof: zkm_binary_stark::config::MachineProof,
+/// A recursion vk whose KoalaBear digest `digest` is not one of the
+/// `map_size` keys of the vk allowlist.
+#[derive(Error, Debug, Clone, PartialEq, Eq)]
+#[error("vk not allowed: {digest:?} (map_size={map_size})")]
+pub struct VkNotAllowed {
+    pub digest: [u32; 8],
+    pub map_size: usize,
 }
 
-/// What a ring hashes on the host as its circuit hashes it in-ring: the
-/// digests of verifying keys and of public values.
-pub trait RingDigests:
-    StarkGenericConfig<Val = KoalaBear> + zkm_recursion_circuit::hash::FieldHasher<KoalaBear>
-{
-    /// The key's digest, which keys the recursion key map and its tree.
-    fn vk_map_digest(
-        vk: &StarkVerifyingKey<Self>,
-    ) -> <Self as zkm_recursion_circuit::hash::FieldHasher<KoalaBear>>::Digest;
-
-    /// A digest as the eight elements the public values carry: the digest
-    /// itself for an eight-element digest, its root felts for a Blake3 one.
-    fn public_felts(
-        digest: <Self as zkm_recursion_circuit::hash::FieldHasher<KoalaBear>>::Digest,
-    ) -> [KoalaBear; DIGEST_SIZE];
-
-    /// The key's digest as the eight elements the public values carry.
-    fn vk_public_digest(vk: &StarkVerifyingKey<Self>) -> [KoalaBear; DIGEST_SIZE] {
-        Self::public_felts(Self::vk_map_digest(vk))
-    }
-
-    /// The hash of `values` as the eight elements of a public values digest.
-    fn hash_public_felts(&self, values: &[KoalaBear]) -> [KoalaBear; DIGEST_SIZE];
-}
-
-impl<const P: u8> RingDigests for zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2Ring<P> {
-    fn vk_map_digest(vk: &StarkVerifyingKey<Self>) -> [KoalaBear; DIGEST_SIZE] {
-        vk.hash_koalabear()
-    }
-
-    fn public_felts(digest: [KoalaBear; DIGEST_SIZE]) -> [KoalaBear; DIGEST_SIZE] {
-        digest
-    }
-
-    fn hash_public_felts(&self, values: &[KoalaBear]) -> [KoalaBear; DIGEST_SIZE] {
-        use p3_symmetric::CryptographicHasher;
-        zkm_pcs::InnerHash::new(self.perm.clone()).hash_slice(values)
+impl From<VkNotAllowed> for ZKMRecursionProverError {
+    fn from(e: VkNotAllowed) -> Self {
+        Self::RuntimeError(e.to_string())
     }
 }
 
-impl RingDigests for zkm_pcs::KoalaBearBlake3 {
-    fn vk_map_digest(
-        vk: &StarkVerifyingKey<Self>,
-    ) -> [KoalaBear; zkm_recursion_circuit::blake3_circuit::DIGEST_LIMBS] {
-        zkm_recursion_circuit::blake3_circuit::vk_digest(vk)
-    }
-
-    fn public_felts(
-        digest: [KoalaBear; zkm_recursion_circuit::blake3_circuit::DIGEST_LIMBS],
-    ) -> [KoalaBear; DIGEST_SIZE] {
-        zkm_pcs::kb31_blake3::root_felts(&zkm_recursion_circuit::blake3_circuit::limbs_digest(
-            &digest,
-        ))
-    }
-
-    fn hash_public_felts(&self, values: &[KoalaBear]) -> [KoalaBear; DIGEST_SIZE] {
-        use p3_symmetric::CryptographicHasher;
-        let bytes = values.iter().flat_map(|v| v.as_canonical_u32().to_le_bytes());
-        let digest: [u8; 32] = p3_blake3::Blake3.hash_iter(bytes);
-        zkm_pcs::kb31_blake3::root_felts(&digest)
-    }
-}
-
-/// A verifying key's digest under its ring, as the recursion key map knows it.
-pub trait RingVkDigest {
-    /// The ring's digest of the key.
-    type Digest;
-
-    fn ring_digest(&self) -> Self::Digest;
-}
-
-impl<SC: RingDigests> RingVkDigest for StarkVerifyingKey<SC> {
-    type Digest = <SC as zkm_recursion_circuit::hash::FieldHasher<KoalaBear>>::Digest;
-
-    fn ring_digest(&self) -> Self::Digest {
-        SC::vk_map_digest(self)
-    }
-}
-
-impl RingVkDigest for ZKMVerifyingKey {
-    type Digest = <CoreSC as zkm_recursion_circuit::hash::FieldHasher<KoalaBear>>::Digest;
-
-    fn ring_digest(&self) -> Self::Digest {
-        CoreSC::vk_map_digest(&self.vk)
-    }
+#[allow(clippy::large_enum_variant)]
+pub enum ZKMCircuitWitness {
+    /// jagged-shape normalize input — consumes `JaggedShardProof`s from
+    /// the core prover (carried on `ShardProof.jagged_shard_proof`).
+    /// Dispatches to `build_normalize_program` during compress.
+    CoreJagged(ZKMCoreWitnessValues<CoreSC>),
+    /// A global proof of the core prover. Dispatches to
+    /// `build_global_round_program`.
+    GlobalJagged(zkm_recursion_circuit::machine::ZKMGlobalRoundWitnessValues<CoreSC>),
+    /// jagged-shape compose input — tree-reduction layer.
+    /// Dispatches to `build_compose_program`.
+    ComposeJagged(ZKMCompressWitnessValues<InnerSC>),
+    /// jagged-shape deferred input — verifies already-recursed deferred
+    /// branches. Dispatches to `build_deferred_program`.
+    DeferredJagged(ZKMDeferredWitnessValues<CompressedSC>),
 }

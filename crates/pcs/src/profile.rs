@@ -146,7 +146,12 @@ pub fn transcript_profile() -> alloc::vec::Vec<ProfileEntry> {
 /// KoalaBear element; splitting rather than reducing keeps distinct values
 /// distinct.
 pub fn transcript_profile_digest() -> [JaggedVal; 8] {
-    profile_digest(true)
+    profile_digest(false)
+}
+
+/// The Binary-WHIR key cache also binds the Blake3 schedule and root class.
+pub fn binary_profile_digest_hex() -> alloc::string::String {
+    digest_hex(profile_digest(true))
 }
 
 /// The published Poseidon2 map predates the Blake3 schedule and query flag.
@@ -321,9 +326,9 @@ pub fn check_peer_profile(peer: &str) -> Result<(), ProfileMismatch> {
     compare_profile(peer, transcript_profile_digest_hex())
 }
 
-/// Check the Poseidon2 VK map against its original transcript encoding.
-pub fn check_poseidon2_profile(peer: &str) -> Result<(), ProfileMismatch> {
-    compare_profile(peer, digest_hex(profile_digest(false)))
+/// Reject verifying keys from a different Binary-WHIR configuration.
+pub fn check_binary_profile(peer: &str) -> Result<(), ProfileMismatch> {
+    compare_profile(peer, binary_profile_digest_hex())
 }
 
 /// Compare a stored fingerprint with the selected protocol.
@@ -351,15 +356,17 @@ mod tests {
     fn profile_digest_is_pinned() {
         assert_eq!(
             transcript_profile_digest_hex(),
-            "0f81394a3bed3ee2063758024ff8ae57339946e62d3b2f3a503818f22bf33076",
+            "43b859fc7a41af3177b0fac817f4c04c71d89ea03baf69293f3839cf5367718d",
             "the transcript profile changed -- see this test's documentation",
         );
     }
 
     #[test]
-    fn poseidon2_profile_matches_the_published_schedule() {
-        check_poseidon2_profile("43b859fc7a41af3177b0fac817f4c04c71d89ea03baf69293f3839cf5367718d")
+    fn binary_profile_is_pinned_and_distinct() {
+        check_binary_profile("0f81394a3bed3ee2063758024ff8ae57339946e62d3b2f3a503818f22bf33076")
             .unwrap();
+        assert!(check_binary_profile(&transcript_profile_digest_hex()).is_err());
+        assert!(check_peer_profile(&binary_profile_digest_hex()).is_err());
     }
 
     /// Two entries that swap values must not produce the same digest: the name

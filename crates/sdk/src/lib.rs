@@ -20,7 +20,7 @@ pub mod utils;
 
 pub use proof::*;
 pub use provers::ZKMVerificationError;
-use zkm_prover::components::DefaultProverComponents;
+use zkm_prover::binary::components::DefaultProverComponents;
 
 //#[cfg(feature = "network")]
 pub use provers::{CpuProver, MockProver, Prover};
@@ -29,7 +29,7 @@ pub use zkm_build::include_elf;
 pub use zkm_core_executor::{ExecutionReport, HookEnv, ZKMContext, ZKMContextBuilder};
 pub use zkm_core_machine::{io::ZKMStdin, ZKM_CIRCUIT_VERSION};
 pub use zkm_primitives::io::ZKMPublicValues;
-pub use zkm_prover::{
+pub use zkm_prover::binary::{
     CompressedSC, CoreSC, HashableKey, InnerSC, OuterSC, PlonkBn254Proof, ProverMode, ZKMProver,
     ZKMProvingKey, ZKMVerifyingKey,
 };
@@ -577,7 +577,7 @@ mod tests {
             _ => panic!("expected a compressed proof"),
         };
 
-        let vk_hash = zkm_prover::verify::groth16_vk_hash(&vk).unwrap().to_string();
+        let vk_hash = zkm_prover::binary::verify::groth16_vk_hash(&vk).unwrap().to_string();
         assert_eq!(vk_hash, inner_proof.public_inputs[0], "vk hash does not match");
 
         let committed_public_values = committed_public_values(proof.public_values.as_ref());
