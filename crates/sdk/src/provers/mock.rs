@@ -149,6 +149,9 @@ impl Prover<DefaultProverComponents> for MockProver {
                 ))
             }
             ZKMProofKind::CompressToGroth16 => unreachable!(),
+            ZKMProofKind::Shrink => {
+                Err(anyhow::anyhow!("the mock prover does not produce Shrink proofs"))
+            }
         }
     }
 

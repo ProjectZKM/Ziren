@@ -42,6 +42,18 @@ impl CudaProver {
         stdin: &ZKMStdin,
         kind: ZKMProofKind,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
+        self.prove_with_cycles_under(pk, stdin, kind, Default::default())
+    }
+
+    /// [Self::prove_with_cycles], with the hash of a proof of the shrink proof
+    /// mode. Other modes ignore it.
+    pub fn prove_with_cycles_under(
+        &self,
+        pk: &ZKMProvingKey,
+        stdin: &ZKMStdin,
+        kind: ZKMProofKind,
+        shrink_suite: crate::ShrinkSuite,
+    ) -> Result<(ZKMProofWithPublicValues, u64)> {
         if kind == ZKMProofKind::CompressToGroth16 {
             return Ok((self.compress_to_groth16(stdin.clone())?, 0));
         }
@@ -68,6 +80,17 @@ impl CudaProver {
         if kind == ZKMProofKind::Compressed {
             let proof_with_pv = ZKMProofWithPublicValues {
                 proof: ZKMProof::Compressed(Box::new(reduce_proof)),
+                public_values,
+                zkm_version: self.version().to_string(),
+            };
+            return Ok((proof_with_pv, cycles));
+        }
+
+        if kind == ZKMProofKind::Shrink {
+            let proof =
+                self.shrink_compressed(reduce_proof, shrink_suite, Default::default())?;
+            let proof_with_pv = ZKMProofWithPublicValues {
+                proof: ZKMProof::Shrink(proof),
                 public_values,
                 zkm_version: self.version().to_string(),
             };
@@ -254,16 +277,40 @@ impl Prover<DefaultProverComponents> for CudaProver {
         self.cuda_prover.take_server_prove_ms()
     }
 
+    /// On the server: Keccak-256 on its device, the other hashes on its host.
+    /// The server proves under its own options, so `_opts` is not used.
+    fn shrink_compressed(
+        &self,
+        reduced_proof: zkm_core_executor::ZKMReduceProof<zkm_prover::CompressedSC>,
+        suite: crate::ShrinkSuite,
+        _opts: zkm_pcs::ZKMProverOpts,
+    ) -> Result<crate::ShrinkProof> {
+        use crate::{ShrinkProof, ShrinkSuite};
+        use zkm_prover::{Blake3Suite, CompactShrink, Keccak256Suite, Sha256Suite};
+        let server = &self.cuda_prover;
+        Ok(match suite {
+            ShrinkSuite::Keccak256 => ShrinkProof::Keccak256(Box::new(
+                server.shrink_with::<CompactShrink<Keccak256Suite>>(reduced_proof)?,
+            )),
+            ShrinkSuite::Sha256 => ShrinkProof::Sha256(Box::new(
+                server.shrink_with::<CompactShrink<Sha256Suite>>(reduced_proof)?,
+            )),
+            ShrinkSuite::Blake3 => ShrinkProof::Blake3(Box::new(
+                server.shrink_with::<CompactShrink<Blake3Suite>>(reduced_proof)?,
+            )),
+        })
+    }
+
     fn prove_impl<'a>(
         &'a self,
         pk: &ZKMProvingKey,
         stdin: ZKMStdin,
-        _opts: ProofOpts,
+        opts: ProofOpts,
         _context: ZKMContext<'a>,
         kind: ZKMProofKind,
         _elf_id: Option<String>,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
-        self.prove_with_cycles(pk, &stdin, kind)
+        self.prove_with_cycles_under(pk, &stdin, kind, opts.shrink_suite)
     }
 }
 

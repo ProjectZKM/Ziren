@@ -388,7 +388,7 @@ mod tests {
     use crate::utils::committed_public_values;
     use crate::ZKMProof;
     use crate::ZKMProof::Groth16;
-    use crate::{utils, ProverClient, ZKMStdin};
+    use crate::{utils, ProverClient, ShrinkSuite, ZKMStdin};
     use p3_field::PrimeField;
     use zkm_primitives::io::ZKMPublicValues;
     use zkm_prover::HashableKey;
@@ -647,6 +647,29 @@ mod tests {
         proof.public_values = ZKMPublicValues::from(&[255, 4, 84]);
         if client.verify(&proof, &vk).is_ok() {
             panic!("verified proof with invalid public values")
+        }
+    }
+
+    /// The shrink proof mode: a compact shrink under each hash, checked
+    /// against the program's key and its public values.
+    #[test]
+    fn test_e2e_shrink() {
+        utils::setup_logger();
+        let client = ProverClient::new();
+        let elf = test_artifacts::HELLO_WORLD_ELF;
+        let (pk, vk) = client.setup(elf);
+
+        for suite in [ShrinkSuite::Keccak256, ShrinkSuite::Sha256, ShrinkSuite::Blake3] {
+            let mut proof =
+                client.prove(&pk, ZKMStdin::new()).shrink_under(suite).run().unwrap();
+            let ZKMProof::Shrink(shrink) = &proof.proof else { panic!() };
+            assert_eq!(shrink.suite(), suite);
+            client.verify(&proof, &vk).unwrap();
+
+            proof.public_values = ZKMPublicValues::from(&[255, 4, 84]);
+            if client.verify(&proof, &vk).is_ok() {
+                panic!("verified a {suite:?} shrink proof with invalid public values")
+            }
         }
     }
 

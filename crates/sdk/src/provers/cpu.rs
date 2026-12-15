@@ -138,6 +138,19 @@ impl Prover<DefaultProverComponents> for CpuProver {
             ));
         }
 
+        if kind == ZKMProofKind::Shrink {
+            let proof =
+                self.shrink_compressed(reduce_proof, opts.shrink_suite, opts.zkm_prover_opts)?;
+            return Ok((
+                ZKMProofWithPublicValues {
+                    proof: ZKMProof::Shrink(proof),
+                    public_values,
+                    zkm_version: self.version().to_string(),
+                },
+                cycles,
+            ));
+        }
+
         let compress_proof = self.prover.shrink(reduce_proof, opts.zkm_prover_opts)?;
 
         let outer_proof = self.prover.wrap_bn254(compress_proof, opts.zkm_prover_opts)?;

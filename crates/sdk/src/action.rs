@@ -88,6 +88,7 @@ pub struct Prove<'a> {
     core_opts: ZKMCoreOpts,
     recursion_opts: ZKMCoreOpts,
     timeout: Option<Duration>,
+    shrink_suite: crate::ShrinkSuite,
 }
 
 impl<'a> Prove<'a> {
@@ -109,6 +110,7 @@ impl<'a> Prove<'a> {
             core_opts: ZKMCoreOpts::default(),
             recursion_opts: ZKMCoreOpts::recursion(),
             timeout: None,
+            shrink_suite: Default::default(),
         }
     }
 
@@ -123,9 +125,10 @@ impl<'a> Prove<'a> {
             core_opts,
             recursion_opts,
             timeout,
+            shrink_suite,
         } = self;
         let opts = ZKMProverOpts { core_opts, recursion_opts };
-        let proof_opts = ProofOpts { zkm_prover_opts: opts, timeout };
+        let proof_opts = ProofOpts { zkm_prover_opts: opts, timeout, shrink_suite };
         let context = context_builder.build();
 
         crate::utils::zkm_dump(&pk.elf, &stdin);
@@ -142,6 +145,19 @@ impl<'a> Prove<'a> {
     /// Set the proof kind to the compressed mode.
     pub fn compressed(mut self) -> Self {
         self.kind = ZKMProofKind::Compressed;
+        self
+    }
+
+    /// Set the proof kind to the shrink mode: the compressed proof, shrunk to a
+    /// compact proof under Keccak-256 ([`crate::ZKMProof::Shrink`]).
+    pub fn shrink(self) -> Self {
+        self.shrink_under(crate::ShrinkSuite::Keccak256)
+    }
+
+    /// Set the proof kind to the shrink mode under the given hash.
+    pub fn shrink_under(mut self, suite: crate::ShrinkSuite) -> Self {
+        self.kind = ZKMProofKind::Shrink;
+        self.shrink_suite = suite;
         self
     }
 
