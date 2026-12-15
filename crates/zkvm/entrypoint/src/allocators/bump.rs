@@ -1,4 +1,4 @@
-use crate::syscalls::sys_alloc_aligned;
+use crate::syscalls::{sys_alloc_aligned, INPUT_FLOOR};
 use core::alloc::{GlobalAlloc, Layout};
 use core::cell::UnsafeCell;
 
@@ -24,8 +24,8 @@ const CLASSES: usize = (MAX_CLASS_LOG - MIN_CLASS_LOG + 1) as usize;
 /// them keeps the working set, and with it those events, small.
 ///
 /// A recycled block keeps its old contents, as `GlobalAlloc::alloc` allows;
-/// `alloc_zeroed` zeroes.  A hint read writes only into untouched memory and
-/// takes [`alloc_untouched`].
+/// `alloc_zeroed` zeroes.  Input is read into the input region, above the heap,
+/// and a free of a pointer there is ignored.
 ///
 /// A fresh class block is aligned to its class size, capped at
 /// `MAX_CLASS_ALIGN`, so any block of a class satisfies every alignment up to
@@ -63,6 +63,9 @@ unsafe impl GlobalAlloc for SimpleAlloc {
     }
 
     unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if ptr as usize >= INPUT_FLOOR {
+            return;
+        }
         if let Some(log) = class_of(layout) {
             let head = &mut (*self.free.get())[(log - MIN_CLASS_LOG) as usize];
             *(ptr as *mut usize) = *head;
@@ -74,18 +77,3 @@ unsafe impl GlobalAlloc for SimpleAlloc {
 #[cfg(all(feature = "bump", not(feature = "embedded")))]
 #[global_allocator]
 static HEAP: SimpleAlloc = SimpleAlloc { free: UnsafeCell::new([0; CLASSES]) };
-
-/// A block for `layout` that the program has never touched, which a hint read
-/// needs: the executor seeds hinted words as the initial value of untouched
-/// memory, so a recycled block would keep its old contents.  Shaped as a class
-/// block when the layout is recycled, so freeing it later puts a block of the
-/// right size on its class list.
-pub(crate) unsafe fn alloc_untouched(layout: Layout) -> *mut u8 {
-    match class_of(layout) {
-        Some(log) => {
-            let size = 1usize << log;
-            sys_alloc_aligned(size, size.min(MAX_CLASS_ALIGN))
-        }
-        None => sys_alloc_aligned(layout.size(), layout.align()),
-    }
-}

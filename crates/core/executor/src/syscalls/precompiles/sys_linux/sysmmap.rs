@@ -1,7 +1,7 @@
 use crate::{
     events::{LinuxEvent, PrecompileEvent},
     syscalls::{Syscall, SyscallCode, SyscallContext},
-    ExecutionError, Register,
+    ExecutionError, Register, INPUT_FLOOR,
 };
 
 pub(crate) struct SysMmapSyscall;
@@ -21,6 +21,13 @@ fn align_size(size: u32) -> Result<u32, ExecutionError> {
     Ok(aligned)
 }
 
+/// Whether a mapping of `size` bytes at `base` ends below [`INPUT_FLOOR`], the
+/// ceiling of every heap: the input region and the stack lie above it. The
+/// chip checks the same with the top bytes of `base`, `size` and their sum.
+pub(crate) fn below_input_region(base: u32, size: u32) -> bool {
+    base < INPUT_FLOOR && size < INPUT_FLOOR && base + size < INPUT_FLOOR
+}
+
 impl Syscall for SysMmapSyscall {
     fn num_extra_cycles(&self) -> u32 {
         0
@@ -35,6 +42,10 @@ impl Syscall for SysMmapSyscall {
     ) -> Result<Option<u32>, ExecutionError> {
         let start_clk = rt.clk;
         let size = align_size(a1)?;
+        let base = if a0 == 0 { rt.rt.register(Register::HEAP) } else { a0 };
+        if !below_input_region(base, size) {
+            return Err(ExecutionError::InvalidSyscallArgs());
+        }
 
         let a3_record = rt.rw_traced(Register::A3, 0);
 

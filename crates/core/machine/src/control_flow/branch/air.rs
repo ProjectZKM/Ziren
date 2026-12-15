@@ -77,6 +77,9 @@ where
         builder
             .when(is_real.clone())
             .assert_word_eq(*local.frame.op_a_access.value(), local.frame.op_a_access.prev_value);
+        builder
+            .when(is_real.clone())
+            .assert_one(local.next_next_pc.reduce::<AB>() * local.next_next_pc_inv);
 
         {
             KoalaBearWordRangeChecker::<AB::F>::range_check(

@@ -68,6 +68,7 @@ Each address may be initialized and finalized once. Both chips enforce it the sa
 - The address is two 16-bit limbs, both range-checked. The high limb is at most `0x7F00`, and when it equals `0x7F00` the low limb is zero, so the limbs spell an integer below the field's order and every address has exactly one limb pair. The largest address, `0x7F000000`, is provable.
 - Consecutive rows are chained on a control bus (`MemoryGlobalInitControl` or `MemoryGlobalFinalizeControl`) carrying the index, the two address limbs and the valid flag, so a row compares against the limbs the row before it range-checked.
 - Each row asserts `prev_addr < addr` by a range check of the difference of the first differing limbs, less one; no assignment accepts a pair that is not strictly increasing.
+- A `MemoryGlobalInit` row holds a nonzero value only under a flag, kept in its unused `shard` column. The flag range-checks `addr[1] - 0x6B00` and `0x7AFF - addr[1]` to 16 bits, so it holds only at an address in the input region, `[0x6B000000, 0x7B000000)`. Every other address outside the program image, the registers, the heap and the stack's reserved region among them, starts at zero.
 
 A row is 18 columns (it was 152 when the address, the previous address and the value were held as bits).
 

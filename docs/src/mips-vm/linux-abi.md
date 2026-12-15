@@ -83,6 +83,7 @@ Used by the guest allocator to request memory pages.
 **Execution logic:**
 - `a0 == 0`: returns current heap pointer, increments heap by page-aligned size.
 - `a0 != 0`: returns `a0` (reuse existing mapping).
+- The mapping must end below `0x6B000000`, where the input region and then the stack begin; otherwise the call fails.
 
 **Page alignment in the AIR:**
 
@@ -108,8 +109,8 @@ mmap_size[3] = a1[3] + carry[1]
 
 Where `not_aligned = 1` when `page_offset != 0` (round up to next page). The carry bits handle byte overflow from the `+0x1000` addition. Page alignment (low 12 bits = 0) is structural: `byte0 = 0` and every term in `byte1` is a multiple of 16.
 
-Heap update uses bytewise `AddOperation` (4 x u8 + 3 carry bits):
-`new_heap = old_heap + mmap_size`.
+The end of the mapping uses bytewise `AddOperation` (4 x u8 + 3 carry bits):
+`end = start + mmap_size`, where `start` is the old heap pointer when `a0 == 0` (and `end` is the new one) and `a0` otherwise. LTU byte lookups show that the top bytes of `start`, `mmap_size` and `end` are below `0x6B`, so the sum does not wrap and the mapping ends below `0x6B000000`.
 
 ### SYS_BRK (4045): Program Break
 
@@ -120,7 +121,7 @@ Heap update uses bytewise `AddOperation` (4 x u8 + 3 carry bits):
 | **return** `v0` | 32-bit | `max(a0, current_brk)`. |
 | **output** `A3` | 32-bit | Always `0x00000000`. |
 
-AIR uses `GtColsBytes` (bytewise greater-than with complementary LTU lookups) to compare `a0` against the BRK register.
+AIR uses `GtColsBytes` (bytewise greater-than with complementary LTU lookups) to compare `a0` against the BRK register. An LTU byte lookup shows that the result's top byte is below `0x6B`, so the break stays below the input region.
 
 ### SYS_CLONE (4120): Process Clone (Simulated)
 

@@ -81,50 +81,58 @@ func HintSlice(data []byte) {
 // ReadHintVec reads a hint vector from the hint stream.
 // Reads two items: first a 4-byte LE length, then the actual data.
 func ReadHintVec() []byte {
-	// Read length prefix (4 bytes LE)
-	lenLen := SyscallHintLen()
-	lenBuf := make([]byte, ((lenLen+3)/4)*4)
-	SyscallHintRead(lenBuf, lenLen)
+	lenBuf := readHint()
+	if len(lenBuf) != 4 {
+		panic("hint vector length is not 4 bytes")
+	}
 	dataLen := int(lenBuf[0]) | int(lenBuf[1])<<8 | int(lenBuf[2])<<16 | int(lenBuf[3])<<24
-
-	// Read actual data
-	_ = SyscallHintLen() // advance to next item
-	capacity := (dataLen + 3) / 4 * 4
-	buf := make([]byte, capacity)
-	SyscallHintRead(buf, dataLen)
-	return buf[:dataLen]
+	data := readHint()
+	if len(data) != dataLen {
+		panic("hint vector length does not match its data")
+	}
+	return data
 }
 
 var PublicValuesHasher hash.Hash = sha256.New()
 var DeferredProofsDigest [8]uint32
 
-const EMBEDDED_RESERVED_INPUT_REGION_SIZE int = 1024 * 1024 * 1024
+// The input region, [INPUT_FLOOR, STACK_FLOOR): the 256 MiB below the stack's
+// 64 MiB under MAX_MEMORY. A proof allows a word to start at a nonzero value
+// only there, so every input is read there.
 const MAX_MEMORY int = 0x7f000000
+const STACK_FLOOR int = MAX_MEMORY - 0x04000000
+const INPUT_REGION_SIZE int = 0x10000000
+const INPUT_FLOOR int = STACK_FLOOR - INPUT_REGION_SIZE
 
-var RESERVED_INPUT_PTR int = MAX_MEMORY - EMBEDDED_RESERVED_INPUT_REGION_SIZE
+var RESERVED_INPUT_PTR int = INPUT_FLOOR
 
+// readReservedInput takes the next capacity bytes of the input region.
 func readReservedInput(capacity int) int {
 	addr := RESERVED_INPUT_PTR
-	if capacity < 0 {
-		panic("input region overflowed")
-	}
-	if addr < 0 || addr > MAX_MEMORY-capacity {
+	if capacity < 0 || addr < INPUT_FLOOR || addr > STACK_FLOOR-capacity {
 		panic("input region overflowed")
 	}
 	RESERVED_INPUT_PTR = addr + capacity
 	return addr
 }
 
-func Read[T any]() T {
+// readHint reads the next input into the input region. Its length comes from
+// the host, so it is checked against the region before anything is read.
+func readHint() []byte {
 	len := SyscallHintLen()
-	var value []byte
+	if len < 0 || len > INPUT_REGION_SIZE {
+		panic("input is longer than the input region")
+	}
 	capacity := (len + 3) / 4 * 4
 	addr := readReservedInput(capacity)
-	ptr := unsafe.Pointer(uintptr(addr))
-	value = unsafe.Slice((*byte)(ptr), capacity)
-	var result T
+	value := unsafe.Slice((*byte)(unsafe.Pointer(uintptr(addr))), capacity)
 	SyscallHintRead(value, len)
-	DeserializeData(value[0:len], &result)
+	return value[:len]
+}
+
+func Read[T any]() T {
+	var result T
+	DeserializeData(readHint(), &result)
 	return result
 }
 

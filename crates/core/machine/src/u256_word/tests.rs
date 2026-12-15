@@ -106,7 +106,7 @@ impl Guest {
 }
 
 /// The `x` slot of [`hinted_add_guest`], which no instruction touches before the call.
-const HINTED: u32 = SLOTS + 0x1_0000;
+const HINTED: u32 = zkm_core_executor::INPUT_FLOOR;
 
 /// The hint the guest reads into `x`: 5.
 fn hint() -> Vec<u8> {

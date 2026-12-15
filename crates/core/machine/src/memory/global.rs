@@ -10,7 +10,7 @@ use p3_field::{Field, PrimeCharacteristicRing, PrimeField32};
 use p3_matrix::dense::RowMajorMatrix;
 use p3_maybe_rayon::prelude::*;
 use zkm_core_executor::events::{ByteLookupMap, ByteRecord, MemoryInitializeFinalizeEvent};
-use zkm_core_executor::{ByteOpcode, ExecutionRecord, Program};
+use zkm_core_executor::{ByteOpcode, ExecutionRecord, Program, INPUT_FLOOR, STACK_FLOOR};
 use zkm_derive::AlignedBorrow;
 use zkm_pcs::{
     air::{AirLookup, LookupScope, MachineAir, ZKMAirBuilder},
@@ -27,6 +27,18 @@ use super::MemoryChipType;
 
 /// The high limb of the largest address, `0x7F000000`: the field's order less one.
 pub(crate) const TOP_ADDR_HI: u32 = 0x7F00;
+
+/// The high limbs of [`INPUT_FLOOR`] and [`STACK_FLOOR`]: an Initialize row may hold a
+/// nonzero value only at a high limb in `[INPUT_FLOOR_HI, STACK_FLOOR_HI)`.
+pub(crate) const INPUT_FLOOR_HI: u32 = INPUT_FLOOR >> 16;
+pub(crate) const STACK_FLOOR_HI: u32 = STACK_FLOOR >> 16;
+
+/// Whether an Initialize row of `event` holds its value under the flag that allows a
+/// nonzero value: only where the value is nonzero, which an honest run has only for
+/// input, read into `[INPUT_FLOOR, STACK_FLOOR)`.
+const fn may_hold_value(event: &MemoryInitializeFinalizeEvent) -> bool {
+    event.value != 0
+}
 
 /// The low and the high 16 bits of an address.
 const fn addr_limbs(addr: u32) -> [u32; 2] {
@@ -65,8 +77,10 @@ impl AddrComparison {
 
 /// The byte lookups one row emits, shared by `generate_dependencies` and the constraints so
 /// the two cannot drift: the value bytes in two pairs, both address limbs, the distance of the
-/// high limb from [`TOP_ADDR_HI`], and on a compared row the gap less one.
+/// high limb from [`TOP_ADDR_HI`], on a compared row the gap less one, and on an Initialize
+/// row that may hold a nonzero value the two distances that place it in the input region.
 fn row_blu_events(
+    kind: MemoryChipType,
     event: &MemoryInitializeFinalizeEvent,
     cmp: &AddrComparison,
     blu: &mut impl ByteRecord,
@@ -78,6 +92,10 @@ fn row_blu_events(
     blu.add_u16_range_check(TOP_ADDR_HI.wrapping_sub(hi) as u16);
     if cmp.is_comp {
         blu.add_u16_range_check(cmp.gap.wrapping_sub(1) as u16);
+    }
+    if kind == MemoryChipType::Initialize && may_hold_value(event) {
+        blu.add_u16_range_check(hi.wrapping_sub(INPUT_FLOOR_HI) as u16);
+        blu.add_u16_range_check((STACK_FLOOR_HI - 1).wrapping_sub(hi) as u16);
     }
 }
 
@@ -196,7 +214,7 @@ impl<F: PrimeField32> MachineAir<F> for MemoryGlobalChip {
                         first_prev_addr,
                         chunk * BLU_CHUNK_ROWS + offset,
                     );
-                    row_blu_events(event, &cmp, &mut blu);
+                    row_blu_events(self.kind, event, &cmp, &mut blu);
                 }
                 blu
             })
@@ -238,7 +256,7 @@ impl<F: PrimeField32> MachineAir<F> for MemoryGlobalChip {
                     event.addr
                 );
                 let cols: &mut MemoryInitCols<F> = row.borrow_mut();
-                cols.populate(event, &cmp, index);
+                cols.populate(self.kind, event, &cmp, index);
             },
         );
 
@@ -256,7 +274,10 @@ impl<F: PrimeField32> MachineAir<F> for MemoryGlobalChip {
 #[derive(PicusAnnotations, AlignedBorrow, Clone, Copy)]
 #[repr(C)]
 pub struct MemoryInitCols<T: Copy> {
-    /// The shard number of the memory access.
+    /// The shard number of the memory access. An Initialize row sends no shard, and holds
+    /// here instead whether its value may be nonzero: a flag that puts the address in the
+    /// input region, `[INPUT_FLOOR, STACK_FLOOR)`, by two range checks. Every other address
+    /// that is not in the program image starts at zero.
     pub shard: T,
 
     /// The timestamp of the memory access.
@@ -310,17 +331,21 @@ pub struct MemoryInitCols<T: Copy> {
 pub(crate) const NUM_MEMORY_INIT_COLS: usize = size_of::<MemoryInitCols<u8>>();
 
 impl<F: Field> MemoryInitCols<F> {
-    /// Fills the row of `event`, which stands at `index` in its table with the address
-    /// comparison `cmp`.
+    /// Fills the row of `event`, which stands at `index` in a table of `kind` with the
+    /// address comparison `cmp`.
     fn populate(
         &mut self,
+        kind: MemoryChipType,
         event: &MemoryInitializeFinalizeEvent,
         cmp: &AddrComparison,
         index: usize,
     ) {
         let [lo, hi] = addr_limbs(event.addr);
         let [prev_lo, prev_hi] = addr_limbs(cmp.prev_addr);
-        self.shard = F::from_u32(event.shard);
+        self.shard = match kind {
+            MemoryChipType::Initialize => F::from_bool(may_hold_value(event)),
+            MemoryChipType::Finalize => F::from_u32(event.shard),
+        };
         self.timestamp = F::from_u32(event.timestamp);
         self.addr = [F::from_u32(lo), F::from_u32(hi)];
         self.top_inv = (F::from_u32(TOP_ADDR_HI) - self.addr[1]).try_inverse().unwrap_or(F::ZERO);
@@ -443,6 +468,25 @@ where
 
         if self.kind == MemoryChipType::Initialize {
             builder.when(local.is_real).assert_eq(local.timestamp, AB::F::ONE);
+
+            let may_hold_value = local.shard;
+            builder.assert_bool(may_hold_value);
+            builder.when_not(local.is_real).assert_zero(may_hold_value);
+            for byte in local.value {
+                builder.when_not(may_hold_value).assert_zero(byte);
+            }
+            for distance in [
+                AB::Expr::from(addr_hi) - AB::Expr::from_u32(INPUT_FLOOR_HI),
+                AB::Expr::from_u32(STACK_FLOOR_HI - 1) - addr_hi,
+            ] {
+                builder.send_byte(
+                    AB::Expr::from_u8(ByteOpcode::U16Range as u8),
+                    distance,
+                    AB::Expr::ZERO,
+                    AB::Expr::ZERO,
+                    may_hold_value,
+                );
+            }
         }
     }
 }
@@ -552,7 +596,12 @@ mod tests {
             .collect::<Vec<_>>();
         let mut row = vec![F::ZERO; NUM_MEMORY_INIT_COLS];
         let cols: &mut MemoryInitCols<F> = row.as_mut_slice().borrow_mut();
-        cols.populate(&events[index], &AddrComparison::new(&events, first_prev_addr, index), index);
+        cols.populate(
+            MemoryChipType::Initialize,
+            &events[index],
+            &AddrComparison::new(&events, first_prev_addr, index),
+            index,
+        );
         row
     }
 
@@ -569,6 +618,65 @@ mod tests {
                 &[],
             )
         })
+    }
+
+    /// The values of the U16Range lookups an Initialize `row` sends.
+    fn u16_range_sends(row: &[F]) -> Vec<F> {
+        let chip = zkm_pcs::Chip::<F, _>::new(MemoryGlobalChip::new(MemoryChipType::Initialize));
+        chip.sends()
+            .iter()
+            .filter(|lookup| {
+                lookup.kind == LookupKind::Byte
+                    && lookup.multiplicity.apply::<F, F>(&[], row) != F::ZERO
+            })
+            .map(|lookup| lookup.values.iter().map(|v| v.apply::<F, F>(&[], row)).collect())
+            .filter(|values: &Vec<F>| values[0] == F::from_u8(ByteOpcode::U16Range as u8))
+            .map(|values| values[1])
+            .collect()
+    }
+
+    /// An Initialize row holds a nonzero value only under its flag, and the flag's range
+    /// checks hold only at an address in `[INPUT_FLOOR, STACK_FLOOR)`: not at the registers,
+    /// the heap, or the stack's reserved region.
+    #[test]
+    fn only_an_input_address_starts_at_a_nonzero_value() {
+        let holds = |row: &[F]| {
+            zkm_pcs::constraints_hold_on_row::<F, EF, _>(
+                &MemoryGlobalChip::new(MemoryChipType::Initialize),
+                row,
+                row,
+                &[],
+            )
+        };
+        let in_range =
+            |row: &[F]| u16_range_sends(row).iter().all(|v| v.as_canonical_u32() < 1 << 16);
+        let without_flag = |row: &[F]| {
+            let mut row = row.to_vec();
+            let cols: &mut MemoryInitCols<F> = row.as_mut_slice().borrow_mut();
+            cols.shard = F::ZERO;
+            row
+        };
+
+        for addr in [INPUT_FLOOR, INPUT_FLOOR + 0x10_0000, STACK_FLOOR - 4] {
+            let row = chain_row(&[addr], addr - 1, 0, 7);
+            assert!(holds(&row) && in_range(&row), "{addr:#x}");
+            assert!(!holds(&without_flag(&row)), "{addr:#x}");
+        }
+        for addr in [
+            4,
+            0x8C,
+            0x2000_0000,
+            INPUT_FLOOR - 4,
+            STACK_FLOOR,
+            STACK_FLOOR + 0x10_0000,
+            TOP_ADDR_HI << 16,
+        ] {
+            let row = chain_row(&[addr], addr - 1, 0, 7);
+            assert!(holds(&row) && !in_range(&row), "{addr:#x}");
+            assert!(!holds(&without_flag(&row)), "{addr:#x}");
+            let zero = chain_row(&[addr], addr - 1, 0, 0);
+            assert!(holds(&zero) && in_range(&zero), "{addr:#x}");
+        }
     }
 
     #[test]
@@ -606,7 +714,7 @@ mod tests {
     #[test]
     fn the_top_high_limb_holds_only_the_last_address() {
         let top = TOP_ADDR_HI << 16;
-        let last = chain_row(&[top - 4, top], 0, 1, 0x0403_0201);
+        let last = chain_row(&[top - 4, top], 0, 1, 0);
         assert!(holds_after(&last, |_| {}));
         for top_inv in [F::ZERO, F::ONE, F::from_u32(TOP_ADDR_HI).inverse()] {
             assert!(!holds_after(&last, |cols| {
