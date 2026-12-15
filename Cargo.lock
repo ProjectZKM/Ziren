@@ -6337,6 +6337,7 @@ dependencies = [
 name = "zkm-recursion-circuit"
 version = "2.2.0"
 dependencies = [
+ "bincode",
  "ff 0.13.1",
  "hashbrown 0.14.5",
  "itertools 0.13.0",
@@ -6357,6 +6358,7 @@ dependencies = [
  "rand 0.8.6",
  "rayon",
  "serde",
+ "serde_json",
  "test-artifacts",
  "tracing",
  "zkhash",

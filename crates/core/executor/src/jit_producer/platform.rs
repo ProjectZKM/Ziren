@@ -357,6 +357,14 @@ fn build(exec: &Executor<'_>) -> Built {
         "JitContext::height_left has too few slots for MipsAirId"
     );
     let program = &exec.program;
+    // Native jumping currently bypasses H2Carry::step. Keep interpreter snapshots
+    // authoritative until the native producer records the same stack operations.
+    if program.instructions.iter().any(|i| {
+        i.is_jump_instruction()
+            && (i.op_a == 31 || (i.opcode == crate::Opcode::Jump && i.op_b == 31))
+    }) {
+        return Built::Unavailable("register-31 calls require interpreter checkpoints".into());
+    }
     let mut instrs: Vec<DriverInstruction> =
         program.instructions.iter().map(to_driver_instruction).collect();
     // Branch/jump forms the delay-slot scheme cannot lower become trap sites

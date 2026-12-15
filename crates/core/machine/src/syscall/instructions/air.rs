@@ -51,6 +51,14 @@ where
         builder.assert_bool(local.is_real);
 
         self.eval_is_halt_syscall(builder, local);
+        builder.send(
+            zkm_pcs::air::AirLookup::new(
+                vec![local.frame.shard.into(), clk_from_r_type_frame::<AB>(&local.frame)],
+                local.is_halt.into(),
+                zkm_pcs::LookupKind::ReturnHalt,
+            ),
+            LookupScope::Local,
+        );
 
         crate::frame::eval_r_type_frame(
             builder,

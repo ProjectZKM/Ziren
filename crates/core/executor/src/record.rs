@@ -23,6 +23,8 @@ use crate::{
 /// The trace of the execution is represented as a list of "events" that occur every cycle.
 #[derive(Clone, Debug, Serialize, Deserialize, Default)]
 pub struct ExecutionRecord {
+    /// Register-31 call stack just before this segment.
+    pub h2_start: crate::H2Carry,
     /// The program.
     pub program: Arc<Program>,
     /// A trace of the CPU events which get emitted during execution.

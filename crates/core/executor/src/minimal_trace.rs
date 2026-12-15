@@ -129,6 +129,8 @@ fn de_mem_reads<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Arc<Vec<MemVal
 /// Follows the MIPS register layout and Ziren's existing `JitContext` shape.
 #[derive(Default, Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct TraceChunk {
+    /// Register-31 call stack just before this segment.
+    pub h2_start: crate::H2Carry,
     /// Shard index — preserved so a parallel collector can resort outputs.
     pub shard_index: u32,
     /// The closed shard's per-chip height classes, hashed: `ilog2(next_pow2(
@@ -252,6 +254,8 @@ pub struct TraceChunk {
 /// interpreter and the native producer take it at the same instruction.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ReplayCheckpoint {
+    /// Register-31 call stack just before this segment.
+    pub h2_start: crate::H2Carry,
     /// Global clock: instructions executed before this point.
     pub global_clk: u64,
     /// The shard-local clock.
@@ -298,6 +302,7 @@ impl TraceChunk {
     #[must_use]
     pub fn empty(shard_index: u32, pc_start: u32, clk_start: u64) -> Self {
         Self {
+            h2_start: Default::default(),
             shard_index,
             shape_fingerprint: 0,
             shape_classes: Vec::new(),

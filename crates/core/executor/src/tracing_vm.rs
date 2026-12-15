@@ -113,6 +113,7 @@ impl<'a> TracingVM<'a> {
     ) -> Result<(), ExecutionError> {
         use crate::events::MemoryRecord;
         let mut state = ExecutionState::new(chunk.pc_start, chunk.pc_start.wrapping_add(4));
+        state.h2 = chunk.h2_start.clone();
         state.global_clk = chunk.clk_start;
         if chunk.current_shard != 0 {
             state.current_shard = chunk.current_shard;
@@ -311,6 +312,7 @@ fn set_chunk_public_values(
     if record.cpu_events.is_empty() {
         return;
     }
+    record.h2_start = chunk.h2_start.clone();
     let first_pc = record.cpu_events[0].pc;
     let first_next_pc = record.cpu_events[0].next_pc;
     let last = record.cpu_events.last().unwrap();
@@ -392,6 +394,7 @@ fn replay_piece(
         Some(c) => ExecutionState::new(c.pc, c.next_pc),
         None => ExecutionState::new(chunk.pc_start, chunk.pc_start.wrapping_add(4)),
     };
+    state.h2 = start.map_or(&chunk.h2_start, |c| &c.h2_start).clone();
     state.global_clk = start.map_or(chunk.clk_start, |c| c.global_clk);
     state.clk = start.map_or(0, |c| c.clk);
     if chunk.current_shard != 0 {
@@ -947,6 +950,13 @@ mod tests {
         let trace = MinimalTrace { chunks, ..Default::default() };
         let records_b = drive_tracing_vm_parallel(Arc::new(program), opts, &trace).expect("replay");
 
+        let snapshots = |records: &[crate::ExecutionRecord]| {
+            records.iter().filter(|r| !r.cpu_events.is_empty())
+                .map(|r| (r.public_values.execution_shard, r.h2_start.clone()))
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(snapshots(&records_a), snapshots(&records_b));
+
         let sum = |rs: &[crate::ExecutionRecord], f: fn(&crate::ExecutionRecord) -> usize| {
             rs.iter().map(f).sum::<usize>()
         };
@@ -1348,6 +1358,7 @@ mod tests {
             };
         }
         let mut out = fields!(
+            h2_start,
             cpu_events,
             add_sub_events,
             add_sub_imm_events,
@@ -1859,6 +1870,7 @@ mod tests {
             .map(|_| crate::minimal_trace::MemValue { value: 0, timestamp: 0, shard: 0 })
             .collect();
         let chunk = TraceChunk {
+            h2_start: Default::default(),
             input_stream_slice: None,
             shard_index: 0,
             shape_fingerprint: 0,
@@ -1929,6 +1941,7 @@ mod tests {
 
         let mut vm = TracingVM::new(program.clone(), opts, &mut record);
         let chunk = TraceChunk {
+            h2_start: Default::default(),
             input_stream_slice: None,
             shard_index: 0,
             shape_fingerprint: 0,

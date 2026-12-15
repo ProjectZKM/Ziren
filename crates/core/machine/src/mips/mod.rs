@@ -253,11 +253,14 @@ impl<F: PrimeField32> MipsAir<F> {
     ///
     /// A last shard that also takes the global memory events of a short
     /// execution is in the family of every chip.
-    pub const fn global_families() -> [&'static [&'static str]; 3] {
+    pub const fn global_families() -> [&'static [&'static str]; 5] {
         [
             &["MemoryLocal", "SyscallCore", "SyscallPrecompile"],
             &["MemoryGlobalFinalize", "MemoryGlobalInit"],
             &["MemoryImage", "MemoryLocal", "SyscallCore", "SyscallPrecompile"],
+            // The H2 order and frame lookups commit Jump in the global round.
+            &["Jump", "MemoryLocal", "SyscallCore", "SyscallPrecompile"],
+            &["Jump", "MemoryImage", "MemoryLocal", "SyscallCore", "SyscallPrecompile"],
         ]
     }
 
@@ -678,6 +681,7 @@ pub mod tests {
     }
 
     #[test]
+    #[ignore = "explicitly regenerates the checked-in executor costs"]
     fn write_core_air_costs() {
         let costs = MipsAir::<KoalaBear>::costs();
         println!("{costs:?}");
@@ -1085,11 +1089,26 @@ pub mod tests {
         setup_logger();
         let instructions = vec![
             Instruction::new(Opcode::ADD, 31, 0, 0, false, true),
-            Instruction::new(Opcode::Jumpi, 31, 100, 0, true, true),
+            Instruction::new(Opcode::Jumpi, 31, 12, 0, true, true),
             Instruction::new(Opcode::ADD, 0, 0, 0, false, true),
+            Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false), // HALT with a live call
         ];
         let program = Program::new(instructions, 0, 0);
         run_test::<CpuProver<_, _>>(program).unwrap();
+    }
+
+    /// Exercise the deferred global proof as well as the local Jump constraints.
+    #[test]
+    fn h2_bundled_guest_multishard_core_proof() {
+        let elf = std::fs::read(concat!(
+            env!("CARGO_MANIFEST_DIR"), "/../../prover/elf/mipsel-zkm-zkvm-elf"
+        )).unwrap();
+        let mut stdin = ZKMStdin::new();
+        stdin.write(&500u32);
+        let (proof, machine, vk) = prove_raw_heights(Program::from(&elf).unwrap(), 1024, stdin);
+        assert!(proof.shard_proofs.iter().filter(|s| s.contains_execution()).count() > 1);
+        assert!(!proof.global_proofs.is_empty());
+        assert_eq!(verify_to_string(&machine, &vk, &proof), "OK");
     }
 
     #[test]
