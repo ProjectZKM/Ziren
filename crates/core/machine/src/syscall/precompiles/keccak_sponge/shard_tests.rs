@@ -157,6 +157,7 @@ fn calls_of_different_shards_at_one_clock_cannot_swap_digests() {
     }
     let (permuted_a, permuted_b) =
         (control(&mut control_rows[a]).recv_state, control(&mut control_rows[b]).recv_state);
+    assert_ne!(permuted_a, permuted_b);
     for (i, permuted) in [(a, permuted_b), (b, permuted_a)] {
         let cols = control(&mut control_rows[i]);
         cols.recv_state = permuted;
