@@ -201,3 +201,106 @@ where
         );
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use core::borrow::BorrowMut;
+
+    use p3_field::PrimeCharacteristicRing;
+    use p3_koala_bear::KoalaBear;
+    use zkm_core_executor::ZKMContext;
+    use zkm_pcs::{
+        koala_bear_poseidon2::KoalaBearPoseidon2, CpuProver, MachineProver, ZKMCoreOpts,
+    };
+
+    use super::MemoryProgramMultCols;
+    use crate::{
+        mips::MipsAir,
+        programs::tests::fibonacci_program,
+        utils::{
+            fibonacci_stdin, multi_shard_opts, prove_edited, prove_with_context, verify_core_proof,
+            RawTraces,
+        },
+    };
+
+    fn prover() -> CpuProver<KoalaBearPoseidon2, MipsAir<KoalaBear>> {
+        CpuProver::new(MipsAir::machine(KoalaBearPoseidon2::new()))
+    }
+
+    /// Whether the honest verifier accepts fibonacci proven under `opts`, in
+    /// at least `shards` shards, with its MemoryProgram multiplicities set by
+    /// `edit`.
+    fn verifies_with_image_sent(
+        opts: ZKMCoreOpts,
+        shards: usize,
+        edit: impl FnOnce(&mut [RawTraces]),
+    ) -> bool {
+        let program = fibonacci_program();
+        let proof = prove_edited(
+            &prover(),
+            &program,
+            &fibonacci_stdin(),
+            opts,
+            |shards, _| edit(shards),
+            |_, global| global.clone(),
+            1,
+        );
+        assert!(proof.shard_proofs.len() >= shards, "{} shards", proof.shard_proofs.len());
+        verify_core_proof(&program, &proof).is_ok()
+    }
+
+    fn set_multiplicities(trace: &mut RawTraces, rows: usize, multiplicity: KoalaBear) {
+        let trace = trace.get_mut("MemoryProgram").unwrap();
+        let width = trace.width;
+        for row in trace.values.chunks_mut(width).take(rows) {
+            let cols: &mut MemoryProgramMultCols<KoalaBear> = row.borrow_mut();
+            cols.multiplicity = multiplicity;
+        }
+    }
+
+    /// The first shard sends the program image to the memory bus once; a first
+    /// shard that withholds it is rejected.
+    #[test]
+    fn the_first_shard_must_send_the_image() {
+        let rows = fibonacci_program().image.len();
+        assert!(!verifies_with_image_sent(ZKMCoreOpts::default(), 1, |shards| {
+            set_multiplicities(&mut shards[0], rows, KoalaBear::ZERO)
+        }));
+    }
+
+    /// A later shard that sends the image a second time is rejected.
+    #[test]
+    fn a_later_shard_must_not_send_the_image() {
+        let rows = fibonacci_program().image.len();
+        assert!(!verifies_with_image_sent(multi_shard_opts(), 2, |shards| {
+            set_multiplicities(&mut shards[1], rows, KoalaBear::ONE)
+        }));
+    }
+
+    /// A proof made over an altered image is rejected by the honest key, even
+    /// with the honest preprocessed commitment put in the proving key so the
+    /// transcripts agree.
+    #[test]
+    fn a_proof_over_an_altered_image_is_rejected() {
+        let program = fibonacci_program();
+        let mut altered = program.clone();
+        let (&addr, &word) = altered.image.iter().next_back().unwrap();
+        altered.image.insert(addr, word ^ 1);
+
+        let machine = MipsAir::machine(KoalaBearPoseidon2::new());
+        let (_, vk) = machine.setup(&program);
+        let prover = prover();
+        let (mut pk, _) = prover.setup(&altered);
+        pk.commit = vk.commit.clone();
+        let (proof, _, _) = prove_with_context::<KoalaBearPoseidon2, _>(
+            &prover,
+            &pk,
+            altered,
+            &fibonacci_stdin(),
+            ZKMCoreOpts::default(),
+            ZKMContext::default(),
+        )
+        .unwrap();
+        assert!(verify_core_proof(&program, &proof).is_err());
+    }
+}

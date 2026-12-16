@@ -36,7 +36,7 @@ pub(crate) const STACK_GUARD_HI: u32 = STACK_GUARD_FLOOR >> 16;
 
 /// Whether an Initialize row of `event` holds its value under the flag that allows a
 /// nonzero value: only where the value is nonzero, which an honest run has only for
-/// input, read into `[INPUT_FLOOR, STACK_FLOOR)`.
+/// input, read into `[INPUT_FLOOR, STACK_GUARD_FLOOR)`.
 const fn may_hold_value(event: &MemoryInitializeFinalizeEvent) -> bool {
     event.value != 0
 }
@@ -284,7 +284,7 @@ impl<F: PrimeField32> MachineAir<F> for MemoryGlobalChip {
 pub struct MemoryInitCols<T: Copy> {
     /// The shard number of the memory access. An Initialize row sends no shard, and holds
     /// here instead whether its value may be nonzero: a flag that puts the address in the
-    /// input region, `[INPUT_FLOOR, STACK_FLOOR)`, by two range checks. Every other address
+    /// input region, `[INPUT_FLOOR, STACK_GUARD_FLOOR)`, by two range checks. Every other address
     /// that is not in the program image starts at zero.
     pub shard: T,
 
@@ -809,5 +809,410 @@ mod tests {
         assert!(addrs.windows(2).any(|pair| pair == [first, second]), "initialized: {addrs:x?}");
 
         crate::utils::run_test::<zkm_pcs::CpuProver<_, _>>(program).unwrap();
+    }
+
+    /// Rows appended after the last honest row of each memory table, proven and
+    /// checked by the honest verifier. MemoryGlobalInit and MemoryGlobalFinalize
+    /// list their addresses in increasing order as pairs of 16-bit limbs chained
+    /// over a control bus. A prover that wants an address in a table twice, or a
+    /// value that is not a word of bytes, appends one Initialize row and one
+    /// Finalize row of the same address and value, which close on the global
+    /// bus by themselves. Each row is completed the way the constraints ask: the
+    /// chain columns from the row before it, the Byte table multiplicities of
+    /// the range lookups it sends, and the public values of the last address
+    /// and of the row count. The appended address is outside the input region,
+    /// so it starts at zero: a pair with canonical limbs and a zero value
+    /// therefore verifies, and a forged pair is rejected at the check its test
+    /// names.
+    mod appended_rows {
+        use p3_field::PrimeField32;
+        use zkm_pcs::MachineProver;
+
+        use super::*;
+        use crate::utils::{
+            fibonacci_stdin, prove_edited, rejection, verify_core_proof, RawTraces,
+        };
+
+        const TABLES: [(&str, MemoryChipType); 2] = [
+            ("MemoryGlobalInit", MemoryChipType::Initialize),
+            ("MemoryGlobalFinalize", MemoryChipType::Finalize),
+        ];
+
+        /// The field's order.
+        const P: u32 = 0x7F00_0001;
+
+        /// What the verifier's rejection names for a row that breaks a
+        /// constraint, and for a shard whose lookups do not balance.
+        const BY_CONSTRAINTS: &str = "zerocheck";
+        const BY_LOOKUPS: &str = "LogUp-GKR";
+
+        /// Options that put the memory events of fibonacci in two shards of
+        /// their own: the Initialize rows and the first Finalize rows in one,
+        /// the other Finalize rows in the next, which has no Initialize row.
+        fn two_memory_shards() -> ZKMCoreOpts {
+            let mut opts = ZKMCoreOpts::default();
+            opts.split_opts.memory = 1 << 13;
+            opts.split_opts.combine_memory_threshold = 0;
+            opts
+        }
+
+        fn cols(row: &[F]) -> &MemoryInitCols<F> {
+            row.borrow()
+        }
+
+        /// The limbs of the integer `addr`, which need not be an address.
+        fn limbs_of(addr: u32) -> [F; 2] {
+            [F::from_u32(addr & 0xffff), F::from_u32(addr >> 16)]
+        }
+
+        fn bytes(value: [u32; 4]) -> [F; 4] {
+            value.map(F::from_u32)
+        }
+
+        /// The rows of a memory table before its padding.
+        fn real_rows(trace: &RowMajorMatrix<F>) -> usize {
+            trace.values.chunks(trace.width).take_while(|row| cols(row).is_real == F::ONE).count()
+        }
+
+        /// The shards with rows in the table `name`, in order.
+        fn shards_with(shards: &[RawTraces], name: &str) -> Vec<usize> {
+            (0..shards.len()).filter(|&i| shards[i].contains_key(name)).collect()
+        }
+
+        /// The last address of both memory tables, which end at the same one.
+        fn last_addr(shards: &[RawTraces]) -> u32 {
+            let last = TABLES.map(|(name, _)| {
+                let trace = &shards[*shards_with(shards, name).last().unwrap()][name];
+                let row = real_rows(trace) - 1;
+                let row = cols(&trace.values[row * trace.width..(row + 1) * trace.width]);
+                row.addr[0].as_canonical_u32() + (row.addr[1].as_canonical_u32() << 16)
+            });
+            assert_eq!(last[0], last[1], "the two memory tables end at different addresses");
+            last[0]
+        }
+
+        /// Adds `count` to the Byte table multiplicities of the range lookups
+        /// the chip of `kind` sends on `row`, for the tuples the table holds.
+        fn count_range_lookups(
+            byte: &mut RowMajorMatrix<F>,
+            kind: MemoryChipType,
+            row: &[F],
+            count: F,
+        ) {
+            let chip = zkm_pcs::Chip::<F, _>::new(MemoryGlobalChip::new(kind));
+            for lookup in chip.sends().iter().filter(|lookup| lookup.kind == LookupKind::Byte) {
+                let multiplicity = lookup.multiplicity.apply::<F, F>(&[], row);
+                let v: Vec<u32> = lookup
+                    .values
+                    .iter()
+                    .map(|value| value.apply::<F, F>(&[], row).as_canonical_u32())
+                    .collect();
+                let table_row = if v[0] == ByteOpcode::U8Range as u32 {
+                    (v[1] == 0 && v[2] == 0 && v[3] < 256 && v[4] < 256)
+                        .then_some((v[3] << 8) + v[4])
+                } else {
+                    assert_eq!(v[0], ByteOpcode::U16Range as u32, "a memory row sends ranges");
+                    (v[1] < 1 << 16 && v[2..] == [0, 0, 0]).then_some(v[1])
+                };
+                if let Some(table_row) = table_row {
+                    let byte_row: &mut crate::bytes::columns::ByteMultCols<F> =
+                        byte.row_mut(table_row as usize).borrow_mut();
+                    byte_row.multiplicities[v[0] as usize] += multiplicity * count;
+                }
+            }
+        }
+
+        /// The 32 public value elements whose two sums are `limbs`: the bits of
+        /// a limb below `2^16`, and otherwise the limb whole in the lowest
+        /// element of its half.
+        fn limb_elements(limbs: [F; 2]) -> [u32; 32] {
+            let mut elements = [0; 32];
+            for (half, limb) in elements.chunks_mut(16).zip(limbs) {
+                let limb = limb.as_canonical_u32();
+                if limb < 1 << 16 {
+                    for (i, bit) in half.iter_mut().enumerate() {
+                        *bit = (limb >> i) & 1;
+                    }
+                } else {
+                    half[0] = limb;
+                }
+            }
+            elements
+        }
+
+        /// Appends a row of address `addr` and value `value` to the table
+        /// `name`, after the last row of the last shard with rows of it,
+        /// completed as a compared row of the chain, then edited by `forge`.
+        /// The Byte table counts the range lookups it sends, and the public
+        /// values name its address as the table's last and count the row.
+        fn append_row(
+            shards: &mut [RawTraces],
+            records: &mut [ExecutionRecord],
+            (name, kind): (&str, MemoryChipType),
+            addr: [F; 2],
+            value: [F; 4],
+            forge: &impl Fn(&mut MemoryInitCols<F>),
+        ) {
+            let shard = *shards_with(shards, name).last().unwrap();
+            let trace = shards[shard].get_mut(name).unwrap();
+            let width = trace.width;
+            let rows = real_rows(trace);
+            if rows * width == trace.values.len() {
+                trace.values.resize((rows + 32) * width, F::ZERO);
+            }
+            let last = *cols(&trace.values[(rows - 1) * width..rows * width]);
+            let row = &mut trace.values[rows * width..(rows + 1) * width];
+            let new: &mut MemoryInitCols<F> = row.borrow_mut();
+            new.shard = F::ZERO;
+            new.timestamp = F::from_bool(kind == MemoryChipType::Initialize);
+            new.addr = addr;
+            new.top_inv = (F::from_u32(TOP_ADDR_HI) - addr[1]).try_inverse().unwrap_or(F::ZERO);
+            new.guard_inv =
+                (F::from_u32(STACK_GUARD_HI) - addr[1]).try_inverse().unwrap_or(F::ZERO);
+            new.index = last.index + F::ONE;
+            new.prev_addr = last.addr;
+            new.prev_valid = last.is_comp;
+            new.hi_differs = F::from_bool(addr[1] != last.addr[1]);
+            new.gap = if addr[1] != last.addr[1] {
+                addr[1] - last.addr[1]
+            } else {
+                addr[0] - last.addr[0]
+            };
+            new.value = value;
+            new.is_real = F::ONE;
+            new.is_comp = F::ONE;
+            new.zero_inv = (new.index + last.addr[0] + last.addr[1]).inverse();
+            forge(new);
+            let last_elements = limb_elements(new.addr);
+            let row = row.to_vec();
+            count_range_lookups(shards[shard].get_mut("Byte").unwrap(), kind, &row, F::ONE);
+
+            let counted =
+                MemoryInitializeFinalizeEvent { addr: 0, value: 0, shard: 0, timestamp: 0 };
+            for (i, record) in records.iter_mut().enumerate().skip(shard) {
+                let pv = &mut record.public_values;
+                let (events, previous, last) = match kind {
+                    MemoryChipType::Initialize => (
+                        &mut record.global_memory_initialize_events,
+                        &mut pv.previous_init_addr_bits,
+                        &mut pv.last_init_addr_bits,
+                    ),
+                    MemoryChipType::Finalize => (
+                        &mut record.global_memory_finalize_events,
+                        &mut pv.previous_finalize_addr_bits,
+                        &mut pv.last_finalize_addr_bits,
+                    ),
+                };
+                *last = last_elements;
+                if i == shard {
+                    events.push(counted);
+                } else {
+                    *previous = last_elements;
+                }
+            }
+        }
+
+        /// [`append_row`] to both memory tables.
+        fn append_pair(
+            shards: &mut [RawTraces],
+            records: &mut [ExecutionRecord],
+            addr: [F; 2],
+            value: [F; 4],
+            forge: impl Fn(&mut MemoryInitCols<F>),
+        ) {
+            for table in TABLES {
+                append_row(shards, records, table, addr, value, &forge);
+            }
+        }
+
+        /// The honest verifier's result on fibonacci in two memory shards,
+        /// proven after `edit` changed the shards' traces and records, with
+        /// the rejection named by [`rejection`].
+        fn verify_edited(
+            edit: impl FnOnce(&mut [RawTraces], &mut [ExecutionRecord]),
+        ) -> Result<(), String> {
+            let program = crate::programs::tests::fibonacci_program();
+            let prover = zkm_pcs::CpuProver::new(MipsAir::machine(KoalaBearPoseidon2::new()));
+            let proof = prove_edited(
+                &prover,
+                &program,
+                &fibonacci_stdin(),
+                two_memory_shards(),
+                edit,
+                |_, global| global.clone(),
+                1,
+            );
+            verify_core_proof(&program, &proof).map_err(|e| rejection(&e))
+        }
+
+        fn assert_rejected(res: Result<(), String>, check: &str, case: &str) {
+            match res {
+                Err(reason) => {
+                    assert!(reason.contains(check), "{case}: expected {check}: {reason}")
+                }
+                Ok(()) => panic!("{case}: verified"),
+            }
+        }
+
+        /// An appended pair with canonical limbs and a zero value verifies.
+        /// The program's last address is one word below `0x7F000000`, whose
+        /// high limb is the top one and whose low limb is zero, so that address
+        /// is the one a table can still take. The Initialize row goes in a
+        /// shard before the last, whose public values pass its address on
+        /// unchanged.
+        #[test]
+        fn a_canonical_pair_verifies() {
+            let res = verify_edited(|shards, records| {
+                let [init, finalize] = TABLES.map(|(name, _)| shards_with(shards, name));
+                assert!(finalize.len() >= 2, "the Finalize rows are in one shard");
+                assert!(init.last() < finalize.last(), "every memory shard has Initialize rows");
+                assert_eq!(last_addr(shards) + 4, TOP_ADDR_HI << 16);
+                append_pair(shards, records, limbs_of(TOP_ADDR_HI << 16), bytes([0; 4]), |_| {});
+            });
+            assert_eq!(res, Ok(()));
+        }
+
+        /// A second limb pair for an address a table already holds. The
+        /// integers the forged limbs spell are above every address, so the rows
+        /// compare as increasing, and the field element they send to the global
+        /// bus is the address of an honest row:
+        ///
+        /// * the address plus the field's order: the high limb is the top one
+        ///   and the low limb is not zero;
+        /// * the address plus twice the order: the high limb is above the top
+        ///   one;
+        /// * a high limb of minus one, which names the last honest address: the
+        ///   limb is not a 16-bit integer, and neither is its distance to the
+        ///   limb before.
+        #[test]
+        fn aliased_address_limbs_are_rejected() {
+            for case in 0..3 {
+                let res = verify_edited(|shards, records| {
+                    let init =
+                        &shards[shards_with(shards, "MemoryGlobalInit")[0]]["MemoryGlobalInit"];
+                    let second = cols(&init.values[init.width..2 * init.width]);
+                    let held = second.addr[0].as_canonical_u32()
+                        + (second.addr[1].as_canonical_u32() << 16);
+                    assert!(held > 0 && held < 1 << 16, "the second address is a register's");
+                    let last = last_addr(shards);
+                    let alias = match case {
+                        0 => limbs_of(held + P),
+                        1 => limbs_of(held + 2 * P),
+                        _ => [F::from_u32((last & 0xffff) - 1), -F::ONE],
+                    };
+                    let named = alias[0] + alias[1] * F::from_u32(1 << 16);
+                    assert_eq!(named, F::from_u32(if case < 2 { held } else { last }));
+                    append_pair(shards, records, alias, bytes([0; 4]), |_| {});
+                });
+                let check = if case == 0 { BY_CONSTRAINTS } else { BY_LOOKUPS };
+                assert_rejected(res, check, &format!("limb pair {case} of a held address"));
+            }
+        }
+
+        /// An appended pair that does not increase the address: the last
+        /// address again, the address one word below it, and the address one
+        /// high limb below it with `hi_differs` set. The gap is zero or wraps
+        /// below zero, so the gap less one is in no row of the range table.
+        #[test]
+        fn an_address_that_does_not_increase_is_rejected() {
+            for case in 0..3 {
+                let res = verify_edited(|shards, records| {
+                    let last = last_addr(shards);
+                    assert!(last & 0xffff >= 4 && last >> 16 >= 1);
+                    let addr = [last, last - 4, last - (1 << 16)][case];
+                    append_pair(shards, records, limbs_of(addr), bytes([0; 4]), |row| {
+                        assert_eq!(row.hi_differs, F::from_bool(case == 2));
+                    });
+                });
+                assert_rejected(res, BY_LOOKUPS, &format!("address {case} that does not increase"));
+            }
+        }
+
+        /// An appended pair at the largest address whose first value limb is
+        /// 256.
+        #[test]
+        fn a_value_limb_past_a_byte_is_rejected() {
+            let res = verify_edited(|shards, records| {
+                append_pair(
+                    shards,
+                    records,
+                    limbs_of(TOP_ADDR_HI << 16),
+                    bytes([256, 0, 0, 0]),
+                    |_| {},
+                );
+            });
+            assert_rejected(res, BY_LOOKUPS, "a value limb past a byte");
+        }
+
+        /// An appended pair that does not compare, with a value that is not
+        /// zero: a row may skip the comparison only at index zero after a zero
+        /// address, with address and value zero. In the first case the pair
+        /// repeats the last address and a canonical compared pair at the
+        /// largest address follows it, so the public values still receive
+        /// `is_comp = 1` from the last row and the row's constraints alone
+        /// reject; in the second the forged pair is at the largest address and
+        /// is the last row, and the control bus does not balance either.
+        #[test]
+        fn a_row_that_skips_the_comparison_is_rejected() {
+            for followed in [true, false] {
+                let res = verify_edited(|shards, records| {
+                    let top = limbs_of(TOP_ADDR_HI << 16);
+                    let addr = if followed { limbs_of(last_addr(shards)) } else { top };
+                    append_pair(shards, records, addr, bytes([9, 0, 0, 0]), |row| {
+                        row.is_comp = F::ZERO;
+                        row.zero_inv = F::ZERO;
+                    });
+                    if followed {
+                        append_pair(shards, records, top, bytes([0; 4]), |row| {
+                            assert_eq!(row.prev_valid, F::ZERO);
+                        });
+                    }
+                });
+                let check = if followed { BY_CONSTRAINTS } else { BY_LOOKUPS };
+                assert_rejected(res, check, &format!("comparison skipped, followed {followed}"));
+            }
+        }
+
+        /// The first Finalize row of the second memory shard takes the address
+        /// one word below the one the public values send it as its previous
+        /// address, with the rest of the row and the Byte table following. With
+        /// the shard's public values edited to send that address, the shards
+        /// verify: what rejects that statement is the equality of a shard's
+        /// previous address with the last address of the shard before it, which
+        /// the verifier of an execution checks over the shards. With the honest
+        /// public values the control bus of the shard does not balance.
+        #[test]
+        fn a_chain_broken_across_shards_is_rejected() {
+            let (name, kind) = TABLES[1];
+            for statement_follows in [true, false] {
+                let res = verify_edited(|shards, records| {
+                    let shard = shards_with(shards, name)[1];
+                    let trace = shards[shard].get_mut(name).unwrap();
+                    let width = trace.width;
+                    let honest = trace.values[..width].to_vec();
+                    let first: &mut MemoryInitCols<F> = trace.values[..width].borrow_mut();
+                    assert!(first.is_comp == F::ONE && first.index == F::ZERO);
+                    assert!(
+                        first.hi_differs == F::ZERO && first.prev_addr[0].as_canonical_u32() >= 4
+                    );
+                    first.prev_addr[0] -= F::from_u32(4);
+                    first.gap += F::from_u32(4);
+                    first.zero_inv = (first.prev_addr[0] + first.prev_addr[1]).inverse();
+                    let previous = limb_elements(first.prev_addr);
+                    let forged = trace.values[..width].to_vec();
+                    let byte = shards[shard].get_mut("Byte").unwrap();
+                    count_range_lookups(byte, kind, &honest, -F::ONE);
+                    count_range_lookups(byte, kind, &forged, F::ONE);
+                    if statement_follows {
+                        records[shard].public_values.previous_finalize_addr_bits = previous;
+                    }
+                });
+                if statement_follows {
+                    assert_eq!(res, Ok(()), "the shards of the edited statement");
+                } else {
+                    assert_rejected(res, BY_LOOKUPS, "a chain broken under the honest statement");
+                }
+            }
+        }
     }
 }

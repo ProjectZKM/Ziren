@@ -447,4 +447,52 @@ mod tests {
 
         RowMajorMatrix::new(values, NUM_MEMORY_LOCAL_INIT_COLS)
     }
+
+    /// Whether the honest verifier accepts fibonacci, cut into several shards,
+    /// with its MemoryLocal traces edited by `edit`.
+    fn verifies_with_local_rows(edit: impl FnOnce(&mut [crate::utils::RawTraces])) -> bool {
+        use zkm_pcs::MachineProver;
+        let program = crate::programs::tests::fibonacci_program();
+        let prover = zkm_pcs::CpuProver::new(MipsAir::machine(KoalaBearPoseidon2::new()));
+        let proof = crate::utils::prove_edited(
+            &prover,
+            &program,
+            &crate::utils::fibonacci_stdin(),
+            crate::utils::multi_shard_opts(),
+            |shards, _| edit(shards),
+            |_, global| global.clone(),
+            1,
+        );
+        assert!(proof.shard_proofs.len() >= 2, "{} shards", proof.shard_proofs.len());
+        crate::utils::verify_core_proof(&program, &proof).is_ok()
+    }
+
+    /// A final value that a shard sends to the global memory bus off by one
+    /// is rejected.
+    #[test]
+    fn a_final_value_off_by_one_is_rejected() {
+        use core::borrow::BorrowMut;
+        use p3_field::PrimeCharacteristicRing;
+        assert!(!verifies_with_local_rows(|shards| {
+            let trace = shards[0].get_mut("MemoryLocal").unwrap();
+            let width = core::mem::size_of::<super::SingleMemoryLocal<u8>>();
+            let entry: &mut super::SingleMemoryLocal<KoalaBear> =
+                trace.values[..width].borrow_mut();
+            entry.final_value[0] += KoalaBear::ONE;
+        }));
+    }
+
+    /// Two shards that exchange their first local-memory rows leave the global
+    /// bus balanced, since its multiset of messages is the same, but not each
+    /// shard's local bus, so the proof is rejected.
+    #[test]
+    fn local_memory_rows_swapped_across_shards_are_rejected() {
+        assert!(!verifies_with_local_rows(|shards| {
+            let (first, rest) = shards.split_at_mut(1);
+            let a = first[0].get_mut("MemoryLocal").unwrap();
+            let b = rest[0].get_mut("MemoryLocal").unwrap();
+            let width = a.width;
+            a.values[..width].swap_with_slice(&mut b.values[..width]);
+        }));
+    }
 }
