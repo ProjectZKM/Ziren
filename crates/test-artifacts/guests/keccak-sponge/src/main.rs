@@ -9,4 +9,6 @@ pub fn main() {
         let mut state = [1u8; 100];
         keccak256(&mut state);
     }
+    let long = [2u8; 300];
+    keccak256(&long);
 }

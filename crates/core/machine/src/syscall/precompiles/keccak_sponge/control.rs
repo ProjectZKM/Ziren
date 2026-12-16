@@ -12,6 +12,9 @@
 //!   * receive the syscall once (`is_first_block`);
 //!   * read this block's `rate` input words + (first block) the input length;
 //!   * absorb: `xored[w] = original_state[w] XOR input[w]` over the rate;
+//!   * both buses key a call by `(shard, clk)`: only the first block receives the syscall, so the
+//!     buses carry its shard to the other blocks, whose memory accesses are dated by it, and the
+//!     clock alone restarts in every shard;
 //!   * **bus P**: SEND the absorbed state `@ (b, round 0)` (seed) and RECEIVE the
 //!     permuted state `@ (b, round 24)` (drain);
 //!   * **bus B**: RECEIVE `original_state @ b` (= prev block's permuted state;
@@ -411,6 +414,7 @@ impl KeccakSpongeControlChip {
             vec![
                 pid.clone(),
                 AB::Expr::from_u32(KECCAK_BUS_ROUND),
+                local.shard.into(),
                 local.clk.into(),
                 local.block.into(),
                 AB::Expr::from_u32(round),
@@ -433,6 +437,7 @@ impl KeccakSpongeControlChip {
             vec![
                 pid.clone(),
                 AB::Expr::from_u32(KECCAK_BUS_BLOCK),
+                local.shard.into(),
                 local.clk.into(),
                 block,
                 input_address,

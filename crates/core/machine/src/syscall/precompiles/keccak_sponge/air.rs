@@ -196,6 +196,7 @@ impl KeccakSpongeChip {
             vec![
                 pid.clone(),
                 AB::Expr::from_u32(KECCAK_BUS_ROUND),
+                local.shard.into(),
                 local.clk.into(),
                 local.block.into(),
                 index,
