@@ -52,7 +52,7 @@ impl Syscall for HintReadSyscall {
         if vec.len() as u32 != len
             || !ptr.is_multiple_of(4)
             || ptr < crate::INPUT_FLOOR
-            || ptr.checked_add(len).is_none_or(|end| end > crate::STACK_FLOOR)
+            || ptr.checked_add(len).is_none_or(|end| end > crate::STACK_GUARD_FLOOR)
         {
             log::error!(
                 "Invalid hint read syscall arguments: ptr={}, len={}, vec_len={}",

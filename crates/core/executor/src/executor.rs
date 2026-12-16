@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use super::program::MAX_MEMORY;
+use super::program::{in_stack_guard, MAX_MEMORY};
 use hashbrown::HashMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -177,6 +177,11 @@ pub struct Executor<'a> {
     /// leaving the unconstrained block. The only thing preserved is written to the input
     /// stream.
     pub unconstrained: bool,
+
+    /// The first address in the stack guard band that a memory read or write reached. A load
+    /// or store is refused before it gets here, so this is set by a syscall alone, and the
+    /// syscall instruction then fails with `StackOverflow`.
+    pub stack_guard_hit: Option<u32>,
 
     /// Whether we should write to the report.
     pub print_report: bool,
@@ -597,6 +602,11 @@ pub enum ExecutionError {
     /// The execution failed due to an error in the underlying elliptic curve operation.
     #[error("curve error: {0}")]
     CurveError(CurveError),
+
+    /// A load or store reached the stack guard band below `STACK_FLOOR`: the stack
+    /// overflowed its region.
+    #[error("access to {0:#x} in the stack guard band: the stack overflowed")]
+    StackOverflow(u32),
 }
 
 impl<'a> Executor<'a> {
@@ -670,6 +680,7 @@ impl<'a> Executor<'a> {
             io_buf: HashMap::new(),
             trace_buf,
             unconstrained: false,
+            stack_guard_hit: None,
             unconstrained_state: ForkState::default(),
             syscall_map,
             executor_mode: ExecutorMode::Trace,
@@ -921,6 +932,9 @@ impl<'a> Executor<'a> {
         timestamp: u32,
         local_memory_access: Option<&mut nohash_hasher::IntMap<u32, MemoryLocalEvent>>,
     ) -> MemoryReadRecord {
+        if in_stack_guard(addr) && self.stack_guard_hit.is_none() {
+            self.stack_guard_hit = Some(addr);
+        }
         if let Some(flat) = self.flat_mem.as_deref_mut() {
             let e = flat.get_mut(addr);
             let prev = e.mem_value();
@@ -1251,6 +1265,9 @@ impl<'a> Executor<'a> {
         timestamp: u32,
         local_memory_access: Option<&mut nohash_hasher::IntMap<u32, MemoryLocalEvent>>,
     ) -> MemoryWriteRecord {
+        if in_stack_guard(addr) && self.stack_guard_hit.is_none() {
+            self.stack_guard_hit = Some(addr);
+        }
         if let Some(flat) = self.flat_mem.as_deref_mut() {
             let e = flat.get_mut(addr);
             let prev = e.mem_value();
@@ -2256,6 +2273,9 @@ impl<'a> Executor<'a> {
             let (precompile_next_pc, precompile_cycles, returned_exit_code) =
                 if let Some(syscall_impl) = syscall_impl {
                     let res = syscall_impl.execute(&mut precompile_rt, syscall, b, c)?;
+                    if let Some(addr) = precompile_rt.rt.stack_guard_hit {
+                        return Err(ExecutionError::StackOverflow(addr));
+                    }
                     if let Some(r0) = res {
                         a = r0;
                     } else {
@@ -2605,6 +2625,9 @@ impl<'a> Executor<'a> {
         if aligned_addr + 3 > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
         }
+        if in_stack_guard(aligned_addr) {
+            return Err(ExecutionError::StackOverflow(addr));
+        }
 
         let mem = self.mr_cpu(aligned_addr);
         let rs = addr;
@@ -2685,6 +2708,9 @@ impl<'a> Executor<'a> {
 
         if aligned_addr + 3 > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
+        }
+        if in_stack_guard(aligned_addr) {
+            return Err(ExecutionError::StackOverflow(addr));
         }
 
         let mem = match self.peek_replay_word() {
@@ -3821,6 +3847,73 @@ mod tests {
         let mut runtime = Executor::new(program, ZKMCoreOpts::default());
         runtime.write_stdin(&10u32);
         runtime.run_very_fast().unwrap();
+    }
+
+    /// A load or store in the stack guard band fails with `StackOverflow`, and the words on
+    /// either side of the band stay usable.
+    #[test]
+    fn an_access_in_the_stack_guard_band_is_refused() {
+        let run = |opcode, addr| {
+            let program = Program::new(
+                vec![
+                    Instruction::new(Opcode::ADD, 29, 0, 5, false, true),
+                    Instruction::new(opcode, 29, 0, addr, false, true),
+                ],
+                0,
+                0,
+            );
+            Executor::new(program, ZKMCoreOpts::default()).run()
+        };
+        for opcode in [Opcode::SW, Opcode::LW] {
+            for addr in [crate::STACK_GUARD_FLOOR - 4, crate::STACK_FLOOR] {
+                assert!(run(opcode, addr).is_ok(), "{opcode} at {addr:#x}");
+            }
+            for addr in [crate::STACK_GUARD_FLOOR, crate::STACK_FLOOR - 4] {
+                assert!(
+                    matches!(run(opcode, addr), Err(super::ExecutionError::StackOverflow(a)) if a == addr),
+                    "{opcode} at {addr:#x}"
+                );
+            }
+        }
+    }
+
+    /// A precompile that reaches the stack guard band fails the syscall with `StackOverflow`:
+    /// SHA_EXTEND reads `w[0..16]` and writes `w[16..64]`, so its first band access is the
+    /// first word of the 64 it covers that lies in the band.
+    #[test]
+    fn a_precompile_access_in_the_stack_guard_band_is_refused() {
+        let run = |w_ptr| {
+            let program = Program::new(
+                vec![
+                    Instruction::new(
+                        Opcode::ADD,
+                        2,
+                        0,
+                        super::SyscallCode::SHA_EXTEND as u32,
+                        false,
+                        true,
+                    ),
+                    Instruction::new(Opcode::ADD, 4, 0, w_ptr, false, true),
+                    Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
+                ],
+                0,
+                0,
+            );
+            Executor::new(program, ZKMCoreOpts::default()).run()
+        };
+        for w_ptr in [crate::STACK_GUARD_FLOOR - 256, crate::STACK_FLOOR] {
+            assert!(run(w_ptr).is_ok(), "w at {w_ptr:#x}");
+        }
+        for (w_ptr, first) in [
+            (crate::STACK_GUARD_FLOOR - 64, crate::STACK_GUARD_FLOOR),
+            (crate::STACK_GUARD_FLOOR - 4, crate::STACK_GUARD_FLOOR),
+            (crate::STACK_FLOOR - 4, crate::STACK_FLOOR - 4),
+        ] {
+            assert!(
+                matches!(run(w_ptr), Err(super::ExecutionError::StackOverflow(a)) if a == first),
+                "w at {w_ptr:#x}"
+            );
+        }
     }
 
     #[test]

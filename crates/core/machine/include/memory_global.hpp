@@ -23,6 +23,8 @@ namespace zkm_core_machine_sys::memory_global {
         cols->addr[1] = F::from_canonical_u32(event->addr >> 16);
         F top_distance = F::from_canonical_u32(0x7F00) - cols->addr[1];
         cols->top_inv = top_distance == F::zero() ? F::zero() : top_distance.reciprocal();
+        F guard_distance = F::from_canonical_u32(0x7AFF) - cols->addr[1];
+        cols->guard_inv = guard_distance == F::zero() ? F::zero() : guard_distance.reciprocal();
         for(uintptr_t i = 0 ; i < 4 ; i++) {
             cols->value[i] = F::from_canonical_u32(((event->value) >> (8 * i)) & 0xff);
         }

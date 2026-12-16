@@ -634,6 +634,9 @@ impl<F: PrimeField32> core::hash::Hash for MipsAir<F> {
 }
 
 #[cfg(test)]
+mod forged_proofs;
+
+#[cfg(test)]
 #[allow(non_snake_case)]
 pub mod tests {
     use crate::programs::tests::other_memory_program;

@@ -171,3 +171,145 @@ pub fn pad_to_power_of_two<const N: usize, T: Clone + Default>(values: &mut Vec<
     }
     values.resize(n_real_rows.next_power_of_two() * N, T::default());
 }
+
+/// The raw traces of one shard's chips, by chip name, before they are padded
+/// and committed.
+#[cfg(test)]
+pub type RawTraces = std::collections::BTreeMap<String, RowMajorMatrix<KoalaBear>>;
+
+/// The challenge a global proof of the core machine is made under.
+#[cfg(test)]
+pub type CoreGlobalChallenge = zkm_pcs::logup_gkr::GlobalChallenge<
+    KoalaBear,
+    <KoalaBearPoseidon2 as StarkGenericConfig>::Challenge,
+>;
+
+/// A core proof of `program` on `stdin` from a prover that deviates from the
+/// protocol. It traces the shards as [`prove_with_context`] does, then `edit`
+/// changes the shards' raw traces and records, in shard order, before
+/// anything is committed: the records hold the public values a shard is
+/// proven with. The edited global rounds are bound into the hash chain, and
+/// each global proof opens up to `rounds_per_proof` consecutive rounds under
+/// the challenge `challenge` returns for the shard of its first round, given
+/// the one the chain fixes.
+#[cfg(test)]
+pub fn prove_edited(
+    prover: &zkm_pcs::CpuProver<KoalaBearPoseidon2, MipsAir<KoalaBear>>,
+    program: &Program,
+    stdin: &ZKMStdin,
+    opts: ZKMCoreOpts,
+    edit: impl FnOnce(&mut [RawTraces], &mut [zkm_core_executor::ExecutionRecord]),
+    challenge: impl Fn(usize, &CoreGlobalChallenge) -> CoreGlobalChallenge,
+    rounds_per_proof: usize,
+) -> MachineProof<KoalaBearPoseidon2> {
+    use zkm_pcs::air::MachineAir;
+
+    let (pk, _) = prover.setup(program);
+    let mut records =
+        crate::utils::shard_records::<KoalaBearPoseidon2, _>(prover, program, stdin, opts).unwrap();
+    let mut raw: Vec<RawTraces> = records
+        .iter()
+        .map(|record| {
+            prover
+                .machine()
+                .shard_chips(record)
+                .map(|chip| {
+                    let trace = chip
+                        .generate_trace(record, &mut zkm_core_executor::ExecutionRecord::default())
+                        .unwrap();
+                    (chip.name(), trace)
+                })
+                .collect()
+        })
+        .collect();
+    edit(&mut raw, &mut records);
+
+    let cube = zkm_pcs::shard_level::verifier::JaggedShardVerifier::production_default()
+        .max_log_row_count as u32;
+    let traces: Vec<zkm_pcs::Traces<KoalaBear>> = raw
+        .into_iter()
+        .map(|shard| zkm_pcs::Traces {
+            named_traces: shard
+                .into_iter()
+                .map(|(name, trace)| (name, zkm_pcs::into_padded(trace, cube, None)))
+                .collect(),
+        })
+        .collect();
+
+    let mut challenger = prover.machine().config().challenger();
+    zkm_pcs::MachineProvingKey::observe_into(&pk, &mut challenger);
+    let (mut shard_proofs, tables): (Vec<_>, Vec<_>) = records
+        .iter()
+        .zip(traces)
+        .map(|(record, traces)| {
+            let data = prover.commit(record, traces, None);
+            let tables = prover.global_round_tables(&data);
+            (prover.open(&pk, data, &mut challenger.clone()).unwrap(), tables)
+        })
+        .unzip();
+    prover.machine().assign_global_chain_lanes(&mut shard_proofs);
+    let rounds = shard_proofs
+        .iter()
+        .map(|proof| prover.machine().global_round_binding(proof))
+        .collect::<Vec<_>>();
+    let global = prover
+        .machine()
+        .global_challenge(
+            &challenger,
+            rounds.iter().map(Option::as_ref),
+            shard_proofs.iter().map(|proof| proof.global_chain_lane),
+        )
+        .expect("the core machine has global lookups");
+
+    let (shards, committed): (Vec<_>, Vec<_>) = rounds
+        .iter()
+        .zip(tables)
+        .enumerate()
+        .filter_map(|(i, (round, tables))| Some((i, (round.as_ref()?, tables?))))
+        .unzip();
+    let global_proofs = prover
+        .machine()
+        .global_proof_groups(committed.iter().map(|(round, _)| *round), rounds_per_proof)
+        .into_iter()
+        .map(|group| {
+            let global = challenge(shards[group.start], &global);
+            prover.prove_global_rounds(&pk, &committed[group], &global, &challenger).unwrap()
+        })
+        .collect();
+    MachineProof { shard_proofs, global_proofs }
+}
+
+/// The honest verifier's result on `proof` as a proof of `program`.
+#[cfg(test)]
+pub fn verify_core_proof(
+    program: &Program,
+    proof: &MachineProof<KoalaBearPoseidon2>,
+) -> Result<(), MachineVerificationError<KoalaBearPoseidon2>> {
+    let machine = MipsAir::machine(KoalaBearPoseidon2::new());
+    let (_, vk) = machine.setup(program);
+    machine.verify(&vk, proof, &mut machine.config().challenger())
+}
+
+/// The input the fibonacci test program reads: the number of rounds.
+#[cfg(test)]
+pub fn fibonacci_stdin() -> ZKMStdin {
+    let mut stdin = ZKMStdin::new();
+    stdin.write(&10u32);
+    stdin
+}
+
+/// Options that cut the fibonacci test program into several shards.
+#[cfg(test)]
+pub fn multi_shard_opts() -> ZKMCoreOpts {
+    ZKMCoreOpts { shard_size: 1 << 10, ..ZKMCoreOpts::default() }
+}
+
+/// The verifier's reason for rejecting a proof: the shard verifier's own
+/// message for a shard proof, the error otherwise.
+#[cfg(test)]
+pub fn rejection(error: &MachineVerificationError<KoalaBearPoseidon2>) -> String {
+    match error {
+        MachineVerificationError::InvalidShardProof(inner) => inner.to_string(),
+        other => format!("{other:?}"),
+    }
+}

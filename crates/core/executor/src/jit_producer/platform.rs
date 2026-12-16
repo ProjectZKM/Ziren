@@ -380,6 +380,7 @@ fn build(exec: &Executor<'_>) -> Built {
         memory_local_slot: slot(MipsAirId::MemoryLocal),
         memory_local_cost: exec.split_acct.cost(MipsAirId::MemoryLocal) as i64,
         max_memory: MAX_MEMORY as u32,
+        stack_guard_hi: crate::STACK_GUARD_FLOOR >> 16,
         syscall_handler: producer_handler,
     };
     match build_producer(&instrs, &plans, &cfg) {
