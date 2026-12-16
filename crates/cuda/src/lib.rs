@@ -19,12 +19,12 @@ use twirp::{
     async_trait,
     reqwest::{self},
     url::Url,
-    Client, ClientError, Middleware, Next,
+    Client, ClientError, Middleware, Next, TwirpErrorCode,
 };
 use zkm_core_machine::{io::ZKMStdin, reduce::ZKMReduceProof, utils::ZKMCoreProverError};
 use zkm_prover::{
-    CompressedSC, NativeShrink, OuterSC, ShrinkSC, ShrinkStrategy, ZKMCoreProof, ZKMProvingKey,
-    ZKMRecursionProverError, ZKMVerifyingKey,
+    CompressedSC, HashableKey, NativeShrink, OuterSC, ShrinkSC, ShrinkStrategy, ZKMCoreProof,
+    ZKMProvingKey, ZKMRecursionProverError, ZKMVerifyingKey,
 };
 
 use crate::api::{ProverServiceClient, ReadyRequest};
@@ -54,6 +54,9 @@ pub struct ZKMCudaProver {
     /// have the next request in flight while the current one is still being
     /// proved.  The server times only its own work and reports it here.
     server_prove_ms: AtomicU64,
+    /// The server said it holds the proving key of the last core request and
+    /// takes [`KeyedProveCoreRequestPayload`] requests.
+    server_keyed: AtomicBool,
 }
 
 pub struct CudaProverContainer {
@@ -107,6 +110,21 @@ pub struct StatelessProveCoreRequestPayload {
     /// back up.  Ignored by servers that predate the field (serde default).
     #[serde(default)]
     pub retain_for_compress: bool,
+}
+
+/// A core request for a proving key the server already holds: it carries the
+/// input stream, and the request names the key by [`proving_key_id`].
+#[derive(Serialize, Deserialize)]
+pub struct KeyedProveCoreRequestPayload {
+    /// The input stream.
+    pub stdin: ZKMStdin,
+    /// As [`StatelessProveCoreRequestPayload::retain_for_compress`].
+    pub retain_for_compress: bool,
+}
+
+/// The id a GPU server keeps a proving key under: its verifying key's digest.
+pub fn proving_key_id(vk: &ZKMVerifyingKey) -> Vec<u8> {
+    vk.hash_bytes().to_vec()
 }
 
 /// The payload for the [zkm_prover::ZKMProver::compress] method.
@@ -240,6 +258,7 @@ impl ZKMCudaProver {
                     client,
                     managed_container: None,
                     server_prove_ms: AtomicU64::new(0),
+                    server_keyed: AtomicBool::new(false),
                 }
             }
             ZKMGpuServer::Local { visible_device_index, port } => {
@@ -379,6 +398,7 @@ impl ZKMCudaProver {
             client,
             managed_container: Some(CudaProverContainer { name: container_name, cleaned_up }),
             server_prove_ms: AtomicU64::new(0),
+            server_keyed: AtomicBool::new(false),
         })
     }
 
@@ -424,7 +444,7 @@ impl ZKMCudaProver {
         let payload = ProveCoreRequestPayload { stdin: stdin.clone() };
         let data = bincode::serialize(&payload)
             .map_err(|e| core_codec("prove_core", "encode the request", e))?;
-        let request = crate::api::ProveCoreRequest { data };
+        let request = crate::api::ProveCoreRequest { data, key: Vec::new() };
         let response = block_on(async { self.client.prove_core(request).await })
             .map_err(|e| core_transport("prove_core", e))?;
         self.record_server_prove_ms(response.prove_ms);
@@ -449,12 +469,30 @@ impl ZKMCudaProver {
     /// proofs and the returned [`ZKMCoreProof`] carries an empty proof body
     /// (public values and cycles are real).  Hand that value to `compress`
     /// unchanged; the server substitutes what it kept.
+    ///
+    /// Once the server says it holds the proving key, later requests name the
+    /// key instead of carrying it; a server that no longer holds it (it was
+    /// restarted) gets the key again.
     pub fn prove_core_stateless_retaining(
         &self,
         pk: &ZKMProvingKey,
         stdin: &ZKMStdin,
         retain_for_compress: bool,
     ) -> Result<ZKMCoreProof, ZKMCoreProverError> {
+        if self.server_keyed.load(Ordering::Relaxed) {
+            let payload =
+                KeyedProveCoreRequestPayload { stdin: stdin.clone(), retain_for_compress };
+            let data = bincode::serialize(&payload)
+                .map_err(|e| core_codec("prove_core_stateless", "encode the request", e))?;
+            let request = crate::api::ProveCoreRequest { data, key: proving_key_id(&pk.vk) };
+            match block_on(async { self.client.prove_core_stateless(request).await }) {
+                Ok(response) => return self.core_proof(response),
+                Err(ClientError::TwirpError(e)) if e.code == TwirpErrorCode::NotFound => {
+                    tracing::info!("the GPU server does not hold the proving key: sending it");
+                }
+                Err(e) => return Err(core_transport("prove_core_stateless", e)),
+            }
+        }
         let payload = StatelessProveCoreRequestPayload {
             pk: pk.clone(),
             stdin: stdin.clone(),
@@ -462,13 +500,20 @@ impl ZKMCudaProver {
         };
         let data = bincode::serialize(&payload)
             .map_err(|e| core_codec("prove_core_stateless", "encode the request", e))?;
-        let request = crate::api::ProveCoreRequest { data };
+        let request = crate::api::ProveCoreRequest { data, key: Vec::new() };
         let response = block_on(async { self.client.prove_core_stateless(request).await })
             .map_err(|e| core_transport("prove_core_stateless", e))?;
+        self.server_keyed.store(response.keyed, Ordering::Relaxed);
+        self.core_proof(response)
+    }
+
+    fn core_proof(
+        &self,
+        response: crate::api::ProveCoreResponse,
+    ) -> Result<ZKMCoreProof, ZKMCoreProverError> {
         self.record_server_prove_ms(response.prove_ms);
-        let proof: ZKMCoreProof = bincode::deserialize(&response.result)
-            .map_err(|e| core_codec("prove_core_stateless", "decode the response", e))?;
-        Ok(proof)
+        bincode::deserialize(&response.result)
+            .map_err(|e| core_codec("prove_core_stateless", "decode the response", e))
     }
 
     /// Executes the [zkm_prover::ZKMProver::compress] method inside the container.
@@ -659,7 +704,12 @@ impl ZKMCudaProver {
             reqwest::Client::new(),
             vec![Box::new(LoggingMiddleware) as Box<dyn Middleware>],
         )?;
-        Ok(ZKMCudaProver { client, managed_container: None, server_prove_ms: AtomicU64::new(0) })
+        Ok(ZKMCudaProver {
+            client,
+            managed_container: None,
+            server_prove_ms: AtomicU64::new(0),
+            server_keyed: AtomicBool::new(false),
+        })
     }
 }
 
