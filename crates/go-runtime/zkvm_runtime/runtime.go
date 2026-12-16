@@ -96,20 +96,24 @@ func ReadHintVec() []byte {
 var PublicValuesHasher hash.Hash = sha256.New()
 var DeferredProofsDigest [8]uint32
 
-// The input region, [INPUT_FLOOR, STACK_FLOOR): the 256 MiB below the stack's
-// 64 MiB under MAX_MEMORY. A proof allows a word to start at a nonzero value
-// only there, so every input is read there.
+// The input region, [INPUT_FLOOR, STACK_GUARD_FLOOR): the 256 MiB below the
+// stack's 64 MiB under MAX_MEMORY, less the 64 KiB guard band directly below
+// the stack, which a proof refuses any run to touch. A proof allows a word to
+// start at a nonzero value only in the input region, so every input is read
+// there.
 const MAX_MEMORY int = 0x7f000000
 const STACK_FLOOR int = MAX_MEMORY - 0x04000000
-const INPUT_REGION_SIZE int = 0x10000000
-const INPUT_FLOOR int = STACK_FLOOR - INPUT_REGION_SIZE
+const STACK_GUARD_SIZE int = 0x10000
+const STACK_GUARD_FLOOR int = STACK_FLOOR - STACK_GUARD_SIZE
+const INPUT_REGION_SIZE int = 0x10000000 - STACK_GUARD_SIZE
+const INPUT_FLOOR int = STACK_GUARD_FLOOR - INPUT_REGION_SIZE
 
 var RESERVED_INPUT_PTR int = INPUT_FLOOR
 
 // readReservedInput takes the next capacity bytes of the input region.
 func readReservedInput(capacity int) int {
 	addr := RESERVED_INPUT_PTR
-	if capacity < 0 || addr < INPUT_FLOOR || addr > STACK_FLOOR-capacity {
+	if capacity < 0 || addr < INPUT_FLOOR || addr > STACK_GUARD_FLOOR-capacity {
 		panic("input region overflowed")
 	}
 	RESERVED_INPUT_PTR = addr + capacity

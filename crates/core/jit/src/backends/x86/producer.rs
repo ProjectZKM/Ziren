@@ -149,6 +149,8 @@ pub struct ProducerConfig {
     pub memory_local_cost: i64,
     /// The executor's `MAX_MEMORY`: an aligned address at or past it traps.
     pub max_memory: u32,
+    /// The high 16 bits of the executor's stack guard band: an address with them traps.
+    pub stack_guard_hi: u32,
     /// Host handler behind the interpreter stub (runs one instruction).
     pub syscall_handler: SyscallHandler,
 }
@@ -583,6 +585,10 @@ fn emit_memory_op(
         ; and Rd(TEMP_A), -4
         ; cmp Rd(TEMP_A), DWORD cfg.max_memory as i32
         ; jae =>trap
+        ; mov ecx, Rd(TEMP_A)
+        ; shr ecx, 16
+        ; cmp ecx, DWORD cfg.stack_guard_hi as i32
+        ; je =>trap
     );
     if let Some(mask) = align_mask {
         dynasm!(t.assembler ; .arch x64

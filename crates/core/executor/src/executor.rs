@@ -4,7 +4,7 @@ use std::{
     sync::Arc,
 };
 
-use super::program::MAX_MEMORY;
+use super::program::{in_stack_guard, MAX_MEMORY};
 use hashbrown::HashMap;
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -597,6 +597,11 @@ pub enum ExecutionError {
     /// The execution failed due to an error in the underlying elliptic curve operation.
     #[error("curve error: {0}")]
     CurveError(CurveError),
+
+    /// A load or store reached the stack guard band below `STACK_FLOOR`: the stack
+    /// overflowed its region.
+    #[error("access to {0:#x} in the stack guard band: the stack overflowed")]
+    StackOverflow(u32),
 }
 
 impl<'a> Executor<'a> {
@@ -2605,6 +2610,9 @@ impl<'a> Executor<'a> {
         if aligned_addr + 3 > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
         }
+        if in_stack_guard(aligned_addr) {
+            return Err(ExecutionError::StackOverflow(addr));
+        }
 
         let mem = self.mr_cpu(aligned_addr);
         let rs = addr;
@@ -2685,6 +2693,9 @@ impl<'a> Executor<'a> {
 
         if aligned_addr + 3 > MAX_MEMORY as u32 {
             return Err(ExecutionError::MemoryOutOfBoundsAccess(addr as u64));
+        }
+        if in_stack_guard(aligned_addr) {
+            return Err(ExecutionError::StackOverflow(addr));
         }
 
         let mem = match self.peek_replay_word() {
@@ -3821,6 +3832,34 @@ mod tests {
         let mut runtime = Executor::new(program, ZKMCoreOpts::default());
         runtime.write_stdin(&10u32);
         runtime.run_very_fast().unwrap();
+    }
+
+    /// A load or store in the stack guard band fails with `StackOverflow`, and the words on
+    /// either side of the band stay usable.
+    #[test]
+    fn an_access_in_the_stack_guard_band_is_refused() {
+        let run = |opcode, addr| {
+            let program = Program::new(
+                vec![
+                    Instruction::new(Opcode::ADD, 29, 0, 5, false, true),
+                    Instruction::new(opcode, 29, 0, addr, false, true),
+                ],
+                0,
+                0,
+            );
+            Executor::new(program, ZKMCoreOpts::default()).run()
+        };
+        for opcode in [Opcode::SW, Opcode::LW] {
+            for addr in [crate::STACK_GUARD_FLOOR - 4, crate::STACK_FLOOR] {
+                assert!(run(opcode, addr).is_ok(), "{opcode} at {addr:#x}");
+            }
+            for addr in [crate::STACK_GUARD_FLOOR, crate::STACK_FLOOR - 4] {
+                assert!(
+                    matches!(run(opcode, addr), Err(super::ExecutionError::StackOverflow(a)) if a == addr),
+                    "{opcode} at {addr:#x}"
+                );
+            }
+        }
     }
 
     #[test]

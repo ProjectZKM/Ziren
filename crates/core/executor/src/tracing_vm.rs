@@ -1226,6 +1226,46 @@ mod tests {
         Program::new(insns, pc_base, pc_base)
     }
 
+    /// The native producer hands a store in the stack guard band to the interpreter, which
+    /// refuses it with `StackOverflow`, as a run on the interpreter alone does.
+    #[test]
+    fn producer_refuses_the_stack_guard_band_like_the_interpreter() {
+        use crate::instruction::Instruction;
+        use crate::minimal_trace::MinimalTrace;
+        use crate::opcode::Opcode;
+        use crate::{ExecutionError, Executor};
+        use std::sync::atomic::Ordering;
+
+        let pc_base = 0x1000_0000u32;
+        let addr = crate::STACK_FLOOR - 4;
+        let mut insns = vec![Instruction::new(Opcode::ADD, 1, 1, 1, false, true); 3000];
+        insns.push(Instruction::new(Opcode::SW, 1, 0, addr, false, true));
+        let program = Program::new(insns, pc_base, pc_base);
+        let run = |force_interpreter: bool| {
+            let mut exec = Executor::new(program.clone(), small_shards());
+            exec.force_interpreter = force_interpreter;
+            exec.minimal_trace_collector = Some(MinimalTrace::default());
+            loop {
+                if exec.execute_minimal()? {
+                    return Ok(());
+                }
+                exec.drain_sealed_chunks();
+            }
+        };
+        let before = crate::jit_producer::PRODUCER_BATCHES.load(Ordering::Relaxed);
+        for force_interpreter in [true, false] {
+            let result: Result<(), ExecutionError> = run(force_interpreter);
+            assert!(
+                matches!(result, Err(ExecutionError::StackOverflow(a)) if a == addr),
+                "force_interpreter = {force_interpreter}: {result:?}"
+            );
+        }
+        assert!(
+            crate::jit_producer::PRODUCER_BATCHES.load(Ordering::Relaxed) > before,
+            "the native producer declined this program"
+        );
+    }
+
     fn small_shards() -> ZKMCoreOpts {
         ZKMCoreOpts { shard_size: 1 << 12, shard_batch_size: 2, ..Default::default() }
     }

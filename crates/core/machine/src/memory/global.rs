@@ -10,7 +10,7 @@ use p3_field::{Field, PrimeCharacteristicRing, PrimeField32};
 use p3_matrix::dense::RowMajorMatrix;
 use p3_maybe_rayon::prelude::*;
 use zkm_core_executor::events::{ByteLookupMap, ByteRecord, MemoryInitializeFinalizeEvent};
-use zkm_core_executor::{ByteOpcode, ExecutionRecord, Program, INPUT_FLOOR, STACK_FLOOR};
+use zkm_core_executor::{ByteOpcode, ExecutionRecord, Program, INPUT_FLOOR, STACK_GUARD_FLOOR};
 use zkm_derive::AlignedBorrow;
 use zkm_pcs::{
     air::{AirLookup, LookupScope, MachineAir, ZKMAirBuilder},
@@ -28,10 +28,11 @@ use super::MemoryChipType;
 /// The high limb of the largest address, `0x7F000000`: the field's order less one.
 pub(crate) const TOP_ADDR_HI: u32 = 0x7F00;
 
-/// The high limbs of [`INPUT_FLOOR`] and [`STACK_FLOOR`]: an Initialize row may hold a
-/// nonzero value only at a high limb in `[INPUT_FLOOR_HI, STACK_FLOOR_HI)`.
+/// The high limbs of [`INPUT_FLOOR`] and [`STACK_GUARD_FLOOR`]: an Initialize row may hold a
+/// nonzero value only at a high limb in `[INPUT_FLOOR_HI, STACK_GUARD_HI)`, and no row may be
+/// at the high limb `STACK_GUARD_HI`, the stack guard band below the stack's region.
 pub(crate) const INPUT_FLOOR_HI: u32 = INPUT_FLOOR >> 16;
-pub(crate) const STACK_FLOOR_HI: u32 = STACK_FLOOR >> 16;
+pub(crate) const STACK_GUARD_HI: u32 = STACK_GUARD_FLOOR >> 16;
 
 /// Whether an Initialize row of `event` holds its value under the flag that allows a
 /// nonzero value: only where the value is nonzero, which an honest run has only for
@@ -95,7 +96,7 @@ fn row_blu_events(
     }
     if kind == MemoryChipType::Initialize && may_hold_value(event) {
         blu.add_u16_range_check(hi.wrapping_sub(INPUT_FLOOR_HI) as u16);
-        blu.add_u16_range_check((STACK_FLOOR_HI - 1).wrapping_sub(hi) as u16);
+        blu.add_u16_range_check((STACK_GUARD_HI - 1).wrapping_sub(hi) as u16);
     }
 }
 
@@ -114,6 +115,13 @@ fn row_blu_events(
 /// most [`TOP_ADDR_HI`], and at that high limb the low one is zero. The integer the limbs
 /// spell is therefore below the field's order, and two rows with different limbs name
 /// different field elements.
+///
+/// # No address in the stack guard band
+///
+/// A real row holds the inverse of [`STACK_GUARD_HI`] less its high limb, so no row is at an
+/// address in `[STACK_GUARD_FLOOR, STACK_FLOOR)`. Every address a run touches outside the
+/// program image has a row, and the image is below `MAX_CODE_MEMORY` or at the initial stack
+/// top, so no load, store or precompile access of a provable run reaches the band.
 ///
 /// # The limbs a row receives are 16-bit limbs
 ///
@@ -290,6 +298,10 @@ pub struct MemoryInitCols<T: Copy> {
     /// the top one. A row cannot hold it at the top high limb, and its low limb is then zero.
     pub top_inv: T,
 
+    /// The inverse of [`STACK_GUARD_HI`] less `addr[1]` on a real row, which shows that the
+    /// address is not in the stack guard band.
+    pub guard_inv: T,
+
     /// The row's place in the chain of the `MemoryGlobal*Control` bus, from zero.
     pub index: T,
 
@@ -349,6 +361,8 @@ impl<F: Field> MemoryInitCols<F> {
         self.timestamp = F::from_u32(event.timestamp);
         self.addr = [F::from_u32(lo), F::from_u32(hi)];
         self.top_inv = (F::from_u32(TOP_ADDR_HI) - self.addr[1]).try_inverse().unwrap_or(F::ZERO);
+        self.guard_inv =
+            (F::from_u32(STACK_GUARD_HI) - self.addr[1]).try_inverse().unwrap_or(F::ZERO);
         self.index = F::from_usize(index);
         self.prev_addr = [F::from_u32(prev_lo), F::from_u32(prev_hi)];
         self.prev_valid = F::from_bool(cmp.prev_valid);
@@ -397,6 +411,10 @@ where
             local.is_real,
         );
         builder.assert_zero(addr_lo * (AB::Expr::ONE - local.top_inv * top_distance));
+        builder.assert_eq(
+            local.guard_inv * (AB::Expr::from_u32(STACK_GUARD_HI) - addr_hi),
+            local.is_real,
+        );
 
         let addr = addr_lo.into() + addr_hi.into() * AB::F::from_u32(1 << 16);
         let value: [AB::Expr; 4] = local.value.map(Into::into);
@@ -477,7 +495,7 @@ where
             }
             for distance in [
                 AB::Expr::from(addr_hi) - AB::Expr::from_u32(INPUT_FLOOR_HI),
-                AB::Expr::from_u32(STACK_FLOOR_HI - 1) - addr_hi,
+                AB::Expr::from_u32(STACK_GUARD_HI - 1) - addr_hi,
             ] {
                 builder.send_byte(
                     AB::Expr::from_u8(ByteOpcode::U16Range as u8),
@@ -501,7 +519,7 @@ mod tests {
         utils::setup_logger,
     };
     use p3_koala_bear::KoalaBear;
-    use zkm_core_executor::Executor;
+    use zkm_core_executor::{Executor, STACK_FLOOR};
     use zkm_pcs::{
         debug_lookups_with_all_chips, koala_bear_poseidon2::KoalaBearPoseidon2, StarkMachine,
         ZKMCoreOpts,
@@ -636,8 +654,8 @@ mod tests {
     }
 
     /// An Initialize row holds a nonzero value only under its flag, and the flag's range
-    /// checks hold only at an address in `[INPUT_FLOOR, STACK_FLOOR)`: not at the registers,
-    /// the heap, or the stack's reserved region.
+    /// checks hold only at an address in `[INPUT_FLOOR, STACK_GUARD_FLOOR)`: not at the
+    /// registers, the heap, or the stack's reserved region.
     #[test]
     fn only_an_input_address_starts_at_a_nonzero_value() {
         let holds = |row: &[F]| {
@@ -657,7 +675,7 @@ mod tests {
             row
         };
 
-        for addr in [INPUT_FLOOR, INPUT_FLOOR + 0x10_0000, STACK_FLOOR - 4] {
+        for addr in [INPUT_FLOOR, INPUT_FLOOR + 0x10_0000, STACK_GUARD_FLOOR - 4] {
             let row = chain_row(&[addr], addr - 1, 0, 7);
             assert!(holds(&row) && in_range(&row), "{addr:#x}");
             assert!(!holds(&without_flag(&row)), "{addr:#x}");
@@ -676,6 +694,23 @@ mod tests {
             assert!(!holds(&without_flag(&row)), "{addr:#x}");
             let zero = chain_row(&[addr], addr - 1, 0, 0);
             assert!(holds(&zero) && in_range(&zero), "{addr:#x}");
+        }
+    }
+
+    /// No row of either kind is at an address in the stack guard band, whatever inverse it
+    /// holds, while the addresses on either side of the band have rows.
+    #[test]
+    fn no_row_is_in_the_stack_guard_band() {
+        for addr in [STACK_GUARD_FLOOR, STACK_GUARD_FLOOR + 0x8000, STACK_FLOOR - 4] {
+            let row = chain_row(&[addr], addr - 4, 0, 0);
+            for guard_inv in [F::ZERO, F::ONE, F::from_u32(STACK_GUARD_HI).inverse()] {
+                assert!(!holds_after(&row, |cols| cols.guard_inv = guard_inv), "{addr:#x}");
+            }
+        }
+        for addr in [STACK_GUARD_FLOOR - 4, STACK_FLOOR] {
+            let row = chain_row(&[addr], addr - 4, 0, 0);
+            assert!(holds_after(&row, |_| {}), "{addr:#x}");
+            assert!(!holds_after(&row, |cols| cols.guard_inv = F::ZERO), "{addr:#x}");
         }
     }
 

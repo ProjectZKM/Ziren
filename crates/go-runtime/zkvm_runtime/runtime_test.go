@@ -23,7 +23,7 @@ func TestReadReservedInputPanicsOnOverflow(t *testing.T) {
 	oldPtr := RESERVED_INPUT_PTR
 	defer func() { RESERVED_INPUT_PTR = oldPtr }()
 
-	RESERVED_INPUT_PTR = STACK_FLOOR - 8
+	RESERVED_INPUT_PTR = STACK_GUARD_FLOOR - 8
 	defer func() {
 		if r := recover(); r == nil {
 			t.Fatal("expected panic on overflow")

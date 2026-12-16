@@ -19,7 +19,7 @@ extern crate alloc;
 #[cfg(target_os = "zkvm")]
 pub mod allocators;
 
-/// The next free address of the input region, `[INPUT_FLOOR, STACK_FLOOR)`.
+/// The next free address of the input region, `[INPUT_FLOOR, STACK_GUARD_FLOOR)`.
 #[cfg(target_os = "zkvm")]
 static mut INPUT_PTR: usize = syscalls::INPUT_FLOOR;
 
@@ -62,7 +62,7 @@ pub extern "C" fn read_vec_raw() -> ReadVecResult {
 
         let capacity = len.next_multiple_of(4);
         let ptr = unsafe { INPUT_PTR };
-        if capacity > syscalls::STACK_FLOOR - ptr {
+        if capacity > syscalls::STACK_GUARD_FLOOR - ptr {
             panic!("Input region overflowed.")
         }
         unsafe { INPUT_PTR = ptr + capacity };

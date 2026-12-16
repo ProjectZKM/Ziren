@@ -37,18 +37,19 @@ After execution, the prover uses the execution record:
 The memory layout for guest program is controlled by VM, runtime and toolchain.
 ### Rust guest program
 Two kinds of allocators are provided to rust guest program
- - bump allocator: the heap grows up from `_end` and recycles freed small blocks. Program I/O is read into the input region below the stack, the only region where a proof allows a word to start at a nonzero value.
+ - bump allocator: the heap grows up from `_end` and recycles freed small blocks. Program I/O is read into the input region below the stack, the only region where a proof allows a word to start at a nonzero value. The 64 KiB stack guard between the two may never be touched: a stack that grows past `0x7b000000` makes the run fail instead of overwriting the input region and the heap.
 
 |   Section	  |    Start	 |     Size	        |   Access		| Controlled-by |	
 | ----------- | ---------- | ---------------- | ----------- | ------------- |
 | registers 	|    0x00	   | 36	              |     rw      |     VM        |
 | Stack	      | 0x7f000000 |0x4000000 (grows down to 0x7b000000)|		  rw      |   runtime     |
+| Stack guard | 0x7aff0000 | 0x10000          |     none    |     VM        |
 | Code			  |            |                  |             |               |
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
-| Program I/O | 0x6b000000 | 0x10000000	      |     rw      |    runtime    |
+| Program I/O | 0x6b000000 | 0xfff0000	      |     rw      |    runtime    |
 | Heap        |	_end       | 0x6b000000 - _end | rw         |    runtime    | 
 
  - embedded allocator: the same layout, with a [TLS heap](https://github.com/rust-embedded/embedded-alloc) for heap management.
@@ -57,12 +58,13 @@ Two kinds of allocators are provided to rust guest program
 | ----------- | ---------- | ---------------- | ----------- | ------------- |
 | registers 	|    0x00	   | 36	              |     rw      |     VM        |
 | Stack	      | 0x7f000000 |0x4000000 (grows down to 0x7b000000)|		  rw      |   runtime     |
+| Stack guard | 0x7aff0000 | 0x10000          |     none    |     VM        |
 | Code			  |            |                  |             |               |
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
-| Program I/O | 0x6b000000 | 0x10000000	      |     rw      |    runtime    |
+| Program I/O | 0x6b000000 | 0xfff0000	      |     rw      |    runtime    |
 | Heap        |	_end       | 0x6b000000 - _end | rw         |    runtime    | 
 
 ### Go guest program
@@ -72,11 +74,12 @@ Go guest program is similar to embedded-mode rust guest program, except that the
 | ----------- | ---------- | ---------------- | ----------- | ------------- |
 | registers 	|    0x00	   | 36	              |     rw      |     VM        |
 | Stack	      | 0x7f000000 |0x4000000 (grows down to 0x7b000000)|		  rw      |   runtime     |
+| Stack guard | 0x7aff0000 | 0x10000          |     none    |     VM        |
 |   Initial args | 0x7effc000 |   0x4000      |     ro      |     VM        |
 | Code			  |            |                  |             |               |
 |   .text	    |            |.text size        |     ro      |   toolchain   |
 |   .rodata	  |            |.rodata size      |     ro      |   toolchain   |
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
-| Program I/O | 0x6b000000 | 0x10000000	      |     rw      |    runtime    |
+| Program I/O | 0x6b000000 | 0xfff0000	      |     rw      |    runtime    |
 | Heap        |	_end       | 0x3f000000 - _end | rw         |    runtime    |

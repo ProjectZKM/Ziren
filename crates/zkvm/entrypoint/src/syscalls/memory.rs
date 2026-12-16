@@ -23,13 +23,21 @@ pub const STACK_RESERVE: usize = 0x0400_0000;
 /// The lowest address of the stack's reserved region.
 pub const STACK_FLOOR: usize = MAX_MEMORY - STACK_RESERVE;
 
-/// Size of the region input is read into, just below the stack's. The proof
+/// Size of the guard band directly below the stack's region. A proof refuses
+/// any run that touches it, so a stack that grows past `STACK_FLOOR` stops
+/// there instead of running on into the input region and the heap.
+pub const STACK_GUARD_SIZE: usize = 0x1_0000;
+
+/// The lowest address of the guard band, `[STACK_GUARD_FLOOR, STACK_FLOOR)`.
+pub const STACK_GUARD_FLOOR: usize = STACK_FLOOR - STACK_GUARD_SIZE;
+
+/// Size of the region input is read into, just below the guard band. The proof
 /// allows a nonzero first value only there, so every other word the program
 /// touches, the heap's among them, starts at zero.
-pub const INPUT_REGION_SIZE: usize = 0x1000_0000;
+pub const INPUT_REGION_SIZE: usize = 0x1000_0000 - STACK_GUARD_SIZE;
 
 /// The lowest address of the input region, and the ceiling of the heap.
-pub const INPUT_FLOOR: usize = STACK_FLOOR - INPUT_REGION_SIZE;
+pub const INPUT_FLOOR: usize = STACK_GUARD_FLOOR - INPUT_REGION_SIZE;
 
 /// The live stack pointer, `$sp`.
 #[inline(always)]

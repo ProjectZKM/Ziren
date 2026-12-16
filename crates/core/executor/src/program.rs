@@ -20,13 +20,31 @@ pub const INIT_SP: u32 = MAX_MEMORY as u32 - 0x4000;
 pub const STACK_RESERVE: u32 = 0x0400_0000;
 /// The lowest address of the stack's reserved region.
 pub const STACK_FLOOR: u32 = MAX_MEMORY as u32 - STACK_RESERVE;
-/// Size of the region input is read into, just below the stack's.
-pub const INPUT_REGION_SIZE: u32 = 0x1000_0000;
+/// Size of the guard band directly below the stack's region.
+pub const STACK_GUARD_SIZE: u32 = 0x1_0000;
+/// The lowest address of the guard band, `[STACK_GUARD_FLOOR, STACK_FLOOR)`. No run may
+/// touch it, so a stack that grows past `STACK_FLOOR` stops there instead of running on
+/// into the input region and the heap. It is one value of an address's high 16 bits.
+pub const STACK_GUARD_FLOOR: u32 = STACK_FLOOR - STACK_GUARD_SIZE;
+/// Size of the region input is read into, just below the guard band.
+pub const INPUT_REGION_SIZE: u32 = 0x1000_0000 - STACK_GUARD_SIZE;
 /// The lowest address of the input region, and the ceiling of the heap.
-pub const INPUT_FLOOR: u32 = STACK_FLOOR - INPUT_REGION_SIZE;
-/// Input is read only into `[INPUT_FLOOR, STACK_FLOOR)`, so an address outside it
-/// that the image does not set starts at zero. Both ends are multiples of `2^24`.
-const _: () = assert!(INPUT_FLOOR.is_multiple_of(1 << 24) && STACK_FLOOR.is_multiple_of(1 << 24));
+pub const INPUT_FLOOR: u32 = STACK_GUARD_FLOOR - INPUT_REGION_SIZE;
+/// Input is read only into `[INPUT_FLOOR, STACK_GUARD_FLOOR)`, so an address outside it
+/// that the image does not set starts at zero. `INPUT_FLOOR` and `STACK_FLOOR` are
+/// multiples of `2^24`; the guard band is the `2^16` bytes below `STACK_FLOOR`.
+const _: () = assert!(
+    INPUT_FLOOR.is_multiple_of(1 << 24)
+        && STACK_FLOOR.is_multiple_of(1 << 24)
+        && STACK_GUARD_SIZE == 1 << 16
+);
+
+/// Whether `addr` is in the stack guard band, `[STACK_GUARD_FLOOR, STACK_FLOOR)`.
+#[must_use]
+#[inline]
+pub const fn in_stack_guard(addr: u32) -> bool {
+    addr >> 16 == STACK_GUARD_FLOOR >> 16
+}
 pub const WORD_SIZE: usize = core::mem::size_of::<u32>();
 /// Upper bound on the instruction image, in words. See `Program::from`.
 pub const MAX_INSTRUCTIONS: usize = 1 << 26;
