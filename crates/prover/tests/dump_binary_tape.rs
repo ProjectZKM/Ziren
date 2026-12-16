@@ -2,7 +2,7 @@
 //!
 //! One ignored test, `dump`, in one of three modes picked by the environment:
 //!
-//! - **Level 1** (no `ZIREN_RECURSE_FROM`): prove Fibonacci through core and
+//! - **Root** (no `ZIREN_RECURSE_FROM`): prove Fibonacci through core and
 //!   binary compress, then record the verifier of the compressed root.
 //!   `ZIREN_BINARY_WITNESS_DUMP` names a serialized binary root proof: read
 //!   when it exists, written after proving when it does not. Writes `binary_tape.bin`.
@@ -20,11 +20,15 @@
 //! Every file goes to `ZIREN_TAPE_OUT` (default `target/ziren-tapes`); a
 //! relative `ZIREN_RECURSE_FROM` or `ZIREN_RERECORD_PROOF` is read from there.
 //! `ZIREN_B_SCHEDULE=regime,rate,folding` (as `johnson,10,5`) and
-//! `ZIREN_B_MAX_GRIND` set the narrow schedule.
+//! `ZIREN_B_MAX_GRIND` set the recursion schedule.
 //! `ZIREN_B_NARROW` accepts `merge,forms,short,joint,gruen,closing,half-rounds`.
 //! `ZIREN_B_FOLDS=f0,f1,..;kept` sets the per-round folds and optional kept-domain mask.
 //! `ZIREN_NUM_PUBLIC` (default 0) is how many of a tape's first inputs the
-//! narrow machine binds as public values.
+//! tape machine binds as public values.
+//! Alternatively, `ZIREN_PAPER_ROUND=1..4` selects the post-root presets used by
+//! `crates/prover/scripts/reproduce_binary_tape.sh`, including all eight public digest elements.
+//! Only round 4 honors `ZIREN_B_FOLDS` in this mode: `4,5,4,4;0` (default) or `4,5,4,4;1`.
+//! Re-recording reuses the proof's adjacent `.folds` file and rejects conflicting overrides.
 //!
 //! The tape uses the `ZTAP` format: operations by kind index, then inputs and
 //! values as little-endian 128-bit representations. Version 2 remains the
@@ -41,6 +45,7 @@ use std::time::Instant;
 use p3_air::BaseAir;
 use p3_binary_field::TowerLevel;
 use p3_field::PrimeCharacteristicRing;
+use p3_multi_stark::config::MultiStarkConfig;
 use zkm_binary_recursion::compose::public_values_digest;
 use zkm_binary_recursion::config::{lift_key, TracedConfig};
 use zkm_binary_recursion::forms::known_preprocessed;
@@ -52,7 +57,9 @@ use zkm_binary_recursion::node::BinaryRootProof;
 use zkm_binary_recursion::tape::{kb_value, kind_index};
 use zkm_binary_recursion::{KbOp, Op, Operand, Tape, Traced};
 use zkm_binary_stark::config::MachineProof;
-use zkm_binary_stark::{use_protocol_of, BinarySchedule, WhirRegime, TRANSCRIPT_DOMAIN};
+use zkm_binary_stark::{
+    use_protocol_of, BinarySchedule, NarrowOptions, WhirRegime, TRANSCRIPT_DOMAIN,
+};
 use zkm_prover::binary::binary_tree::{root_schedule, BinaryKeyStore};
 
 type Fb = zkm_binary_stark::F;
@@ -80,8 +87,111 @@ fn resolve(name: &str, out: &Path) -> PathBuf {
     }
 }
 
-/// The tape machine's schedule and the label of its base regime, rate and fold.
-fn narrow_schedule() -> (BinarySchedule, String) {
+fn level_four_mask(requested: Option<&str>, saved: Option<&str>) -> u32 {
+    if let (Some(requested), Some(saved)) = (requested, saved) {
+        assert_eq!(requested, saved, "ZIREN_B_FOLDS conflicts with the saved Level 4 proof");
+    }
+    match requested.or(saved) {
+        None | Some("4,5,4,4;0") => 0,
+        Some("4,5,4,4;1") => 1,
+        Some(spec) => panic!("invalid Level 4 ZIREN_B_FOLDS={spec:?}: use 4,5,4,4;0 or 4,5,4,4;1"),
+    }
+}
+
+/// Post-root rounds in Table 4 of ePrint 2026/2877. The final wrap alone closes columns.
+fn paper_schedule(round: u8, requested: Option<&str>, saved: Option<&str>) -> BinarySchedule {
+    let (log_inv_rate, folding) = match round {
+        1 => (5, 3),
+        2 => (5, 4),
+        3 => (8, 4),
+        4 => (10, 5),
+        _ => panic!("ZIREN_PAPER_ROUND must be in 1..=4"),
+    };
+    let mut schedule = BinarySchedule {
+        regime: WhirRegime::Johnson,
+        log_inv_rate,
+        folding,
+        ..BinarySchedule::default()
+    };
+    // The actual grind is derived from the packed arity and logged at setup.
+    schedule.budget.max_grinding_bits = 50;
+    if round >= 3 {
+        schedule.narrow = NarrowOptions {
+            merge_claims: true,
+            forms: true,
+            digest_bytes: 25,
+            joint_switch: true,
+            factored_bus: true,
+            half_rounds: true,
+            closing: round == 4,
+            ..NarrowOptions::default()
+        };
+    }
+    if round == 4 {
+        schedule.narrow.round_folds[..4].copy_from_slice(&[4, 5, 4, 4]);
+        schedule.narrow.kept_domains = level_four_mask(requested, saved);
+    }
+    schedule
+}
+
+#[test]
+fn paper_recursion_parameters() {
+    for (round, rate, fold) in [(1, 5, 3), (2, 5, 4), (3, 8, 4), (4, 10, 5)] {
+        let schedule = paper_schedule(round, None, None);
+        assert_eq!((schedule.log_inv_rate, schedule.folding), (rate, fold));
+        assert_eq!(schedule.narrow == NarrowOptions::default(), round <= 2);
+        assert_eq!(schedule.narrow.closing, round == 4);
+        assert_eq!(schedule.narrow.kept_domains, 0);
+        if round < 4 {
+            assert_eq!(paper_schedule(round, Some("4,5,4,4;1"), None), schedule);
+        }
+    }
+    // 128 bits per packed field element, v = 23 in the paper's final verifier.
+    for (spec, rates, queries, grind) in [
+        ("4,5,4,4;0", [13, 17, 20], [13, 10, 8, 7], 44),
+        ("4,5,4,4;1", [14, 18, 21], [13, 9, 7, 6], 46),
+    ] {
+        let schedule = paper_schedule(4, Some(spec), None);
+        assert_eq!(paper_schedule(4, None, Some(spec)), schedule);
+        assert_eq!(paper_schedule(4, Some(spec), Some(spec)), schedule);
+        let pcs = zkm_binary_stark::config::bit_commitment(23 + 7, &schedule).unwrap();
+        let whir = pcs.inner();
+        assert_eq!(whir.folding_schedule(), [4, 5, 4, 4]);
+        let rounds = whir.round_parameters();
+        assert_eq!(rounds.iter().map(|r| r.log_inv_rate).collect::<Vec<_>>(), rates);
+        assert_eq!(rounds.iter().map(|r| r.num_queries).collect::<Vec<_>>(), queries[..3]);
+        assert_eq!(whir.terminal().num_queries, queries[3]);
+        assert_eq!(whir.max_pow_bits(), grind);
+    }
+}
+
+#[test]
+#[should_panic(expected = "conflicts with the saved Level 4 proof")]
+fn reject_mismatched_level_four_folds() {
+    paper_schedule(4, Some("4,5,4,4;0"), Some("4,5,4,4;1"));
+}
+
+#[test]
+#[should_panic(expected = "invalid Level 4 ZIREN_B_FOLDS")]
+fn reject_invalid_level_four_folds() {
+    paper_schedule(4, Some("4,5,4,4;2"), None);
+}
+
+fn recursion_schedule(saved: Option<&Path>) -> BinarySchedule {
+    if let Ok(round) = std::env::var("ZIREN_PAPER_ROUND") {
+        let round = round.parse().expect("a post-root round number");
+        let requested = std::env::var("ZIREN_B_FOLDS").ok();
+        // Proofs from before the override was introduced have no sidecar.
+        let saved_folds = saved.filter(|_| round == 4).and_then(|proof| {
+            let path = proof.with_added_extension("folds");
+            match std::fs::read_to_string(&path) {
+                Ok(spec) => Some(spec),
+                Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
+                Err(e) => panic!("{}: {e}", path.display()),
+            }
+        });
+        return paper_schedule(round, requested.as_deref(), saved_folds.as_deref().map(str::trim));
+    }
     let spec = std::env::var("ZIREN_B_SCHEDULE").unwrap_or_else(|_| "unique,5,4".into());
     let parts: Vec<&str> = spec.split(',').map(str::trim).collect();
     assert_eq!(parts.len(), 3, "ZIREN_B_SCHEDULE=regime,rate,folding, as johnson,10,5");
@@ -123,7 +233,7 @@ fn narrow_schedule() -> (BinarySchedule, String) {
         }
         schedule.narrow.kept_domains = kept.trim().parse().expect("a kept-domain mask");
     }
-    (schedule, parts.join("-"))
+    schedule
 }
 
 fn census(label: &str, tape: &Tape) {
@@ -212,14 +322,21 @@ fn level_one(out: &Path) {
     public[..digest.len()].copy_from_slice(&digest);
     machine.verify(&proof, &public).expect("the binary root proof verifies");
     let tape = record(&machine, &schedule, &public, proof, &[]);
-    check_and_write(&tape, &out.join("binary_tape.bin"), "level 1 (binary root verifier)");
+    check_and_write(&tape, &out.join("binary_tape.bin"), "binary root verifier");
 }
 
-/// The tape machine of `tape`'s program under the narrow schedule.
+/// The tape machine of `tape`'s program under the selected schedule.
 fn tape_machine(tape: &Tape, schedule: &BinarySchedule) -> TapeMachine {
-    let num_public = std::env::var("ZIREN_NUM_PUBLIC")
-        .ok()
-        .map_or(0, |v| v.parse().expect("ZIREN_NUM_PUBLIC, a count"));
+    let paper = std::env::var_os("ZIREN_PAPER_ROUND").is_some();
+    let num_public = if paper {
+        MAX_PUBLIC
+    } else {
+        std::env::var("ZIREN_NUM_PUBLIC")
+            .ok()
+            .map_or(0, |v| v.parse().expect("ZIREN_NUM_PUBLIC, a count"))
+    };
+    let mode = if schedule.narrow == NarrowOptions::default() { "plain" } else { "narrow" };
+    eprintln!("{mode} schedule: {schedule:?}, public inputs: {num_public}");
     let started = Instant::now();
     let program = Program::new(tape, num_public);
     eprintln!("  {}", program.census());
@@ -227,6 +344,19 @@ fn tape_machine(tape: &Tape, schedule: &BinarySchedule) -> TapeMachine {
     // A shorter public table would contribute readings that cannot be merged.
     let floor: &[(&str, usize)] = if schedule.narrow.merge_claims { &[("Public", 7)] } else { &[] };
     let machine = TapeMachine::new_with_floor(program, schedule, floor).expect("the tape machine");
+    let whir = machine.config().pcs().inner().inner();
+    let mut queries: Vec<_> = whir.round_parameters().iter().map(|r| r.num_queries).collect();
+    queries.push(whir.terminal().num_queries);
+    eprintln!(
+        "WHIR: v={}, folds={:?}, queries={queries:?}, max grind={}",
+        whir.num_variables(),
+        whir.folding_schedule(),
+        whir.max_pow_bits()
+    );
+    if paper && schedule.narrow.closing {
+        assert_eq!(whir.folding_schedule(), [4, 5, 4, 4], "unexpected WHIR fallback");
+        assert_eq!(whir.rs_reduction_factor(0), 1 - schedule.narrow.kept_domains as usize);
+    }
     for air in machine.airs() {
         eprintln!(
             "  {:>7}: 2^{} rows x {} + {} prep",
@@ -251,35 +381,37 @@ fn proof_name(to: &str) -> String {
 
 /// Prove `tape`'s run on the tape machine and record the machine's verifier.
 fn recurse(tape: &Tape, out: &Path, to: &str) {
-    let (schedule, label) = narrow_schedule();
-    eprintln!("narrow schedule {label}: {schedule:?}");
+    let schedule = recursion_schedule(None);
     let machine = tape_machine(tape, &schedule);
     let public = machine.public_values(&tape.inputs);
     let started = Instant::now();
     let proof = machine.prove(tape, &tape.inputs).expect("the tape machine proves the run");
     let bytes = postcard::to_allocvec(&proof).expect("the proof serializes");
-    eprintln!("narrow proof: {} bytes in {:.1} s", bytes.len(), started.elapsed().as_secs_f64());
+    eprintln!("recursive proof: {} bytes in {:.1} s", bytes.len(), started.elapsed().as_secs_f64());
     for (part, size) in zkm_binary_stark::config::proof_breakdown(&proof) {
         eprintln!("    {part:<55} {size:>9} B");
     }
-    machine.verify(&proof, &public).expect("the narrow proof verifies");
+    machine.verify(&proof, &public).expect("the recursive proof verifies");
     let own = record(&machine, &schedule, &public, proof, &[]);
-    check_and_write(&own, &out.join(to), "next level (the narrow proof's verifier)");
+    check_and_write(&own, &out.join(to), "recursive proof verifier");
     let path = out.join(proof_name(to));
-    std::fs::write(&path, &bytes).expect("the narrow proof is written");
-    eprintln!("narrow proof written to {}", path.display());
+    std::fs::write(&path, &bytes).expect("the recursive proof is written");
+    if std::env::var_os("ZIREN_PAPER_ROUND").is_some() && schedule.narrow.closing {
+        let spec = format!("4,5,4,4;{}\n", schedule.narrow.kept_domains);
+        std::fs::write(path.with_added_extension("folds"), spec).expect("the Level 4 folds");
+    }
+    eprintln!("recursive proof written to {}", path.display());
 }
 
 /// Record the tape machine's verifier on a saved proof of `tape`'s run, the
 /// opened values it knows read as constants, and write the tape to `out/to`.
 fn rerecord(tape: &Tape, saved: &Path, out: &Path, to: &str) {
-    let (schedule, label) = narrow_schedule();
-    eprintln!("narrow schedule {label}: {schedule:?}");
+    let schedule = recursion_schedule(Some(saved));
     let machine = tape_machine(tape, &schedule);
     let proof: MachineProof =
-        postcard::from_bytes(&std::fs::read(saved).unwrap()).expect("a saved narrow proof");
+        postcard::from_bytes(&std::fs::read(saved).unwrap()).expect("a saved recursive proof");
     let public = machine.public_values(&tape.inputs);
-    machine.verify(&proof, &public).expect("the saved narrow proof verifies");
+    machine.verify(&proof, &public).expect("the saved recursive proof verifies");
     // Closed openings carry column folds in place of evaluations.
     let prep_known = if schedule.narrow.closing || proof.indexed.is_some() {
         Vec::new()
@@ -371,7 +503,9 @@ fn record(
         zkm_binary_recursion::queries::take();
         verdict
     });
-    verdict.expect("the recorded verifier accepts the narrow proof");
+    verdict.expect("the recorded verifier accepts the proof");
+    assert_eq!(&tape.inputs[..MAX_PUBLIC], public);
+    eprintln!("public digest: {:?}", public.map(|x| x.to_repr()));
     eprintln!("recorded in {:.1} s", started.elapsed().as_secs_f64());
     tape
 }
