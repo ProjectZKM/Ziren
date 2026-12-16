@@ -33,15 +33,10 @@ impl<P: FpOpField> Syscall for Fp2AddSubSyscall<P> {
     ) -> Result<Option<u32>, ExecutionError> {
         let clk = rt.clk;
         let x_ptr = arg1;
-        if !x_ptr.is_multiple_of(4) {
-            panic!();
-        }
         let y_ptr = arg2;
-        if !y_ptr.is_multiple_of(4) {
-            panic!();
-        }
-
         let num_words = <P as NumWords>::WordsCurvePoint::USIZE;
+        rt.check_ptr(x_ptr, num_words as u32 * 4)?;
+        rt.check_ptr(y_ptr, num_words as u32 * 4)?;
 
         let x = rt.slice_unsafe(x_ptr, num_words);
         let (y_memory_records, y) = rt.mr_slice(y_ptr, num_words);

@@ -36,12 +36,20 @@ use zkm_pcs::air::{LookupScope, MachineAir, Polynomial, ZKMAirBuilder};
 
 use crate::{
     memory::{MemoryCols, MemoryReadCols, MemoryWriteCols},
-    operations::field::{field_op::FieldOpCols, range::FieldLtCols},
+    operations::{
+        field::{field_op::FieldOpCols, range::FieldLtCols},
+        PtrRangeOperation,
+    },
     utils::limbs_from_prev_access,
 };
 
 pub const fn num_weierstrass_add_cols<P: FieldParameters + NumWords>() -> usize {
     size_of::<WeierstrassAddAssignCols<u8, P>>()
+}
+
+/// The bytes of a curve point, the memory each of `p_ptr` and `q_ptr` points to.
+fn point_bytes<P: NumWords>() -> u32 {
+    P::WordsCurvePoint::U32 * 4
 }
 
 /// A set of columns to compute `WeierstrassAdd` that add two points on a Weierstrass curve.
@@ -56,6 +64,8 @@ pub struct WeierstrassAddAssignCols<T, P: FieldParameters + NumWords> {
     pub clk: T,
     pub p_ptr: T,
     pub q_ptr: T,
+    pub p_ptr_range: PtrRangeOperation<T>,
+    pub q_ptr_range: PtrRangeOperation<T>,
     pub p_access: GenericArray<MemoryWriteCols<T>, P::WordsCurvePoint>,
     pub q_access: GenericArray<MemoryReadCols<T>, P::WordsCurvePoint>,
     pub(crate) slope_denominator: FieldOpCols<T, P>,
@@ -417,6 +427,16 @@ where
             local.is_real,
             LookupScope::Local,
         );
+        let ptrs = [(local.p_ptr, &local.p_ptr_range), (local.q_ptr, &local.q_ptr_range)];
+        for (ptr, range) in ptrs {
+            PtrRangeOperation::<AB::Var>::eval_ptr(
+                builder,
+                ptr,
+                range,
+                point_bytes::<E::BaseField>(),
+                local.is_real.into(),
+            );
+        }
     }
 }
 
@@ -438,6 +458,9 @@ impl<E: EllipticCurve> WeierstrassAddAssignChip<E> {
         cols.clk = F::from_u32(event.clk);
         cols.p_ptr = F::from_u32(event.p_ptr);
         cols.q_ptr = F::from_u32(event.q_ptr);
+        let span = point_bytes::<E::BaseField>();
+        cols.p_ptr_range.populate(event.p_ptr, span, true, new_byte_lookup_events);
+        cols.q_ptr_range.populate(event.q_ptr, span, true, new_byte_lookup_events);
 
         Self::populate_field_ops(new_byte_lookup_events, cols, p_x, p_y, q_x, q_y);
 

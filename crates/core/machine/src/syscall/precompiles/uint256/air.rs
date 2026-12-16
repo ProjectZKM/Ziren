@@ -8,7 +8,7 @@ use zkm_pcs::PicusInfo;
 
 use crate::{
     air::MemoryAirBuilder,
-    operations::{field::range::FieldLtCols, IsZeroOperation},
+    operations::{field::range::FieldLtCols, IsZeroOperation, PtrRangeOperation},
     utils::{
         limbs_from_access, limbs_from_prev_access, next_multiple_of_32, pad_rows,
         words_to_bytes_le, words_to_bytes_le_vec,
@@ -56,6 +56,12 @@ type WordsFieldElement = <U256Field as NumWords>::WordsFieldElement;
 const WORDS_FIELD_ELEMENT: usize = WordsFieldElement::USIZE;
 
 /// A set of columns for the Uint256Mul operation.
+/// The bytes at `x_ptr`: x.
+const X_BYTES: u32 = WORDS_FIELD_ELEMENT as u32 * 4;
+
+/// The bytes at `y_ptr`: y and the modulus after it.
+const Y_BYTES: u32 = 2 * X_BYTES;
+
 #[derive(PicusAnnotations, Debug, Clone, AlignedBorrow)]
 #[repr(C)]
 pub struct Uint256MulCols<T> {
@@ -70,6 +76,12 @@ pub struct Uint256MulCols<T> {
 
     /// The pointer to the second input, which contains the y value and the modulus.
     pub y_ptr: T,
+
+    /// The range checks of `x_ptr`, to [`X_BYTES`].
+    pub x_ptr_range: PtrRangeOperation<T>,
+
+    /// The range checks of `y_ptr`, to [`Y_BYTES`]: y and the modulus after it.
+    pub y_ptr_range: PtrRangeOperation<T>,
 
     // Memory columns.
     // x_memory is written to with the result, which is why it is of type MemoryWriteCols.
@@ -147,6 +159,18 @@ impl<F: PrimeField32> MachineAir<F> for Uint256MulChip {
                         cols.clk = F::from_u32(event.clk);
                         cols.x_ptr = F::from_u32(event.x_ptr);
                         cols.y_ptr = F::from_u32(event.y_ptr);
+                        cols.x_ptr_range.populate(
+                            event.x_ptr,
+                            X_BYTES,
+                            true,
+                            &mut new_byte_lookup_events,
+                        );
+                        cols.y_ptr_range.populate(
+                            event.y_ptr,
+                            Y_BYTES,
+                            true,
+                            &mut new_byte_lookup_events,
+                        );
 
                         for i in 0..WORDS_FIELD_ELEMENT {
                             cols.x_memory[i]
@@ -304,6 +328,20 @@ where
             local.y_ptr,
             local.is_real,
             LookupScope::Local,
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.x_ptr,
+            &local.x_ptr_range,
+            X_BYTES,
+            local.is_real.into(),
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.y_ptr,
+            &local.y_ptr_range,
+            Y_BYTES,
+            local.is_real.into(),
         );
 
         builder.assert_bool(local.is_real);

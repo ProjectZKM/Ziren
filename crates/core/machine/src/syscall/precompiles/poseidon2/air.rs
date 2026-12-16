@@ -6,9 +6,9 @@ use p3_field::{Field, PrimeCharacteristicRing};
 use crate::operations::poseidon2::air::{eval_external_round, eval_internal_rounds};
 use crate::operations::poseidon2::permutation::Poseidon2Cols;
 use crate::operations::poseidon2::{NUM_EXTERNAL_ROUNDS, WIDTH};
-use crate::operations::KoalaBearWordRangeChecker;
+use crate::operations::{KoalaBearWordRangeChecker, PtrRangeOperation};
 use crate::syscall::precompiles::poseidon2::{
-    columns::{Poseidon2MemCols, NUM_COLS},
+    columns::{Poseidon2MemCols, NUM_COLS, STATE_BYTES},
     Poseidon2PermuteChip,
 };
 use crate::{
@@ -135,6 +135,13 @@ where
             AB::Expr::ZERO,
             local.is_real,
             LookupScope::Local,
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.state_addr,
+            &local.state_ptr_range,
+            STATE_BYTES,
+            local.is_real.into(),
         );
     }
 }

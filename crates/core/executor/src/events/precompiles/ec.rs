@@ -88,6 +88,19 @@ pub struct EllipticCurveDecompressEvent {
     pub local_mem_access: Vec<MemoryLocalEvent>,
 }
 
+/// The bytes of a point of `E`, the memory an add or double pointer points to.
+#[must_use]
+pub fn ec_point_bytes<E: EllipticCurve>() -> u32 {
+    (<E::BaseField as NumWords>::WordsCurvePoint::USIZE * 4) as u32
+}
+
+/// The bytes a decompress pointer points to: the `y` coordinate the call writes, then the `x`
+/// it reads.
+#[must_use]
+pub fn ec_decompress_bytes<E: EllipticCurve>() -> u32 {
+    (2 * <E::BaseField as NumLimbs>::Limbs::USIZE) as u32
+}
+
 /// Create an elliptic curve add event. It takes two pointers to memory locations, reads the points
 /// from memory, adds them together, and writes the result back to the first memory location.
 /// The generic parameter `N` is the number of u32 words in the point representation. For example,
@@ -100,13 +113,7 @@ pub fn create_ec_add_event<E: EllipticCurve>(
 ) -> EllipticCurveAddEvent {
     let start_clk = rt.clk;
     let p_ptr = arg1;
-    if !p_ptr.is_multiple_of(4) {
-        panic!();
-    }
     let q_ptr = arg2;
-    if !q_ptr.is_multiple_of(4) {
-        panic!();
-    }
 
     let num_words = <E::BaseField as NumWords>::WordsCurvePoint::USIZE;
 
@@ -148,9 +155,6 @@ pub fn create_ec_double_event<E: EllipticCurve>(
 ) -> EllipticCurveDoubleEvent {
     let start_clk = rt.clk;
     let p_ptr = arg1;
-    if !p_ptr.is_multiple_of(4) {
-        panic!();
-    }
 
     let num_words = <E::BaseField as NumWords>::WordsCurvePoint::USIZE;
 
@@ -184,7 +188,6 @@ pub fn create_ec_decompress_event<E: EllipticCurve>(
     sign_bit: u32,
 ) -> Result<EllipticCurveDecompressEvent, CurveError> {
     let start_clk = rt.clk;
-    assert!(slice_ptr.is_multiple_of(4), "slice_ptr must be 4-byte aligned");
     assert!(sign_bit <= 1, "is_odd must be 0 or 1");
 
     let num_limbs = <E::BaseField as NumLimbs>::Limbs::USIZE;

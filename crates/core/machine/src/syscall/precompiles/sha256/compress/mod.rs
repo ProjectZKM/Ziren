@@ -45,8 +45,8 @@ pub mod compress_tests {
     use crate::utils::{run_test, setup_logger};
 
     pub fn sha_compress_program() -> Program {
-        let w_ptr = 100;
-        let h_ptr = 1000;
+        let w_ptr = 0x1_0000;
+        let h_ptr = 0x1_1000;
         let mut instructions = vec![Instruction::new(Opcode::ADD, 29, 0, 5, false, true)];
         for i in 0..64 {
             instructions.extend(vec![

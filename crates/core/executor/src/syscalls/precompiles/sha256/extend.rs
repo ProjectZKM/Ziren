@@ -21,6 +21,7 @@ impl Syscall for Sha256ExtendSyscall {
         let clk_init = rt.clk;
         let w_ptr = arg1;
         assert!(arg2 == 0, "arg2 must be 0");
+        rt.check_ptr(w_ptr, 64 * 4)?;
 
         let w_ptr_init = w_ptr;
         let mut w_i_minus_15_reads = Vec::with_capacity(48);

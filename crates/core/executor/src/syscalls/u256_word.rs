@@ -14,11 +14,11 @@ pub(crate) struct U256WordSyscall;
 
 /// The lowest address a slot may start at: above the registers and every reserved address
 /// (the program is loaded at `0x10000` and above).  The chips check it.
-pub const U256_WORD_MIN_ADDR: u32 = 0x1_0000;
+pub const U256_WORD_MIN_ADDR: u32 = super::PRECOMPILE_PTR_MIN;
 
 /// The highest address a slot may start at: the slot ends at `0x7F00_0000`, below the
 /// KoalaBear modulus, so no word address wraps.  The chips check it.
-pub const U256_WORD_MAX_ADDR: u32 = 0x7EFF_FFE0;
+pub const U256_WORD_MAX_ADDR: u32 = super::PRECOMPILE_PTR_END - 32;
 
 /// The chip that proves the operations of `kind`.
 #[must_use]

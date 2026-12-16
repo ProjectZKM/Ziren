@@ -14,7 +14,7 @@ use zkm_pcs::{
 
 use super::{
     eval_ptr, populate_read, populate_store, ptr_halves, receive_call, u256_machine_air, word_addr,
-    U256CallCols, U256PtrCols,
+    U256CallCols, U256PtrCols, SLOT_BYTES,
 };
 use crate::{
     air::{MemoryAirBuilder, WordAirBuilder},
@@ -109,7 +109,7 @@ impl<F: PrimeField32> U256SetCols<F> {
     pub fn populate(&mut self, event: &U256WordEvent, blu: &mut impl ByteRecord) {
         self.shard = F::from_u32(event.shard);
         self.clk = F::from_u32(event.clk);
-        self.x_ptr.populate(event.x_ptr, true, blu);
+        self.x_ptr.populate(event.x_ptr, SLOT_BYTES, true, blu);
         let bytes = event.arg2.to_le_bytes();
         self.value = bytes.map(|b| F::from_u8(b));
         blu.add_u8_range_checks(&bytes);

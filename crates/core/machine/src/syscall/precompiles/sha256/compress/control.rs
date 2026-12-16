@@ -22,7 +22,11 @@ use zkm_pcs::PicusInfo;
 use p3_air::{Air, BaseAir, WindowAccess};
 use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_matrix::dense::RowMajorMatrix;
-use zkm_core_executor::{events::PrecompileEvent, syscalls::SyscallCode, ExecutionRecord, Program};
+use zkm_core_executor::{
+    events::{ByteLookupEvent, ByteRecord, PrecompileEvent},
+    syscalls::SyscallCode,
+    ExecutionRecord, Program,
+};
 use zkm_derive::AlignedBorrow;
 use zkm_pcs::{
     air::{AirLookup, LookupScope, MachineAir},
@@ -30,6 +34,7 @@ use zkm_pcs::{
 };
 
 use crate::{
+    operations::PtrRangeOperation,
     utils::{next_multiple_of_32, pad_rows},
     CoreChipError,
 };
@@ -49,7 +54,17 @@ pub struct ShaCompressControlCols<T> {
     /// The final digest delta `written_H[i] - H[i]` (the accumulated `a..h`),
     /// received off the chain at `index = 80`.
     pub final_state: [Word<T>; 8],
+    /// The range checks of `w_ptr` to the [`W_BYTES`] of `w`.
+    pub w_ptr_range: PtrRangeOperation<T>,
+    /// The range checks of `h_ptr` to the [`H_BYTES`] of `h`.
+    pub h_ptr_range: PtrRangeOperation<T>,
 }
+
+/// The bytes of `w`: the 64 words the call reads.
+const W_BYTES: u32 = 64 * 4;
+
+/// The bytes of `h`: the 8 words the call reads and writes.
+const H_BYTES: u32 = 8 * 4;
 
 /// SHA-256 compress control chip.  One row per `SHA_COMPRESS` syscall.
 #[derive(Default)]
@@ -92,9 +107,10 @@ impl<F: PrimeField32> MachineAir<F> for ShaCompressControlChip {
     fn generate_trace(
         &self,
         input: &ExecutionRecord,
-        _: &mut ExecutionRecord,
+        output: &mut ExecutionRecord,
     ) -> Result<RowMajorMatrix<F>, Self::Error> {
         let mut rows: Vec<[F; NUM_SHA_COMPRESS_CONTROL_COLS]> = Vec::new();
+        let mut blu: Vec<ByteLookupEvent> = Vec::new();
         for (_, event) in input.get_precompile_events(SyscallCode::SHA_COMPRESS) {
             let event = if let PrecompileEvent::ShaCompress(event) = event {
                 event
@@ -108,6 +124,8 @@ impl<F: PrimeField32> MachineAir<F> for ShaCompressControlChip {
             cols.w_ptr = F::from_canonical_u32(event.w_ptr);
             cols.h_ptr = F::from_canonical_u32(event.h_ptr);
             cols.is_real = F::ONE;
+            cols.w_ptr_range.populate(event.w_ptr, W_BYTES, true, &mut blu);
+            cols.h_ptr_range.populate(event.h_ptr, H_BYTES, true, &mut blu);
             for i in 0..8 {
                 let prev = event.h[i];
                 let written = event.h_write_records[i].value;
@@ -116,6 +134,7 @@ impl<F: PrimeField32> MachineAir<F> for ShaCompressControlChip {
             }
             rows.push(row);
         }
+        output.add_byte_lookup_events(blu);
 
         pad_rows(
             &mut rows,
@@ -153,6 +172,20 @@ where
             local.h_ptr,
             local.is_real,
             LookupScope::Local,
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.w_ptr,
+            &local.w_ptr_range,
+            W_BYTES,
+            local.is_real.into(),
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.h_ptr,
+            &local.h_ptr_range,
+            H_BYTES,
+            local.is_real.into(),
         );
 
         let pid = AB::Expr::from_u32(SyscallCode::SHA_COMPRESS.syscall_id());

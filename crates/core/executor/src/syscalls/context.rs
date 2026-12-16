@@ -3,10 +3,27 @@ use crate::{
         MemoryLocalEvent, MemoryReadRecord, MemoryWriteRecord, PrecompileEvent, SyscallEvent,
     },
     record::ExecutionRecord,
-    Executor, ExecutorMode, Register,
+    ExecutionError, Executor, ExecutorMode, Opcode, Register, MAX_MEMORY,
 };
 
 use super::SyscallCode;
+
+/// The lowest address a precompile may access: above the registers and every reserved address
+/// (programs are loaded at `0x10000` and above).  The precompile chips check it.
+pub const PRECOMPILE_PTR_MIN: u32 = 0x1_0000;
+
+/// The end of the memory a precompile may access, `MAX_MEMORY`: below the KoalaBear modulus,
+/// so no word address of a call wraps.  The precompile chips check it.
+pub const PRECOMPILE_PTR_END: u32 = MAX_MEMORY as u32;
+
+/// Whether a precompile may access the `span` bytes at `ptr`: `ptr` aligned, at least
+/// [`PRECOMPILE_PTR_MIN`], and `ptr + span` at most [`PRECOMPILE_PTR_END`].
+#[must_use]
+pub fn precompile_ptr_ok(ptr: u32, span: u32) -> bool {
+    ptr.is_multiple_of(4)
+        && ptr >= PRECOMPILE_PTR_MIN
+        && ptr.checked_add(span).is_some_and(|end| end <= PRECOMPILE_PTR_END)
+}
 
 /// A runtime for syscalls that is protected so that developers cannot arbitrarily modify the
 /// runtime.
@@ -26,6 +43,16 @@ pub struct SyscallContext<'a, 'b: 'a> {
 }
 
 impl<'a, 'b> SyscallContext<'a, 'b> {
+    /// Refuse a call whose `span` bytes at `ptr` a precompile may not access (see
+    /// [`precompile_ptr_ok`]).
+    pub fn check_ptr(&self, ptr: u32, span: u32) -> Result<(), ExecutionError> {
+        if precompile_ptr_ok(ptr, span) {
+            Ok(())
+        } else {
+            Err(ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, ptr))
+        }
+    }
+
     /// Create a new [`SyscallContext`].
     pub fn new(runtime: &'a mut Executor<'b>) -> Self {
         let current_shard = runtime.shard();

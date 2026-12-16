@@ -57,7 +57,7 @@ use zkm_pcs::{
 
 use crate::air::{MemoryAirBuilder, WordAirBuilder};
 use crate::memory::{MemoryCols, MemoryReadCols, MemoryWriteCols};
-use crate::operations::XorOperation;
+use crate::operations::{PtrRangeOperation, XorOperation};
 use crate::syscall::precompiles::keccak_sponge::air::{KECCAK_BUS_BLOCK, KECCAK_BUS_ROUND};
 use crate::syscall::precompiles::keccak_sponge::utils::keccakf_u32s;
 use crate::syscall::precompiles::keccak_sponge::{
@@ -89,6 +89,10 @@ pub struct KeccakSpongeControlCols<T> {
     pub do_block_send: T,
     pub input_address: T,
     pub output_address: T,
+    /// This block's [`BLOCK_BYTES`] of input, checked on every block.
+    pub input_ptr: PtrRangeOperation<T>,
+    /// The output and the length word after it, [`OUTPUT_BYTES`], checked on the first block.
+    pub output_ptr: PtrRangeOperation<T>,
     /// `S_{b-1}`: the pre-absorb state (= 0 on the first block).
     pub original_state: [Word<T>; KECCAK_STATE_U32S],
     /// `S_b`: the post-permutation state (received on bus P @ round 24).
@@ -101,6 +105,12 @@ pub struct KeccakSpongeControlCols<T> {
     /// The input length in `u32` words: the word read on the first block, carried on bus B.
     pub input_length: T,
 }
+
+/// The bytes of input a block reads.
+const BLOCK_BYTES: u32 = KECCAK_GENERAL_RATE_U32S as u32 * 4;
+
+/// The bytes of the output and of the length word after it.
+const OUTPUT_BYTES: u32 = (KECCAK_GENERAL_OUTPUT_U32S as u32 + 1) * 4;
 
 /// Keccak-sponge control chip.  One row per sponge block.
 #[derive(Default)]
@@ -133,9 +143,10 @@ impl KeccakSpongeControlChip {
             cols.do_block_recv = F::from_bool(b != 0);
             cols.do_block_send = F::from_bool(b != block_num - 1);
             cols.output_address = F::from_canonical_u32(event.output_addr);
-            cols.input_address = F::from_canonical_u32(
-                event.input_addr + b as u32 * KECCAK_GENERAL_RATE_U32S as u32 * 4,
-            );
+            let input_addr = event.input_addr + b as u32 * BLOCK_BYTES;
+            cols.input_address = F::from_canonical_u32(input_addr);
+            cols.input_ptr.populate(input_addr, BLOCK_BYTES, true, blu);
+            cols.output_ptr.populate(event.output_addr, OUTPUT_BYTES, b == 0, blu);
             cols.input_length = F::from_canonical_u32(event.input_len_u32s);
 
             for j in 0..KECCAK_STATE_U32S {
@@ -316,6 +327,20 @@ where
             local.output_address,
             local.is_first_block,
             LookupScope::Local,
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.input_address,
+            &local.input_ptr,
+            BLOCK_BYTES,
+            local.is_real.into(),
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.output_address,
+            &local.output_ptr,
+            OUTPUT_BYTES,
+            local.is_first_block.into(),
         );
 
         builder.eval_memory_access(

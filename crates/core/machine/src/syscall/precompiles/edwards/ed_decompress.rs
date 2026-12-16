@@ -21,21 +21,27 @@ use zkm_core_executor::{
 use zkm_curves::{
     edwards::{
         ed25519::{ed25519_sqrt, Ed25519BaseField},
-        EdwardsParameters, WordsFieldElement,
+        EdwardsParameters, WordsFieldElement, WORDS_FIELD_ELEMENT,
     },
     params::{limbs_from_vec, FieldParameters, Limbs},
-    CurveError,
+    CurveError, COMPRESSED_POINT_BYTES,
 };
 use zkm_derive::AlignedBorrow;
 use zkm_pcs::air::{BaseAirBuilder, LookupScope, MachineAir, ZKMAirBuilder};
 
 use crate::{
     memory::{MemoryReadCols, MemoryWriteCols},
-    operations::field::{field_op::FieldOpCols, field_sqrt::FieldSqrtCols, range::FieldLtCols},
+    operations::{
+        field::{field_op::FieldOpCols, field_sqrt::FieldSqrtCols, range::FieldLtCols},
+        PtrRangeOperation,
+    },
     utils::{limbs_from_access, limbs_from_prev_access, next_multiple_of_32},
 };
 
 pub const NUM_ED_DECOMPRESS_COLS: usize = size_of::<EdDecompressCols<u8>>();
+
+/// The bytes `ptr` points to: the `x` the call writes, then the compressed `y` it reads.
+const SLICE_BYTES: u32 = (4 * WORDS_FIELD_ELEMENT + COMPRESSED_POINT_BYTES) as u32;
 
 /// A set of columns to compute `EdDecompress` given a pointer to a 16 word slice formatted as such:
 /// The 31st byte of the slice is the sign bit. The second half of the slice is the 255-bit
@@ -49,6 +55,7 @@ pub struct EdDecompressCols<T> {
     pub shard: T,
     pub clk: T,
     pub ptr: T,
+    pub ptr_range: PtrRangeOperation<T>,
     pub sign: T,
     pub x_access: GenericArray<MemoryWriteCols<T>, WordsFieldElement>,
     pub y_access: GenericArray<MemoryReadCols<T>, WordsFieldElement>,
@@ -74,6 +81,7 @@ impl<F: PrimeField32> EdDecompressCols<F> {
         self.shard = F::from_u32(event.shard);
         self.clk = F::from_u32(event.clk);
         self.ptr = F::from_u32(event.ptr);
+        self.ptr_range.populate(event.ptr, SLICE_BYTES, true, &mut new_byte_lookup_events);
         self.sign = F::from_bool(event.sign);
         for i in 0..8 {
             self.x_access[i].populate(event.x_memory_records[i], &mut new_byte_lookup_events);
@@ -185,6 +193,13 @@ impl<V: Copy> EdDecompressCols<V> {
             self.sign,
             self.is_real,
             LookupScope::Local,
+        );
+        PtrRangeOperation::<V>::eval_ptr(
+            builder,
+            self.ptr,
+            &self.ptr_range,
+            SLICE_BYTES,
+            self.is_real.into(),
         );
     }
 }

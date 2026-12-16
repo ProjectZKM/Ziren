@@ -14,13 +14,16 @@ impl Poseidon2PermuteChip {
 #[cfg(test)]
 pub mod poseidon2_tests {
     use test_artifacts::POSEIDON2_PERMUTE_ELF;
-    use zkm_core_executor::{syscalls::SyscallCode, Instruction, Opcode, Program};
+    use zkm_core_executor::{
+        syscalls::{SyscallCode, PRECOMPILE_PTR_END, PRECOMPILE_PTR_MIN},
+        ExecutionError, Instruction, Opcode, Program,
+    };
     use zkm_pcs::{CpuProver, ZKMCoreOpts};
 
     use crate::utils::{run_test, setup_logger};
 
     pub fn poseidon2_permute_program() -> Program {
-        let state_ptr = 100;
+        let state_ptr = 0x1_0000;
         let mut instructions = vec![Instruction::new(Opcode::ADD, 29, 0, 5, false, true)];
         for i in 0..16 {
             instructions.extend(vec![
@@ -58,26 +61,29 @@ pub mod poseidon2_tests {
     }
 
     #[test]
-    fn prove_highest_canonical_state_span() {
-        run_test::<CpuProver<_, _>>(zero_state_program(0x7F00_0000 - 60)).unwrap();
+    fn prove_highest_state_span() {
+        run_test::<CpuProver<_, _>>(zero_state_program(PRECOMPILE_PTR_END - 64)).unwrap();
     }
 
+    /// An unaligned state, one ending past `PRECOMPILE_PTR_END`, and one below
+    /// `PRECOMPILE_PTR_MIN` fail the syscall.
     #[test]
-    #[should_panic(expected = "state_ptr must be aligned")]
-    fn executor_rejects_unaligned_state_pointer() {
-        let mut executor =
-            zkm_core_executor::Executor::new(zero_state_program(101), ZKMCoreOpts::default());
-        executor.run().unwrap();
-    }
-
-    #[test]
-    #[should_panic(expected = "Poseidon2 state span exceeds MAX_MEMORY")]
-    fn executor_rejects_state_span_crossing_modulus() {
-        let mut executor = zkm_core_executor::Executor::new(
-            zero_state_program(0x7F00_0000),
-            ZKMCoreOpts::default(),
-        );
-        executor.run().unwrap();
+    fn executor_rejects_a_state_pointer_out_of_range() {
+        for state_ptr in
+            [0x1_0001, PRECOMPILE_PTR_END - 60, PRECOMPILE_PTR_END, PRECOMPILE_PTR_MIN - 4]
+        {
+            let mut executor = zkm_core_executor::Executor::new(
+                zero_state_program(state_ptr),
+                ZKMCoreOpts::default(),
+            );
+            assert!(
+                matches!(
+                    executor.run(),
+                    Err(ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, p)) if p == state_ptr
+                ),
+                "state at {state_ptr:#x}"
+            );
+        }
     }
 
     #[test]
