@@ -87,8 +87,7 @@ impl CudaProver {
         }
 
         if kind == ZKMProofKind::Shrink {
-            let proof =
-                self.shrink_compressed(reduce_proof, shrink_suite, Default::default())?;
+            let proof = self.shrink_compressed(reduce_proof, shrink_suite, Default::default())?;
             let proof_with_pv = ZKMProofWithPublicValues {
                 proof: ZKMProof::Shrink(proof),
                 public_values,

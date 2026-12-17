@@ -650,8 +650,9 @@ mod tests {
         }
     }
 
-    /// The shrink proof mode: a compact shrink under each hash, checked
-    /// against the program's key and its public values.
+    /// The shrink proof mode under its default hash, checked against the
+    /// program's key and its public values. The other hashes differ only in
+    /// the suite of the same prover; `zkm-pcs` tests the suites (`shrink/tests.rs`).
     #[test]
     fn test_e2e_shrink() {
         utils::setup_logger();
@@ -659,18 +660,37 @@ mod tests {
         let elf = test_artifacts::HELLO_WORLD_ELF;
         let (pk, vk) = client.setup(elf);
 
+        let mut proof = client.prove(&pk, ZKMStdin::new()).shrink().run().unwrap();
+        let ZKMProof::Shrink(shrink) = &proof.proof else { panic!() };
+        assert_eq!(shrink.suite(), ShrinkSuite::Keccak256);
+        client.verify(&proof, &vk).unwrap();
+
+        proof.public_values = ZKMPublicValues::from(&[255, 4, 84]);
+        if client.verify(&proof, &vk).is_ok() {
+            panic!("verified a shrink proof with invalid public values")
+        }
+    }
+
+    /// The mock prover answers the shrink mode and `shrink_compressed` with
+    /// an empty proof under the chosen hash, without proving.
+    #[test]
+    fn test_mock_shrink() {
+        let client = ProverClient::mock();
+        let (pk, vk) = client.setup(test_artifacts::HELLO_WORLD_ELF);
         for suite in [ShrinkSuite::Keccak256, ShrinkSuite::Sha256, ShrinkSuite::Blake3] {
-            let mut proof =
-                client.prove(&pk, ZKMStdin::new()).shrink_under(suite).run().unwrap();
+            let proof = client.prove(&pk, ZKMStdin::new()).shrink_under(suite).run().unwrap();
             let ZKMProof::Shrink(shrink) = &proof.proof else { panic!() };
             assert_eq!(shrink.suite(), suite);
             client.verify(&proof, &vk).unwrap();
-
-            proof.public_values = ZKMPublicValues::from(&[255, 4, 84]);
-            if client.verify(&proof, &vk).is_ok() {
-                panic!("verified a {suite:?} shrink proof with invalid public values")
-            }
         }
+
+        let compressed = client.prove(&pk, ZKMStdin::new()).compressed().run().unwrap();
+        let ZKMProof::Compressed(reduced) = compressed.proof else { panic!() };
+        let shrink = client
+            .prover
+            .shrink_compressed(*reduced, ShrinkSuite::Blake3, Default::default())
+            .unwrap();
+        assert_eq!(shrink.suite(), ShrinkSuite::Blake3);
     }
 
     #[test]

@@ -5,8 +5,8 @@ use zkm_core_machine::io::ZKMStdin;
 use zkm_pcs::{shard_level::shard_proof::JaggedShardProof, ShardProof, StarkVerifyingKey};
 
 use crate::{
-    Prover, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues, ZKMProvingKey, ZKMVerificationError,
-    ZKMVerifyingKey,
+    Prover, ShrinkProof, ShrinkSuite, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues,
+    ZKMProvingKey, ZKMVerificationError, ZKMVerifyingKey,
 };
 use anyhow::Result;
 use p3_field::{PrimeCharacteristicRing, PrimeField};
@@ -14,7 +14,8 @@ use p3_koala_bear::KoalaBear;
 use zkm_prover::{
     components::DefaultProverComponents,
     verify::{verify_groth16_bn254_public_inputs, verify_plonk_bn254_public_inputs},
-    DvSnarkBn254Proof, Groth16Bn254Proof, HashableKey, PlonkBn254Proof, ZKMProver,
+    CompactShrink, DvSnarkBn254Proof, Groth16Bn254Proof, HashSuite, HashableKey, PlonkBn254Proof,
+    ZKMProver,
 };
 
 use super::{ProofOpts, ProverType};
@@ -44,6 +45,17 @@ impl Prover<DefaultProverComponents> for MockProver {
 
     fn zkm_prover(&self) -> &ZKMProver {
         &self.prover
+    }
+
+    /// The mock shrink proof under `suite`, whatever the compressed proof:
+    /// nothing is proven.
+    fn shrink_compressed(
+        &self,
+        _reduced_proof: ZKMReduceProof<zkm_prover::CompressedSC>,
+        suite: ShrinkSuite,
+        _opts: zkm_pcs::ZKMProverOpts,
+    ) -> Result<ShrinkProof> {
+        Ok(mock_shrink_proof(suite))
     }
 
     fn prove_impl<'a>(
@@ -150,7 +162,15 @@ impl Prover<DefaultProverComponents> for MockProver {
             }
             ZKMProofKind::CompressToGroth16 => unreachable!(),
             ZKMProofKind::Shrink => {
-                Err(anyhow::anyhow!("the mock prover does not produce Shrink proofs"))
+                let (public_values, _) = self.prover.execute(&pk.elf, &stdin, context)?;
+                Ok((
+                    ZKMProofWithPublicValues {
+                        proof: ZKMProof::Shrink(mock_shrink_proof(opts.shrink_suite)),
+                        public_values,
+                        zkm_version: self.version().to_string(),
+                    },
+                    0,
+                ))
             }
         }
     }
@@ -171,6 +191,31 @@ impl Prover<DefaultProverComponents> for MockProver {
             }
             _ => Ok(()),
         }
+    }
+}
+
+/// A shrink proof under `suite` with an empty key and an empty shard proof.
+/// It proves nothing, and only the mock prover's `verify` accepts it.
+fn mock_shrink_proof(suite: ShrinkSuite) -> ShrinkProof {
+    fn empty<S: HashSuite>() -> Box<ZKMReduceProof<CompactShrink<S>>> {
+        Box::new(ZKMReduceProof {
+            vk: StarkVerifyingKey {
+                commit: vec![[0u8; 32]].into(),
+                pc_start: KoalaBear::ZERO,
+                chip_information: vec![],
+                chip_ordering: HashMap::new(),
+            },
+            proof: ShardProof {
+                public_values: vec![],
+                jagged_shard_proof: Box::new(JaggedShardProof::empty([KoalaBear::ZERO; 8], 0)),
+                global_chain_lane: 0,
+            },
+        })
+    }
+    match suite {
+        ShrinkSuite::Keccak256 => ShrinkProof::Keccak256(empty()),
+        ShrinkSuite::Sha256 => ShrinkProof::Sha256(empty()),
+        ShrinkSuite::Blake3 => ShrinkProof::Blake3(empty()),
     }
 }
 
