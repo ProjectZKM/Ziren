@@ -48,30 +48,28 @@ impl NetworkProver {
         Self::with_overrides(None, None)
     }
 
-    /// Build from an explicit token file and endpoint, falling back to
-    /// `FLEET_TOKEN_FILE` and `ENDPOINT` for whichever is absent.
+    /// Build from an explicit API key and endpoint, falling back to `ZIREN_API_KEY` and
+    /// `ENDPOINT` for whichever is absent.
     ///
-    /// `ProverClientBuilder::token_file` / `rpc_url` route here, so explicit
+    /// `ProverClientBuilder::api_key` / `rpc_url` route here, so explicit
     /// values always win over the environment. The token is the only
     /// credential: it is sent as `authorization: Bearer` on every proof RPC.
     pub fn with_overrides(
-        token_file: Option<String>,
+        api_key: Option<String>,
         rpc_url: Option<String>,
     ) -> anyhow::Result<NetworkProver> {
-        let token_file = match token_file {
-            Some(path) => path,
-            None => env::var("FLEET_TOKEN_FILE")
-                .map_err(|_| anyhow::anyhow!("FLEET_TOKEN_FILE must be set for remote proving"))?,
+        let api_key = match api_key {
+            Some(key) => key,
+            None => env::var("ZIREN_API_KEY")
+                .map_err(|_| anyhow::anyhow!("ZIREN_API_KEY must be set for remote proving"))?,
         };
-        let token = fs::read_to_string(&token_file)
-            .map_err(|e| anyhow::anyhow!("reading the token file {token_file}: {e}"))?;
-        let token = token.trim();
-        if token.is_empty() {
-            bail!("the token file {token_file} is empty");
+        let api_key = api_key.trim();
+        if api_key.is_empty() {
+            bail!("the API key is empty");
         }
-        let bearer = format!("Bearer {token}")
+        let bearer = format!("Bearer {api_key}")
             .parse::<MetadataValue<Ascii>>()
-            .map_err(|_| anyhow::anyhow!("the token file {token_file} does not hold a token"))?;
+            .map_err(|_| anyhow::anyhow!("the API key is not a valid header value"))?;
 
         let endpoint = match rpc_url {
             Some(u) => u,
@@ -338,7 +336,7 @@ mod tests {
     use super::*;
 
     #[test]
-    #[ignore = "needs a proving network: ENDPOINT and FLEET_TOKEN_FILE"]
+    #[ignore = "needs a proving network: ENDPOINT and ZIREN_API_KEY"]
     fn the_proving_network_accepts_the_token() {
         let prover = NetworkProver::from_env().unwrap();
         crate::block_on(async {
@@ -352,15 +350,12 @@ mod tests {
     }
 
     #[test]
-    fn proof_requests_carry_the_fleet_token() {
-        let path = env::temp_dir().join(format!("fleet-token-{}", std::process::id()));
+    fn proof_requests_carry_the_api_key() {
         let token = "ab".repeat(48);
-        fs::write(&path, format!("{token}\n")).unwrap();
         let prover = NetworkProver::with_overrides(
-            Some(path.to_string_lossy().to_string()),
+            Some(format!("{token}\n")),
             Some("http://127.0.0.1:1".to_string()),
         );
-        fs::remove_file(&path).unwrap();
 
         let request = prover.unwrap().authorized(GetStatusRequest { proof_id: "p".to_string() });
         let header = request.metadata().get("authorization").expect("no authorization header");
@@ -368,19 +363,9 @@ mod tests {
     }
 
     #[test]
-    fn a_missing_or_empty_token_is_refused() {
-        let missing = env::temp_dir().join(format!("no-fleet-token-{}", std::process::id()));
+    fn an_empty_or_invalid_api_key_is_refused() {
         let endpoint = Some("http://127.0.0.1:1".to_string());
-        assert!(NetworkProver::with_overrides(
-            Some(missing.to_string_lossy().to_string()),
-            endpoint.clone()
-        )
-        .is_err());
-        let empty = env::temp_dir().join(format!("empty-fleet-token-{}", std::process::id()));
-        fs::write(&empty, "\n").unwrap();
-        let built =
-            NetworkProver::with_overrides(Some(empty.to_string_lossy().to_string()), endpoint);
-        fs::remove_file(&empty).unwrap();
-        assert!(built.is_err());
+        assert!(NetworkProver::with_overrides(Some("\n".to_string()), endpoint.clone()).is_err());
+        assert!(NetworkProver::with_overrides(Some("bad\nkey".to_string()), endpoint).is_err());
     }
 }
