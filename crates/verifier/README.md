@@ -17,6 +17,13 @@ These vkeys are the same as those found locally in
 `~/.zkm/circuits/<circuit_name>/<version>/<circuit_name>_vk.bin`, and should be automatically
 updated after every release.
 
+### Shrink proofs
+
+`ShrinkVerifier` verifies a proof of the SDK's shrink mode (`.shrink_with::<CompactShrink<S>>()`), under
+the strategy the proof records. It checks the proof against the compact shrink key of this Ziren version,
+stored for each hash in [`bn254-vk`](./bn254-vk/) (`compact_shrink_vk_*.bin`), and never against the key
+the proof carries.
+
 ## Tests
 
 Run tests with the following command:

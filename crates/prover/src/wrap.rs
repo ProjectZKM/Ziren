@@ -160,6 +160,34 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         reduced_proof: ZKMReduceProof<CompressedSC>,
         opts: ZKMProverOpts,
     ) -> Result<ZKMReduceProof<ShrinkSC>, ZKMRecursionProverError> {
+        let crate::shrink::ShrinkRun { program, record: rec } = self.shrink_run(reduced_proof)?;
+
+        let (shrink_pk, shrink_vk) =
+            tracing::debug_span!("setup shrink").in_scope(|| self.shrink_prover.setup(&program));
+        let mut challenger = self.shrink_prover.machine().config().challenger();
+
+        let mut compress_proof = self
+            .shrink_prover
+            .prove(&shrink_pk, vec![rec.clone()], &mut challenger, opts.recursion_opts)
+            .unwrap();
+        let mut proof = compress_proof.shard_proofs.pop().unwrap();
+
+        if let Some(jagged) =
+            self.shrink_prover.reprove_shrink_shard(&shrink_pk, &rec, &opts.recursion_opts)
+        {
+            proof.jagged_shard_proof = jagged;
+        }
+
+        Ok(ZKMReduceProof { vk: shrink_vk, proof })
+    }
+
+    /// Builds the native shrink program that verifies `reduced_proof` and
+    /// runs it: the first step of [`Self::shrink`]
+    /// ([`crate::ShrinkStrategy::run`] of [`crate::NativeShrink`]).
+    pub(crate) fn shrink_run(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+    ) -> Result<crate::shrink::ShrinkRun, ZKMRecursionProverError> {
         let ZKMReduceProof { vk: compressed_vk, proof: compressed_proof } = reduced_proof;
         let jagged_whir_proof = *compressed_proof.jagged_shard_proof;
         let vk_merkle_data = self.make_merkle_proofs(std::slice::from_ref(&compressed_vk))?;
@@ -179,25 +207,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         runtime.run().map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
         runtime.print_stats();
         tracing::debug!("shrink program executed successfully");
-
-        let (shrink_pk, shrink_vk) =
-            tracing::debug_span!("setup shrink").in_scope(|| self.shrink_prover.setup(&program));
-        let mut challenger = self.shrink_prover.machine().config().challenger();
-
-        let rec = runtime.record;
-        let mut compress_proof = self
-            .shrink_prover
-            .prove(&shrink_pk, vec![rec.clone()], &mut challenger, opts.recursion_opts)
-            .unwrap();
-        let mut proof = compress_proof.shard_proofs.pop().unwrap();
-
-        if let Some(jagged) =
-            self.shrink_prover.reprove_shrink_shard(&shrink_pk, &rec, &opts.recursion_opts)
-        {
-            proof.jagged_shard_proof = jagged;
-        }
-
-        Ok(ZKMReduceProof { vk: shrink_vk, proof })
+        Ok(crate::shrink::ShrinkRun { program, record: runtime.record })
     }
 
     /// Wrap a reduce proof into a STARK proven over a SNARK-friendly field.

@@ -56,6 +56,10 @@ name = "write_vk_root"
 path = "scripts/write_vk_root.rs"
 
 [[bin]]
+name = "write_compact_shrink_vks"
+path = "scripts/write_compact_shrink_vks.rs"
+
+[[bin]]
 name = "build_plonk_bn254"
 path = "scripts/build_plonk_bn254.rs"
 

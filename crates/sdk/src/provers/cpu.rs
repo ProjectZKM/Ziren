@@ -138,21 +138,10 @@ impl Prover<DefaultProverComponents> for CpuProver {
             ));
         }
 
-        if kind == ZKMProofKind::CompactShrink {
-            let proof = self.compact_shrink_compressed(
-                reduce_proof,
-                opts.compact_shrink_suite,
-                opts.zkm_prover_opts,
-            )?;
-            return Ok((
-                ZKMProofWithPublicValues {
-                    proof: ZKMProof::CompactShrink(proof),
-                    public_values,
-                    zkm_version: self.version().to_string(),
-                },
-                cycles,
-            ));
-        }
+        anyhow::ensure!(
+            kind != ZKMProofKind::Shrink,
+            "the shrink mode names its strategy: `.shrink_with::<T>()`"
+        );
 
         let compress_proof = self.prover.shrink(reduce_proof, opts.zkm_prover_opts)?;
 

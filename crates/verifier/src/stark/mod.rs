@@ -19,7 +19,9 @@ use error::StarkError;
 use verify::verify_stark_compressed_proof;
 
 pub mod error;
+mod shrink;
 mod verify;
+pub use shrink::{ShrinkProof, ShrinkVerifier};
 
 /// A proof generated with Ziren of a particular proof mode.
 /// Redefined due to SDK's non-no_std limitation, and is used only for deserialization.

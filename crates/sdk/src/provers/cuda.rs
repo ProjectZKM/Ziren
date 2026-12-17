@@ -8,13 +8,13 @@ use zkm_core_machine::io::ZKMStdin;
 use zkm_cuda::{ZKMCudaProver, ZKMGpuServer};
 use zkm_pcs::{MachineProver, ZKMProverOpts};
 use zkm_prover::ZKM_CIRCUIT_VERSION;
-use zkm_prover::{components::DefaultProverComponents, CompactShrink, CompressedSC, ZKMProver};
+use zkm_prover::{components::DefaultProverComponents, CompressedSC, ZKMProver};
 
 use crate::install::{try_install_circuit_artifacts, CircuitArtifacts};
-use crate::proof::compact_shrink_proof_under;
 use crate::{
-    provers::ProofOpts, CompactShrinkProof, CompactShrinkSuite, Prover, ZKMProof, ZKMProofKind,
-    ZKMProofWithPublicValues, ZKMProvingKey, ZKMVerifyingKey,
+    provers::{ErasedShrinkMode, ProofOpts},
+    Prover, ShrinkProof, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues, ZKMProvingKey,
+    ZKMVerifyingKey,
 };
 
 use super::ProverType;
@@ -43,21 +43,13 @@ impl CudaProver {
         stdin: &ZKMStdin,
         kind: ZKMProofKind,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
-        self.prove_with_cycles_and_suite(pk, stdin, kind, Default::default())
-    }
-
-    /// [Self::prove_with_cycles], with the hash of a proof of the compact
-    /// shrink proof mode. Other modes ignore it.
-    pub fn prove_with_cycles_and_suite(
-        &self,
-        pk: &ZKMProvingKey,
-        stdin: &ZKMStdin,
-        kind: ZKMProofKind,
-        compact_shrink_suite: CompactShrinkSuite,
-    ) -> Result<(ZKMProofWithPublicValues, u64)> {
         if kind == ZKMProofKind::CompressToGroth16 {
             return Ok((self.compress_to_groth16(stdin.clone())?, 0));
         }
+        anyhow::ensure!(
+            kind != ZKMProofKind::Shrink,
+            "the shrink mode names its strategy: `.shrink_with::<T>()`"
+        );
 
         let proof = self.cuda_prover.prove_core_stateless_retaining(
             pk,
@@ -81,20 +73,6 @@ impl CudaProver {
         if kind == ZKMProofKind::Compressed {
             let proof_with_pv = ZKMProofWithPublicValues {
                 proof: ZKMProof::Compressed(Box::new(reduce_proof)),
-                public_values,
-                zkm_version: self.version().to_string(),
-            };
-            return Ok((proof_with_pv, cycles));
-        }
-
-        if kind == ZKMProofKind::CompactShrink {
-            let proof = self.compact_shrink_compressed(
-                reduce_proof,
-                compact_shrink_suite,
-                Default::default(),
-            )?;
-            let proof_with_pv = ZKMProofWithPublicValues {
-                proof: ZKMProof::CompactShrink(proof),
                 public_values,
                 zkm_version: self.version().to_string(),
             };
@@ -281,29 +259,28 @@ impl Prover<DefaultProverComponents> for CudaProver {
         self.cuda_prover.take_server_prove_ms()
     }
 
-    /// On the server: Keccak-256 on its device, the other hashes on its host.
-    /// The server proves under its own options, so `_opts` is not used.
-    fn compact_shrink_compressed(
+    /// On the server, which proves the compact shrink under Keccak-256 on
+    /// its device and under the other hashes on its host. It proves under
+    /// its own options, so `_opts` is not used.
+    fn shrink_erased(
         &self,
         reduced_proof: ZKMReduceProof<CompressedSC>,
-        suite: CompactShrinkSuite,
+        strategy: &ErasedShrinkMode,
         _opts: ZKMProverOpts,
-    ) -> Result<CompactShrinkProof> {
-        let server = &self.cuda_prover;
-        Ok(compact_shrink_proof_under!(suite, |S| server
-            .shrink_with::<CompactShrink<S>>(reduced_proof)?))
+    ) -> Result<ShrinkProof> {
+        strategy.on_server(&self.cuda_prover, reduced_proof)
     }
 
     fn prove_impl<'a>(
         &'a self,
         pk: &ZKMProvingKey,
         stdin: ZKMStdin,
-        opts: ProofOpts,
+        _opts: ProofOpts,
         _context: ZKMContext<'a>,
         kind: ZKMProofKind,
         _elf_id: Option<String>,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
-        self.prove_with_cycles_and_suite(pk, &stdin, kind, opts.compact_shrink_suite)
+        self.prove_with_cycles(pk, &stdin, kind)
     }
 }
 

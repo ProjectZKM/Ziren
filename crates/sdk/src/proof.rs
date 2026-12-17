@@ -7,91 +7,50 @@ use zkm_core_executor::ZKMReduceProof;
 use zkm_primitives::io::ZKMPublicValues;
 
 use zkm_pcs::{MachineVerificationError, ShardProof};
-use zkm_prover::{
-    Blake3Suite, CompactShrink, CompressedSC, CoreSC, DvSnarkBn254Proof, Groth16Bn254Proof,
-    Keccak256Suite, PlonkBn254Proof, Sha256Suite,
-};
+use zkm_prover::{CompressedSC, CoreSC, DvSnarkBn254Proof, Groth16Bn254Proof, PlonkBn254Proof};
 
-/// The hash a proof of the compact shrink proof mode is committed under: the
-/// hash of its Merkle trees and of its transcript.
+use zkm_prover::ShrinkStrategy;
+
+use crate::provers::ShrinkMode;
+
+/// A proof of the shrink proof mode: the shrink of the compressed proof under
+/// one shrink strategy, with the id of that strategy (`ShrinkStrategy::ID`).
 ///
-/// A verifier picks the one it computes cheaply: Keccak-256 on the EVM,
-/// SHA-256 where that is the precompile or the instruction, BLAKE3 for speed
-/// off chain. The GPU server proves Keccak-256 on the device and the others on
-/// its host.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
-pub enum CompactShrinkSuite {
-    #[default]
-    Keccak256,
-    Sha256,
-    Blake3,
-}
-
-/// A proof of the compact shrink proof mode: the compact shrink of the
-/// compressed proof under one [`CompactShrinkSuite`]. It carries its own
-/// shrink key.
+/// The proof is held as the bytes of the strategy's own proof type, so a
+/// strategy adds no variant here. It carries its own shrink key.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub enum CompactShrinkProof {
-    Keccak256(Box<ZKMReduceProof<CompactShrink<Keccak256Suite>>>),
-    Sha256(Box<ZKMReduceProof<CompactShrink<Sha256Suite>>>),
-    Blake3(Box<ZKMReduceProof<CompactShrink<Blake3Suite>>>),
+pub struct ShrinkProof {
+    strategy: String,
+    proof: Vec<u8>,
 }
 
-impl CompactShrinkProof {
-    /// The hash the proof is committed under.
-    pub fn suite(&self) -> CompactShrinkSuite {
-        match self {
-            CompactShrinkProof::Keccak256(_) => CompactShrinkSuite::Keccak256,
-            CompactShrinkProof::Sha256(_) => CompactShrinkSuite::Sha256,
-            CompactShrinkProof::Blake3(_) => CompactShrinkSuite::Blake3,
-        }
+impl ShrinkProof {
+    /// The proof `proof` of the strategy `T`.
+    pub fn new<T: ShrinkMode>(proof: &ZKMReduceProof<T::Config>) -> Self {
+        Self { strategy: <T as ShrinkStrategy>::ID.to_string(), proof: T::encode(proof) }
+    }
+
+    /// The id of the strategy that made the proof.
+    pub fn strategy(&self) -> &str {
+        &self.strategy
+    }
+
+    /// Whether the strategy `T` made the proof.
+    pub fn is<T: ShrinkMode>(&self) -> bool {
+        self.strategy == <T as ShrinkStrategy>::ID
+    }
+
+    /// The proof under the configuration of `T`, the strategy that made it.
+    pub fn decode<T: ShrinkMode>(&self) -> Result<ZKMReduceProof<T::Config>> {
+        anyhow::ensure!(
+            self.is::<T>(),
+            "the proof is of the shrink strategy {}, not {}",
+            self.strategy,
+            <T as ShrinkStrategy>::ID
+        );
+        T::decode(&self.proof)
     }
 }
-
-/// The [`CompactShrinkProof`] under the suite `$suite`, from `$prove`: an
-/// expression for a `ZKMReduceProof<CompactShrink<$S>>`, in which `$S` names
-/// the hash suite type of `$suite`.
-macro_rules! compact_shrink_proof_under {
-    ($suite:expr, |$S:ident| $prove:expr) => {
-        match $suite {
-            $crate::CompactShrinkSuite::Keccak256 => {
-                type $S = zkm_prover::Keccak256Suite;
-                $crate::CompactShrinkProof::Keccak256(Box::new($prove))
-            }
-            $crate::CompactShrinkSuite::Sha256 => {
-                type $S = zkm_prover::Sha256Suite;
-                $crate::CompactShrinkProof::Sha256(Box::new($prove))
-            }
-            $crate::CompactShrinkSuite::Blake3 => {
-                type $S = zkm_prover::Blake3Suite;
-                $crate::CompactShrinkProof::Blake3(Box::new($prove))
-            }
-        }
-    };
-}
-pub(crate) use compact_shrink_proof_under;
-
-/// `$body` for the proof inside the [`CompactShrinkProof`] `$proof`: `$p`
-/// names the `ZKMReduceProof<CompactShrink<$S>>` and `$S` its hash suite type.
-macro_rules! with_compact_shrink_proof {
-    ($proof:expr, |$S:ident, $p:ident| $body:expr) => {
-        match $proof {
-            $crate::CompactShrinkProof::Keccak256($p) => {
-                type $S = zkm_prover::Keccak256Suite;
-                $body
-            }
-            $crate::CompactShrinkProof::Sha256($p) => {
-                type $S = zkm_prover::Sha256Suite;
-                $body
-            }
-            $crate::CompactShrinkProof::Blake3($p) => {
-                type $S = zkm_prover::Blake3Suite;
-                $body
-            }
-        }
-    };
-}
-pub(crate) use with_compact_shrink_proof;
 
 /// A proof generated with Ziren of a particular proof mode.
 /// Consistent with the definition in file crates/verifier/src/stark/mod.rs
@@ -118,15 +77,15 @@ pub enum ZKMProof {
     DvSnark(DvSnarkBn254Proof),
     /// Compressed-proof-to-Groth16 conversion.
     CompressToGroth16,
-    /// A proof generated by the compact shrink proof mode: the compact shrink
-    /// of the compressed proof, committed under a byte hash
-    /// ([`CompactShrinkSuite`]), for a verifier without Poseidon2 or a
-    /// pairing, such as a contract.
+    /// A proof generated by the shrink proof mode: the shrink of the
+    /// compressed proof under the strategy of `.shrink_with::<T>()`, such as
+    /// the compact shrink under a byte hash (`CompactShrink<S>`), for a
+    /// verifier without Poseidon2 or a pairing.
     ///
     /// The proof size is constant. The proof carries its own shrink key,
     /// which a verifier does not trust: it checks the proof against the key
-    /// from setup ([`zkm_prover::ZKMProver::compact_shrink_vk`]).
-    CompactShrink(CompactShrinkProof),
+    /// pinned for its build (`ShrinkVerifierData::pinned`).
+    Shrink(ShrinkProof),
 }
 
 /// A proof generated with ZKM, bundled together with stdin, public values, and the Ziren version.
@@ -168,18 +127,17 @@ impl ZKMProofWithPublicValues {
     /// Encoding depends on the proof variant:
     /// - For [`ZKMProof::Compressed`], returns a `bincode` serialization of the [`ZKMProof`] enum.
     ///   This format is used for off-chain STARK verification (e.g. `zkm_verifier::StarkVerifier`).
-    /// - For [`ZKMProof::CompactShrink`], returns the same `bincode` serialization, which this
-    ///   SDK reads back. It is not what a verifier outside Ziren reads: a contract takes the
-    ///   proof in the encoding its verifier was built for.
+    /// - For [`ZKMProof::Shrink`], returns the `bincode` serialization of the [`ShrinkProof`],
+    ///   which `zkm_verifier::ShrinkVerifier` reads. It is not what a verifier outside Ziren
+    ///   reads: a contract takes the proof in the encoding its verifier was built for.
     /// - For [`ZKMProof::Plonk`] and [`ZKMProof::Groth16`], returns an onchain-friendly encoding:
     ///   the first 4 bytes of the corresponding verifier/vkey hash followed by the decoded proof
     ///   bytes.
     /// - Every other variant has no byte encoding and is an error.
     pub fn bytes(&self) -> Result<Vec<u8>> {
         match &self.proof {
-            ZKMProof::Compressed(_) | ZKMProof::CompactShrink(_) => {
-                Ok(bincode::serialize(&self.proof)?)
-            }
+            ZKMProof::Compressed(_) => Ok(bincode::serialize(&self.proof)?),
+            ZKMProof::Shrink(proof) => Ok(bincode::serialize(proof)?),
             ZKMProof::Plonk(plonk_proof) => {
                 if plonk_proof.encoded_proof.is_empty() {
                     return Ok(Vec::new());
@@ -196,7 +154,7 @@ impl ZKMProofWithPublicValues {
             }
             other => Err(anyhow::anyhow!(
                 "{:?} proofs have no byte encoding; \
-                 only Compressed, CompactShrink, Plonk and Groth16 do",
+                 only Compressed, Shrink, Plonk and Groth16 do",
                 ZKMProofKind::from(other)
             )),
         }

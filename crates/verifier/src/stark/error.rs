@@ -20,4 +20,8 @@ pub enum StarkError {
     Core(MachineVerificationError<CoreSC>),
     #[error("Recursion verification error: {0}")]
     Recursion(MachineVerificationError<CompressedSC>),
+    #[error("Unknown shrink strategy: {0}")]
+    UnknownShrinkStrategy(String),
+    #[error("Shrink verification error: {0}")]
+    Shrink(String),
 }
