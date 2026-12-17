@@ -44,8 +44,8 @@ pub struct ProofOpts {
     pub zkm_prover_opts: ZKMProverOpts,
     /// Optional timeout duration for proof generation.
     pub timeout: Option<Duration>,
-    /// The hash of a proof of the shrink proof mode. Other modes ignore it.
-    pub shrink_suite: crate::ShrinkSuite,
+    /// The hash of a proof of the compact shrink proof mode. Other modes ignore it.
+    pub compact_shrink_suite: crate::CompactShrinkSuite,
 }
 
 #[derive(Error, Debug)]
@@ -62,8 +62,8 @@ pub enum ZKMVerificationError {
     Plonk(anyhow::Error),
     #[error("Groth16 verification error: {0}")]
     Groth16(anyhow::Error),
-    #[error("Shrink verification error: {0}")]
-    Shrink(anyhow::Error),
+    #[error("Compact shrink verification error: {0}")]
+    CompactShrink(anyhow::Error),
     /// `ZKMProof` is public and deserializable, so a structurally impossible
     /// value (an empty `Core` shard vector) is reachable input, not a bug.
     #[error("Malformed proof")]
@@ -92,28 +92,28 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
     /// Generate the proving and verifying keys for the given program.
     fn setup(&self, elf: &[u8]) -> (ZKMProvingKey, ZKMVerifyingKey);
 
-    /// Shrinks a compressed proof to a proof of the shrink proof mode under
+    /// Shrinks a compressed proof to a proof of the compact shrink proof mode under
     /// the given hash, for a caller that already holds the compressed proof.
     ///
     /// The proof is made where this prover proves: a GPU prover asks its
     /// server, every other prover proves on the host.
-    fn shrink_compressed(
+    fn compact_shrink_compressed(
         &self,
         reduced_proof: zkm_core_executor::ZKMReduceProof<CompressedSC>,
-        suite: crate::ShrinkSuite,
+        suite: crate::CompactShrinkSuite,
         opts: ZKMProverOpts,
-    ) -> Result<crate::ShrinkProof> {
-        use crate::{ShrinkProof, ShrinkSuite};
+    ) -> Result<crate::CompactShrinkProof> {
+        use crate::{CompactShrinkProof, CompactShrinkSuite};
         use zkm_prover::{Blake3Suite, CompactShrink, Keccak256Suite, Sha256Suite};
         let prover = self.zkm_prover();
         Ok(match suite {
-            ShrinkSuite::Keccak256 => ShrinkProof::Keccak256(Box::new(
+            CompactShrinkSuite::Keccak256 => CompactShrinkProof::Keccak256(Box::new(
                 prover.shrink_with::<CompactShrink<Keccak256Suite>>(reduced_proof, opts)?,
             )),
-            ShrinkSuite::Sha256 => ShrinkProof::Sha256(Box::new(
+            CompactShrinkSuite::Sha256 => CompactShrinkProof::Sha256(Box::new(
                 prover.shrink_with::<CompactShrink<Sha256Suite>>(reduced_proof, opts)?,
             )),
-            ShrinkSuite::Blake3 => ShrinkProof::Blake3(Box::new(
+            CompactShrinkSuite::Blake3 => CompactShrinkProof::Blake3(Box::new(
                 prover.shrink_with::<CompactShrink<Blake3Suite>>(reduced_proof, opts)?,
             )),
         })
@@ -270,7 +270,7 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
             // values, and not that the key is the shrink key of this
             // program. A verifier that holds a trusted key checks against it
             // with `ZKMProver::verify_shrink_with`.
-            ZKMProof::Shrink(proof) => {
+            ZKMProof::CompactShrink(proof) => {
                 macro_rules! verify {
                     ($proof:expr, $suite:ty) => {
                         self.zkm_prover()
@@ -282,13 +282,17 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
                                 ),
                                 &bundle.public_values,
                             )
-                            .map_err(|e| ZKMVerificationError::Shrink(anyhow::anyhow!("{e:?}")))
+                            .map_err(|e| {
+                                ZKMVerificationError::CompactShrink(anyhow::anyhow!("{e:?}"))
+                            })
                     };
                 }
                 match proof {
-                    crate::ShrinkProof::Keccak256(p) => verify!(p, zkm_prover::Keccak256Suite),
-                    crate::ShrinkProof::Sha256(p) => verify!(p, zkm_prover::Sha256Suite),
-                    crate::ShrinkProof::Blake3(p) => verify!(p, zkm_prover::Blake3Suite),
+                    crate::CompactShrinkProof::Keccak256(p) => {
+                        verify!(p, zkm_prover::Keccak256Suite)
+                    }
+                    crate::CompactShrinkProof::Sha256(p) => verify!(p, zkm_prover::Sha256Suite),
+                    crate::CompactShrinkProof::Blake3(p) => verify!(p, zkm_prover::Blake3Suite),
                 }
             }
             _ => Err(ZKMVerificationError::UnsupportedProofKind),

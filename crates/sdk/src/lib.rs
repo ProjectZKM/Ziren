@@ -388,7 +388,7 @@ mod tests {
     use crate::utils::committed_public_values;
     use crate::ZKMProof;
     use crate::ZKMProof::Groth16;
-    use crate::{utils, ProverClient, ShrinkSuite, ZKMStdin};
+    use crate::{utils, CompactShrinkSuite, ProverClient, ZKMStdin};
     use p3_field::PrimeField;
     use zkm_primitives::io::ZKMPublicValues;
     use zkm_prover::HashableKey;
@@ -650,36 +650,42 @@ mod tests {
         }
     }
 
-    /// The shrink proof mode under its default hash, checked against the
+    /// The compact shrink proof mode under Keccak-256, checked against the
     /// program's key and its public values. The other hashes differ only in
     /// the suite of the same prover; `zkm-pcs` tests the suites (`shrink/tests.rs`).
     #[test]
-    fn test_e2e_shrink() {
+    fn test_e2e_compact_shrink() {
         utils::setup_logger();
         let client = ProverClient::new();
         let elf = test_artifacts::HELLO_WORLD_ELF;
         let (pk, vk) = client.setup(elf);
 
-        let mut proof = client.prove(&pk, ZKMStdin::new()).shrink().run().unwrap();
-        let ZKMProof::Shrink(shrink) = &proof.proof else { panic!() };
-        assert_eq!(shrink.suite(), ShrinkSuite::Keccak256);
+        let mut proof = client
+            .prove(&pk, ZKMStdin::new())
+            .compact_shrink(CompactShrinkSuite::Keccak256)
+            .run()
+            .unwrap();
+        let ZKMProof::CompactShrink(shrink) = &proof.proof else { panic!() };
+        assert_eq!(shrink.suite(), CompactShrinkSuite::Keccak256);
         client.verify(&proof, &vk).unwrap();
 
         proof.public_values = ZKMPublicValues::from(&[255, 4, 84]);
         if client.verify(&proof, &vk).is_ok() {
-            panic!("verified a shrink proof with invalid public values")
+            panic!("verified a compact shrink proof with invalid public values")
         }
     }
 
-    /// The mock prover answers the shrink mode and `shrink_compressed` with
+    /// The mock prover answers the compact shrink mode and `compact_shrink_compressed` with
     /// an empty proof under the chosen hash, without proving.
     #[test]
-    fn test_mock_shrink() {
+    fn test_mock_compact_shrink() {
         let client = ProverClient::mock();
         let (pk, vk) = client.setup(test_artifacts::HELLO_WORLD_ELF);
-        for suite in [ShrinkSuite::Keccak256, ShrinkSuite::Sha256, ShrinkSuite::Blake3] {
-            let proof = client.prove(&pk, ZKMStdin::new()).shrink_under(suite).run().unwrap();
-            let ZKMProof::Shrink(shrink) = &proof.proof else { panic!() };
+        for suite in
+            [CompactShrinkSuite::Keccak256, CompactShrinkSuite::Sha256, CompactShrinkSuite::Blake3]
+        {
+            let proof = client.prove(&pk, ZKMStdin::new()).compact_shrink(suite).run().unwrap();
+            let ZKMProof::CompactShrink(shrink) = &proof.proof else { panic!() };
             assert_eq!(shrink.suite(), suite);
             client.verify(&proof, &vk).unwrap();
         }
@@ -688,9 +694,9 @@ mod tests {
         let ZKMProof::Compressed(reduced) = compressed.proof else { panic!() };
         let shrink = client
             .prover
-            .shrink_compressed(*reduced, ShrinkSuite::Blake3, Default::default())
+            .compact_shrink_compressed(*reduced, CompactShrinkSuite::Blake3, Default::default())
             .unwrap();
-        assert_eq!(shrink.suite(), ShrinkSuite::Blake3);
+        assert_eq!(shrink.suite(), CompactShrinkSuite::Blake3);
     }
 
     #[test]

@@ -5,8 +5,8 @@ use zkm_core_machine::io::ZKMStdin;
 use zkm_pcs::{shard_level::shard_proof::JaggedShardProof, ShardProof, StarkVerifyingKey};
 
 use crate::{
-    Prover, ShrinkProof, ShrinkSuite, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues,
-    ZKMProvingKey, ZKMVerificationError, ZKMVerifyingKey,
+    CompactShrinkProof, CompactShrinkSuite, Prover, ZKMProof, ZKMProofKind,
+    ZKMProofWithPublicValues, ZKMProvingKey, ZKMVerificationError, ZKMVerifyingKey,
 };
 use anyhow::Result;
 use p3_field::{PrimeCharacteristicRing, PrimeField};
@@ -47,15 +47,15 @@ impl Prover<DefaultProverComponents> for MockProver {
         &self.prover
     }
 
-    /// The mock shrink proof under `suite`, whatever the compressed proof:
+    /// The mock compact shrink proof under `suite`, whatever the compressed proof:
     /// nothing is proven.
-    fn shrink_compressed(
+    fn compact_shrink_compressed(
         &self,
         _reduced_proof: ZKMReduceProof<zkm_prover::CompressedSC>,
-        suite: ShrinkSuite,
+        suite: CompactShrinkSuite,
         _opts: zkm_pcs::ZKMProverOpts,
-    ) -> Result<ShrinkProof> {
-        Ok(mock_shrink_proof(suite))
+    ) -> Result<CompactShrinkProof> {
+        Ok(mock_compact_shrink_proof(suite))
     }
 
     fn prove_impl<'a>(
@@ -161,11 +161,13 @@ impl Prover<DefaultProverComponents> for MockProver {
                 ))
             }
             ZKMProofKind::CompressToGroth16 => unreachable!(),
-            ZKMProofKind::Shrink => {
+            ZKMProofKind::CompactShrink => {
                 let (public_values, _) = self.prover.execute(&pk.elf, &stdin, context)?;
                 Ok((
                     ZKMProofWithPublicValues {
-                        proof: ZKMProof::Shrink(mock_shrink_proof(opts.shrink_suite)),
+                        proof: ZKMProof::CompactShrink(mock_compact_shrink_proof(
+                            opts.compact_shrink_suite,
+                        )),
                         public_values,
                         zkm_version: self.version().to_string(),
                     },
@@ -194,9 +196,9 @@ impl Prover<DefaultProverComponents> for MockProver {
     }
 }
 
-/// A shrink proof under `suite` with an empty key and an empty shard proof.
+/// A compact shrink proof under `suite` with an empty key and an empty shard proof.
 /// It proves nothing, and only the mock prover's `verify` accepts it.
-fn mock_shrink_proof(suite: ShrinkSuite) -> ShrinkProof {
+fn mock_compact_shrink_proof(suite: CompactShrinkSuite) -> CompactShrinkProof {
     fn empty<S: HashSuite>() -> Box<ZKMReduceProof<CompactShrink<S>>> {
         Box::new(ZKMReduceProof {
             vk: StarkVerifyingKey {
@@ -213,9 +215,9 @@ fn mock_shrink_proof(suite: ShrinkSuite) -> ShrinkProof {
         })
     }
     match suite {
-        ShrinkSuite::Keccak256 => ShrinkProof::Keccak256(empty()),
-        ShrinkSuite::Sha256 => ShrinkProof::Sha256(empty()),
-        ShrinkSuite::Blake3 => ShrinkProof::Blake3(empty()),
+        CompactShrinkSuite::Keccak256 => CompactShrinkProof::Keccak256(empty()),
+        CompactShrinkSuite::Sha256 => CompactShrinkProof::Sha256(empty()),
+        CompactShrinkSuite::Blake3 => CompactShrinkProof::Blake3(empty()),
     }
 }
 
