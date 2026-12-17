@@ -3,17 +3,18 @@ use p3_field::PrimeField;
 use std::fs;
 use std::path::PathBuf;
 use tonic::async_trait;
-use zkm_core_executor::ZKMContext;
+use zkm_core_executor::{ZKMContext, ZKMReduceProof};
 use zkm_core_machine::io::ZKMStdin;
 use zkm_cuda::{ZKMCudaProver, ZKMGpuServer};
-use zkm_pcs::MachineProver;
+use zkm_pcs::{MachineProver, ZKMProverOpts};
 use zkm_prover::ZKM_CIRCUIT_VERSION;
-use zkm_prover::{components::DefaultProverComponents, ZKMProver};
+use zkm_prover::{components::DefaultProverComponents, CompactShrink, CompressedSC, ZKMProver};
 
 use crate::install::{try_install_circuit_artifacts, CircuitArtifacts};
+use crate::proof::compact_shrink_proof_under;
 use crate::{
-    provers::ProofOpts, Prover, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues, ZKMProvingKey,
-    ZKMVerifyingKey,
+    provers::ProofOpts, CompactShrinkProof, CompactShrinkSuite, Prover, ZKMProof, ZKMProofKind,
+    ZKMProofWithPublicValues, ZKMProvingKey, ZKMVerifyingKey,
 };
 
 use super::ProverType;
@@ -42,17 +43,17 @@ impl CudaProver {
         stdin: &ZKMStdin,
         kind: ZKMProofKind,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
-        self.prove_with_cycles_under(pk, stdin, kind, Default::default())
+        self.prove_with_cycles_and_suite(pk, stdin, kind, Default::default())
     }
 
-    /// [Self::prove_with_cycles], with the hash of a proof of the compact shrink proof
-    /// mode. Other modes ignore it.
-    pub fn prove_with_cycles_under(
+    /// [Self::prove_with_cycles], with the hash of a proof of the compact
+    /// shrink proof mode. Other modes ignore it.
+    pub fn prove_with_cycles_and_suite(
         &self,
         pk: &ZKMProvingKey,
         stdin: &ZKMStdin,
         kind: ZKMProofKind,
-        compact_shrink_suite: crate::CompactShrinkSuite,
+        compact_shrink_suite: CompactShrinkSuite,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
         if kind == ZKMProofKind::CompressToGroth16 {
             return Ok((self.compress_to_groth16(stdin.clone())?, 0));
@@ -284,24 +285,13 @@ impl Prover<DefaultProverComponents> for CudaProver {
     /// The server proves under its own options, so `_opts` is not used.
     fn compact_shrink_compressed(
         &self,
-        reduced_proof: zkm_core_executor::ZKMReduceProof<zkm_prover::CompressedSC>,
-        suite: crate::CompactShrinkSuite,
-        _opts: zkm_pcs::ZKMProverOpts,
-    ) -> Result<crate::CompactShrinkProof> {
-        use crate::{CompactShrinkProof, CompactShrinkSuite};
-        use zkm_prover::{Blake3Suite, CompactShrink, Keccak256Suite, Sha256Suite};
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+        suite: CompactShrinkSuite,
+        _opts: ZKMProverOpts,
+    ) -> Result<CompactShrinkProof> {
         let server = &self.cuda_prover;
-        Ok(match suite {
-            CompactShrinkSuite::Keccak256 => CompactShrinkProof::Keccak256(Box::new(
-                server.shrink_with::<CompactShrink<Keccak256Suite>>(reduced_proof)?,
-            )),
-            CompactShrinkSuite::Sha256 => CompactShrinkProof::Sha256(Box::new(
-                server.shrink_with::<CompactShrink<Sha256Suite>>(reduced_proof)?,
-            )),
-            CompactShrinkSuite::Blake3 => CompactShrinkProof::Blake3(Box::new(
-                server.shrink_with::<CompactShrink<Blake3Suite>>(reduced_proof)?,
-            )),
-        })
+        Ok(compact_shrink_proof_under!(suite, |S| server
+            .shrink_with::<CompactShrink<S>>(reduced_proof)?))
     }
 
     fn prove_impl<'a>(
@@ -313,7 +303,7 @@ impl Prover<DefaultProverComponents> for CudaProver {
         kind: ZKMProofKind,
         _elf_id: Option<String>,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
-        self.prove_with_cycles_under(pk, &stdin, kind, opts.compact_shrink_suite)
+        self.prove_with_cycles_and_suite(pk, &stdin, kind, opts.compact_shrink_suite)
     }
 }
 

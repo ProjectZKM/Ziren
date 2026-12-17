@@ -16,17 +16,23 @@ use strum_macros::EnumString;
 use thiserror::Error;
 use zkm_core_executor::ExecutionReport;
 use zkm_core_executor::ZKMContext;
+use zkm_core_executor::ZKMReduceProof;
 use zkm_core_machine::{io::ZKMStdin, ZKM_CIRCUIT_VERSION};
+use zkm_pcs::shrink::ShrinkVerifierData;
 use zkm_pcs::{air::PublicValues, MachineVerificationError, Word, ZKMProverOpts};
 use zkm_primitives::io::ZKMPublicValues;
 use zkm_prover::{
     components::{DefaultProverComponents, ZKMProverComponents},
-    CompressedSC, CoreSC, ZKMCoreProofData, ZKMProver, ZKMProvingKey, ZKMVerifyingKey,
+    CompactShrink, CompressedSC, CoreSC, HashSuite, ZKMCoreProofData, ZKMProver, ZKMProvingKey,
+    ZKMVerifyingKey,
 };
 
 use crate::install::{try_install_circuit_artifacts, CircuitArtifacts};
+use crate::proof::{compact_shrink_proof_under, with_compact_shrink_proof};
 use crate::ProverClient;
-use crate::{ZKMProof, ZKMProofKind, ZKMProofWithPublicValues};
+use crate::{
+    CompactShrinkProof, CompactShrinkSuite, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues,
+};
 
 /// The type of prover.
 #[derive(Debug, PartialEq, EnumString)]
@@ -44,8 +50,9 @@ pub struct ProofOpts {
     pub zkm_prover_opts: ZKMProverOpts,
     /// Optional timeout duration for proof generation.
     pub timeout: Option<Duration>,
-    /// The hash of a proof of the compact shrink proof mode. Other modes ignore it.
-    pub compact_shrink_suite: crate::CompactShrinkSuite,
+    /// The hash of a proof of the compact shrink proof mode. Other modes
+    /// ignore it.
+    pub compact_shrink_suite: CompactShrinkSuite,
 }
 
 #[derive(Error, Debug)]
@@ -92,31 +99,21 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
     /// Generate the proving and verifying keys for the given program.
     fn setup(&self, elf: &[u8]) -> (ZKMProvingKey, ZKMVerifyingKey);
 
-    /// Shrinks a compressed proof to a proof of the compact shrink proof mode under
-    /// the given hash, for a caller that already holds the compressed proof.
+    /// Shrinks a compressed proof to a proof of the compact shrink proof mode
+    /// under the given hash, for a caller that already holds the compressed
+    /// proof.
     ///
     /// The proof is made where this prover proves: a GPU prover asks its
     /// server, every other prover proves on the host.
     fn compact_shrink_compressed(
         &self,
-        reduced_proof: zkm_core_executor::ZKMReduceProof<CompressedSC>,
-        suite: crate::CompactShrinkSuite,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+        suite: CompactShrinkSuite,
         opts: ZKMProverOpts,
-    ) -> Result<crate::CompactShrinkProof> {
-        use crate::{CompactShrinkProof, CompactShrinkSuite};
-        use zkm_prover::{Blake3Suite, CompactShrink, Keccak256Suite, Sha256Suite};
+    ) -> Result<CompactShrinkProof> {
         let prover = self.zkm_prover();
-        Ok(match suite {
-            CompactShrinkSuite::Keccak256 => CompactShrinkProof::Keccak256(Box::new(
-                prover.shrink_with::<CompactShrink<Keccak256Suite>>(reduced_proof, opts)?,
-            )),
-            CompactShrinkSuite::Sha256 => CompactShrinkProof::Sha256(Box::new(
-                prover.shrink_with::<CompactShrink<Sha256Suite>>(reduced_proof, opts)?,
-            )),
-            CompactShrinkSuite::Blake3 => CompactShrinkProof::Blake3(Box::new(
-                prover.shrink_with::<CompactShrink<Blake3Suite>>(reduced_proof, opts)?,
-            )),
-        })
+        Ok(compact_shrink_proof_under!(suite, |S| prover
+            .shrink_with::<CompactShrink<S>>(reduced_proof, opts)?))
     }
 
     /// Prove the execution of a MIPS ELF with the given inputs, according to the given proof mode.
@@ -268,38 +265,30 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
             // Against the compact shrink key this prover derives from setup
             // (`ZKMProver::compact_shrink_vk`), never the proof's own: a
             // proof under another key is one of another program.
-            ZKMProof::CompactShrink(proof) => {
-                macro_rules! verify {
-                    ($proof:expr, $suite:ty) => {{
-                        let prover = self.zkm_prover();
-                        let trusted = prover
-                            .compact_shrink_vk::<$suite>()
-                            .map_err(|e| ZKMVerificationError::CompactShrink(e.into()))?;
-                        prover
-                            .verify_shrink_with::<zkm_prover::CompactShrink<$suite>>(
-                                $proof,
-                                vkey,
-                                &zkm_pcs::shrink::ShrinkVerifierData::from_trusted_key(
-                                    trusted.as_ref().clone(),
-                                ),
-                                &bundle.public_values,
-                            )
-                            .map_err(|e| {
-                                ZKMVerificationError::CompactShrink(anyhow::anyhow!("{e:?}"))
-                            })
-                    }};
-                }
-                match proof {
-                    crate::CompactShrinkProof::Keccak256(p) => {
-                        verify!(p, zkm_prover::Keccak256Suite)
-                    }
-                    crate::CompactShrinkProof::Sha256(p) => verify!(p, zkm_prover::Sha256Suite),
-                    crate::CompactShrinkProof::Blake3(p) => verify!(p, zkm_prover::Blake3Suite),
-                }
-            }
+            ZKMProof::CompactShrink(proof) => with_compact_shrink_proof!(proof, |S, p| {
+                verify_compact_shrink::<S, C>(self.zkm_prover(), p, vkey, &bundle.public_values)
+            }),
             _ => Err(ZKMVerificationError::UnsupportedProofKind),
         }
     }
+}
+
+/// Verifies a compact shrink proof under the suite `S` against the key
+/// `prover` derives from setup.
+fn verify_compact_shrink<S: HashSuite, C: ZKMProverComponents>(
+    prover: &ZKMProver<C>,
+    proof: &ZKMReduceProof<CompactShrink<S>>,
+    vkey: &ZKMVerifyingKey,
+    public_values: &ZKMPublicValues,
+) -> Result<(), ZKMVerificationError> {
+    let trusted = prover
+        .compact_shrink_vk::<S>()
+        .map_err(|e| ZKMVerificationError::CompactShrink(e.into()))?;
+    let trusted = ShrinkVerifierData::from_trusted_key(trusted.as_ref().clone());
+    prover
+        .verify_shrink_with::<CompactShrink<S>>(proof, vkey, &trusted, public_values)
+        // The error is generic over the suite, which the SDK's error is not.
+        .map_err(|e| ZKMVerificationError::CompactShrink(anyhow::anyhow!("{e}")))
 }
 
 impl Prover<DefaultProverComponents> for ProverClient {

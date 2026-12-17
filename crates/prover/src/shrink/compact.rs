@@ -202,8 +202,9 @@ pub(crate) fn run_compact_shrink<C: ZKMProverComponents>(
 /// Setup does not depend on the cube, so `P` sets the key up at the machine's
 /// default cube and proves at the key's.
 ///
-/// The proof does not depend on `P`: every `P` gives the bytes of
-/// [`ZKMProver::shrink_with`].
+/// The proof does not depend on `P`: every `P` gives the proof of
+/// [`ZKMProver::shrink_with`]. Its serialization may differ in the key's
+/// `chip_ordering` alone, a hash map with no fixed order.
 pub fn prove_compact_shrink_run<S, P>(
     run: CompactShrinkRun,
     opts: ZKMProverOpts,
@@ -228,7 +229,7 @@ where
 }
 
 /// Refuses a run with a table past the machine's row cube.
-pub fn check_compact_shrink_cube<S: HashSuite>(
+fn check_compact_shrink_cube<S: HashSuite>(
     machine: &zkm_pcs::StarkMachine<CompactShrink<S>, ShrinkAir<KoalaBear>>,
     record: &zkm_recursion_core::ExecutionRecord<KoalaBear>,
 ) -> Result<(), ZKMRecursionProverError> {

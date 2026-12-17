@@ -2,8 +2,11 @@
 use hashbrown::HashMap;
 use zkm_core_executor::{ZKMContext, ZKMReduceProof};
 use zkm_core_machine::io::ZKMStdin;
-use zkm_pcs::{shard_level::shard_proof::JaggedShardProof, ShardProof, StarkVerifyingKey};
+use zkm_pcs::{
+    shard_level::shard_proof::JaggedShardProof, shrink::DIGEST_BYTES, ShardProof, StarkVerifyingKey,
+};
 
+use crate::proof::compact_shrink_proof_under;
 use crate::{
     CompactShrinkProof, CompactShrinkSuite, Prover, ZKMProof, ZKMProofKind,
     ZKMProofWithPublicValues, ZKMProvingKey, ZKMVerificationError, ZKMVerifyingKey,
@@ -47,8 +50,8 @@ impl Prover<DefaultProverComponents> for MockProver {
         &self.prover
     }
 
-    /// The mock compact shrink proof under `suite`, whatever the compressed proof:
-    /// nothing is proven.
+    /// The mock compact shrink proof under `suite`, whatever the compressed
+    /// proof: nothing is proven.
     fn compact_shrink_compressed(
         &self,
         _reduced_proof: ZKMReduceProof<zkm_prover::CompressedSC>,
@@ -196,13 +199,13 @@ impl Prover<DefaultProverComponents> for MockProver {
     }
 }
 
-/// A compact shrink proof under `suite` with an empty key and an empty shard proof.
-/// It proves nothing, and only the mock prover's `verify` accepts it.
+/// A compact shrink proof under `suite` with an empty key and an empty shard
+/// proof. It proves nothing, and only the mock prover's `verify` accepts it.
 fn mock_compact_shrink_proof(suite: CompactShrinkSuite) -> CompactShrinkProof {
-    fn empty<S: HashSuite>() -> Box<ZKMReduceProof<CompactShrink<S>>> {
-        Box::new(ZKMReduceProof {
+    fn empty<S: HashSuite>() -> ZKMReduceProof<CompactShrink<S>> {
+        ZKMReduceProof {
             vk: StarkVerifyingKey {
-                commit: vec![[0u8; 32]].into(),
+                commit: vec![[0u8; DIGEST_BYTES]].into(),
                 pc_start: KoalaBear::ZERO,
                 chip_information: vec![],
                 chip_ordering: HashMap::new(),
@@ -212,13 +215,9 @@ fn mock_compact_shrink_proof(suite: CompactShrinkSuite) -> CompactShrinkProof {
                 jagged_shard_proof: Box::new(JaggedShardProof::empty([KoalaBear::ZERO; 8], 0)),
                 global_chain_lane: 0,
             },
-        })
+        }
     }
-    match suite {
-        CompactShrinkSuite::Keccak256 => CompactShrinkProof::Keccak256(empty()),
-        CompactShrinkSuite::Sha256 => CompactShrinkProof::Sha256(empty()),
-        CompactShrinkSuite::Blake3 => CompactShrinkProof::Blake3(empty()),
-    }
+    compact_shrink_proof_under!(suite, |S| empty::<S>())
 }
 
 impl Default for MockProver {

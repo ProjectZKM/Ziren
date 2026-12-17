@@ -675,8 +675,9 @@ mod tests {
         }
     }
 
-    /// The mock prover answers the compact shrink mode and `compact_shrink_compressed` with
-    /// an empty proof under the chosen hash, without proving.
+    /// The mock prover answers the compact shrink mode and
+    /// `compact_shrink_compressed` with an empty proof under the chosen hash,
+    /// without proving.
     #[test]
     fn test_mock_compact_shrink() {
         let client = ProverClient::mock();
