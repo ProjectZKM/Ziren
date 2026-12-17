@@ -33,6 +33,13 @@ release-circuits-imm-wrap-vk:
 release-shapes:
 	bash shapes.sh
 
+# The keys checked in under crates/verifier/bn254-vk that follow the recursion
+# programs: the root of vk_map.bin, then the compact shrink key of each hash.
+# Rerun whenever vk_map.bin or the recursion programs change.
+write-pinned-keys:
+	cargo run -p zkm-prover --release --bin write_vk_root && \
+	cargo run -p zkm-prover --release --bin write_compact_shrink_vks
+
 test-e2e:
 	RUSTFLAGS='' \
 	cargo test --package zkm-prover --lib --release -- tests::test_e2e --exact --show-output
