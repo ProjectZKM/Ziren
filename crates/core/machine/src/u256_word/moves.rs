@@ -4,7 +4,7 @@ use p3_air::{Air, WindowAccess};
 use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use zkm_core_executor::{
     events::{ByteRecord, U256WordChipKind, U256WordEvent},
-    syscalls::SyscallCode,
+    syscalls::{SyscallCode, U256_WORD_OPERAND_BYTES},
 };
 use zkm_derive::{AlignedBorrow, PicusAnnotations};
 use zkm_pcs::{
@@ -14,7 +14,7 @@ use zkm_pcs::{
 
 use super::{
     eval_ptr, populate_read, populate_store, ptr_halves, receive_call, u256_machine_air, word_addr,
-    U256CallCols, U256PtrCols, SLOT_BYTES,
+    U256CallCols, U256PtrCols,
 };
 use crate::{
     air::{MemoryAirBuilder, WordAirBuilder},
@@ -109,7 +109,7 @@ impl<F: PrimeField32> U256SetCols<F> {
     pub fn populate(&mut self, event: &U256WordEvent, blu: &mut impl ByteRecord) {
         self.shard = F::from_u32(event.shard);
         self.clk = F::from_u32(event.clk);
-        self.x_ptr.populate(event.x_ptr, SLOT_BYTES, true, blu);
+        self.x_ptr.populate(event.x_ptr, U256_WORD_OPERAND_BYTES, true, blu);
         let bytes = event.arg2.to_le_bytes();
         self.value = bytes.map(|b| F::from_u8(b));
         blu.add_u8_range_checks(&bytes);

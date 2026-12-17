@@ -42,6 +42,7 @@ use zkm_core_executor::{
         ByteRecord, MemoryReadRecord, MemoryRecordEnum, MemoryWriteRecord, U256WordChipKind,
         U256WordEvent,
     },
+    syscalls::U256_WORD_OPERAND_BYTES,
     ExecutionRecord,
 };
 use zkm_derive::AlignedBorrow;
@@ -57,9 +58,6 @@ use crate::{
 /// `4 word` and `hi` are the halves the `syscall` instruction sends, and the instruction has
 /// range-checked `ptr < p`.
 pub type U256PtrCols<T> = PtrRangeOperation<T>;
-
-/// The bytes of a slot.
-pub(crate) const SLOT_BYTES: u32 = 32;
 
 /// The columns of the syscall a row proves.
 #[derive(AlignedBorrow, Default, Debug, Clone, Copy)]
@@ -78,8 +76,8 @@ impl<F: PrimeField32> U256CallCols<F> {
     pub fn populate(&mut self, event: &U256WordEvent, blu: &mut impl ByteRecord) {
         self.shard = F::from_u32(event.shard);
         self.clk = F::from_u32(event.clk);
-        self.x_ptr.populate(event.x_ptr, SLOT_BYTES, true, blu);
-        self.y_ptr.populate(event.arg2, SLOT_BYTES, event.op.reads_y(), blu);
+        self.x_ptr.populate(event.x_ptr, U256_WORD_OPERAND_BYTES, true, blu);
+        self.y_ptr.populate(event.arg2, U256_WORD_OPERAND_BYTES, event.op.reads_y(), blu);
     }
 }
 
@@ -94,7 +92,7 @@ pub(crate) fn eval_ptr<AB: ZKMAirBuilder>(
     ptr: &U256PtrCols<AB::Var>,
     mult: AB::Expr,
 ) {
-    PtrRangeOperation::<AB::Var>::eval(builder, ptr, SLOT_BYTES, mult);
+    PtrRangeOperation::<AB::Var>::eval(builder, ptr, U256_WORD_OPERAND_BYTES, mult);
 }
 
 /// The events of the chip `kind`.
