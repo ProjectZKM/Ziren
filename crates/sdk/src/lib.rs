@@ -391,7 +391,7 @@ mod tests {
     use crate::ZKMProof::Groth16;
     use crate::{
         utils, Blake3Suite, CompactShrink, HashSuite, Keccak256Suite, Prover, ProverClient,
-        Sha256Suite, ZKMStdin,
+        Sha256Suite, ZKMProofKind, ZKMProofWithPublicValues, ZKMStdin, ZKMVerificationError,
     };
     use p3_field::PrimeField;
     use zkm_primitives::io::ZKMPublicValues;
@@ -674,9 +674,36 @@ mod tests {
         assert_eq!(shrink.strategy(), Keccak256Suite::ID);
         client.verify(&proof, &vk).unwrap();
 
+        // The strategy a proof records is the one it is verified under.
+        let relabelled = |strategy: &str| ZKMProofWithPublicValues {
+            proof: ZKMProof::Shrink(shrink.relabelled(strategy)),
+            ..proof.clone()
+        };
+        client
+            .verify(&relabelled(Sha256Suite::ID), &vk)
+            .expect_err("verified a Keccak-256 shrink proof as a SHA-256 one");
+        let refused = client
+            .verify(&relabelled("unknown"), &vk)
+            .expect_err("verified a shrink proof of an unknown strategy");
+        assert!(matches!(refused, ZKMVerificationError::Shrink(_)), "{refused}");
+
         proof.public_values = ZKMPublicValues::from(&[255, 4, 84]);
         if client.verify(&proof, &vk).is_ok() {
             panic!("verified a shrink proof with invalid public values")
+        }
+    }
+
+    /// The shrink mode has no proof without a strategy: the provers refuse
+    /// the bare kind, before proving anything.
+    #[test]
+    fn test_shrink_kind_without_strategy_is_refused() {
+        for client in [ProverClient::cpu(), ProverClient::mock()] {
+            let (pk, _) = client.setup(test_artifacts::HELLO_WORLD_ELF);
+            let refused = client
+                .prover
+                .prove(&pk, ZKMStdin::new(), ZKMProofKind::Shrink)
+                .expect_err("proved the shrink mode without a strategy");
+            assert!(refused.to_string().contains("shrink_with"), "{refused}");
         }
     }
 

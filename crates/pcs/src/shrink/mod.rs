@@ -16,6 +16,7 @@ impl<S: HashSuite> ShrinkVerifierData<S> {
         let id = shrink_key_digest(&vk);
         Self { vk, id }
     }
+
     /// The compact shrink key of this build under `S`: the key of the one
     /// program every compact shrink of a compressed proof runs, checked in
     /// next to the recursion key root (`crates/verifier/bn254-vk`). `None`

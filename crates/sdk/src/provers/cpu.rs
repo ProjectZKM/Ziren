@@ -104,6 +104,10 @@ impl Prover<DefaultProverComponents> for CpuProver {
         if kind == ZKMProofKind::CompressToGroth16 {
             return Ok((self.compress_to_groth16(stdin, opts)?, 0));
         }
+        anyhow::ensure!(
+            kind != ZKMProofKind::Shrink,
+            "the shrink mode names its strategy: `.shrink_with::<T>()`"
+        );
 
         let program = self.prover.get_program(&pk.elf).unwrap();
 
@@ -137,11 +141,6 @@ impl Prover<DefaultProverComponents> for CpuProver {
                 cycles,
             ));
         }
-
-        anyhow::ensure!(
-            kind != ZKMProofKind::Shrink,
-            "the shrink mode names its strategy: `.shrink_with::<T>()`"
-        );
 
         let compress_proof = self.prover.shrink(reduce_proof, opts.zkm_prover_opts)?;
 

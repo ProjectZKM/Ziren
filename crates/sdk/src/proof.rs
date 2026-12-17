@@ -50,6 +50,12 @@ impl ShrinkProof {
         );
         T::decode(&self.proof)
     }
+
+    /// The same proof bytes, recorded as made by `strategy`.
+    #[cfg(test)]
+    pub(crate) fn relabelled(&self, strategy: &str) -> Self {
+        Self { strategy: strategy.to_string(), proof: self.proof.clone() }
+    }
 }
 
 /// A proof generated with Ziren of a particular proof mode.

@@ -141,6 +141,15 @@ fn test_verify_shrink() {
     other.strategy = Sha256Suite::ID.to_string();
     crate::ShrinkVerifier::verify(&bincode::serialize(&other).unwrap(), &public_inputs, &vk_bytes)
         .expect_err("verified a Keccak-256 shrink proof as a SHA-256 one");
+
+    other.strategy = "unknown".to_string();
+    let refused = crate::ShrinkVerifier::verify(
+        &bincode::serialize(&other).unwrap(),
+        &public_inputs,
+        &vk_bytes,
+    )
+    .expect_err("verified a shrink proof of an unknown strategy");
+    assert!(matches!(refused, crate::StarkError::UnknownShrinkStrategy(id) if id == "unknown"));
 }
 
 #[test]
