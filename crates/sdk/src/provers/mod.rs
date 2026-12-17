@@ -265,27 +265,29 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
                     },
                 )
                 .map_err(ZKMVerificationError::Groth16),
-            // The proof's own key stands in for a trusted one: this checks
-            // the proof and its binding to the program and the public
-            // values, and not that the key is the shrink key of this
-            // program. A verifier that holds a trusted key checks against it
-            // with `ZKMProver::verify_shrink_with`.
+            // Against the compact shrink key this prover derives from setup
+            // (`ZKMProver::compact_shrink_vk`), never the proof's own: a
+            // proof under another key is one of another program.
             ZKMProof::CompactShrink(proof) => {
                 macro_rules! verify {
-                    ($proof:expr, $suite:ty) => {
-                        self.zkm_prover()
+                    ($proof:expr, $suite:ty) => {{
+                        let prover = self.zkm_prover();
+                        let trusted = prover
+                            .compact_shrink_vk::<$suite>()
+                            .map_err(|e| ZKMVerificationError::CompactShrink(e.into()))?;
+                        prover
                             .verify_shrink_with::<zkm_prover::CompactShrink<$suite>>(
                                 $proof,
                                 vkey,
                                 &zkm_pcs::shrink::ShrinkVerifierData::from_trusted_key(
-                                    $proof.vk.clone(),
+                                    trusted.as_ref().clone(),
                                 ),
                                 &bundle.public_values,
                             )
                             .map_err(|e| {
                                 ZKMVerificationError::CompactShrink(anyhow::anyhow!("{e:?}"))
                             })
-                    };
+                    }};
                 }
                 match proof {
                     crate::CompactShrinkProof::Keccak256(p) => {

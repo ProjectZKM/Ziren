@@ -17,7 +17,7 @@ mod compact;
 pub(crate) use compact::prove_compact_shrink;
 pub use compact::{
     check_compact_shrink_cube, compact_shrink_log_row_count, compact_shrink_prover,
-    prove_compact_shrink_run, CompactShrinkRun,
+    prove_compact_shrink_run, CompactShrinkRun, CompactShrinkVkCache,
 };
 
 /// Selects an output proof configuration and its proving implementation.

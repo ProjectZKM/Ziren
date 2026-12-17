@@ -141,7 +141,7 @@ pub use compress::zk::{zk_compress_prover, ZkCompress, ZkCompressSC};
 pub use compress::{CompressVariant, CompressedConfig, NativeCompress};
 pub use shrink::{
     check_compact_shrink_cube, compact_shrink_log_row_count, compact_shrink_prover,
-    prove_compact_shrink_run, CompactShrinkRun, CompactShrinkStrategy,
+    prove_compact_shrink_run, CompactShrinkRun, CompactShrinkStrategy, CompactShrinkVkCache,
 };
 pub use shrink::{NativeShrink, ShrinkStrategy};
 
@@ -258,6 +258,11 @@ pub struct ZKMProver<C: ZKMProverComponents = DefaultProverComponents> {
 
     /// Whether to verify verification keys.
     pub vk_verification: bool,
+
+    /// The compact shrink key of each hash suite asked for, by the suite's
+    /// type ([`Self::compact_shrink_vk`]). A key is a function of this
+    /// prover alone, so an entry never changes.
+    pub compact_shrink_vks_cache: Mutex<CompactShrinkVkCache>,
 
     /// Recursion proving keys, keyed by the identity of the program they
     /// were built from ([`zkm_recursion_core::setup_digest`]).
@@ -417,6 +422,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             compress_shape_config: recursion_shape_config,
             vk_verification,
             wrap_keys_cache: Mutex::new(None),
+            compact_shrink_vks_cache: Mutex::new(CompactShrinkVkCache::default()),
             wrap_programs_cache: Mutex::new(RecursionProgramCache::default()),
             normalize_programs_cache: Mutex::new(RecursionProgramCache::default()),
             global_programs_cache: Mutex::new(RecursionProgramCache::default()),

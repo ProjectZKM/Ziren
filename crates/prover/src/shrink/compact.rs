@@ -61,6 +61,11 @@ impl<S: HashSuite> ShrinkStrategy for CompactShrink<S> {
     }
 }
 
+/// The compact shrink keys of a prover, by the type of their hash suite: each
+/// entry is an `Arc<StarkVerifyingKey<CompactShrink<S>>>`.
+pub type CompactShrinkVkCache =
+    std::collections::HashMap<std::any::TypeId, std::sync::Arc<dyn std::any::Any + Send + Sync>>;
+
 /// A compact shrink that has run and is not yet proved: the shrink program
 /// and the record of its run. The run does not depend on the hash suite or on
 /// the prover that proves it ([`prove_compact_shrink_run`]).
@@ -88,21 +93,92 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             vks_and_proofs: vec![(vk, *proof.jagged_shard_proof)],
             vk_merkle_data,
         };
-        let program = std::sync::Arc::new(
+        let program = self.compact_shrink_program(&input);
+        let mut witness_stream = Vec::new();
+        Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
+        run_compact_shrink(self, program, witness_stream)
+    }
+
+    /// The compact shrink program for a compressed proof of the shape of
+    /// `input`. It depends on that shape and not on the proof.
+    fn compact_shrink_program(
+        &self,
+        input: &ZKMWrapWitnessValues<CompressedSC>,
+    ) -> std::sync::Arc<zkm_recursion_core::RecursionProgram<KoalaBear>> {
+        std::sync::Arc::new(
             // The compact shrink is terminal: commit the root digest, which
             // byte-hash verifiers recompute with 7 Poseidon2 permutations
             // instead of 28.
             zkm_recursion_circuit::machine::programs::build_wrap_program_with_digest(
                 self.root_prover.machine(),
-                &input,
+                input,
                 self.root_prover.machine().max_log_row_count(),
                 self.vk_verification,
                 PublicValuesOutputDigest::ReduceToRoot,
             ),
-        );
-        let mut witness_stream = Vec::new();
-        Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
-        run_compact_shrink(self, program, witness_stream)
+        )
+    }
+
+    /// The compact shrink key of this prover under the suite `S`, from setup
+    /// and from no proof: what a verifier trusts
+    /// ([`ShrinkVerifierData::from_trusted_key`]).
+    ///
+    /// A compressed proof is the root of the recursion tree, whose shape is
+    /// pinned to one class, so every compact shrink runs the same program and
+    /// has this key. The program is built over a dummy proof of that shape,
+    /// as the native shrink's is for the key allowlist.
+    ///
+    /// The first call for a suite builds the program and commits to its
+    /// preprocessed tables, a few seconds on the host; later calls answer
+    /// from [`Self::compact_shrink_vks_cache`].
+    pub fn compact_shrink_vk<S: HashSuite>(
+        &self,
+    ) -> Result<std::sync::Arc<StarkVerifyingKey<CompactShrink<S>>>, ZKMRecursionProverError> {
+        let suite = std::any::TypeId::of::<S>();
+        let cached = |cache: &CompactShrinkVkCache| {
+            cache
+                .get(&suite)
+                .map(|vk| vk.clone().downcast().expect("the entry of a suite is that suite's key"))
+        };
+        if let Some(vk) = cached(&self.compact_shrink_vks_cache.lock().unwrap()) {
+            return Ok(vk);
+        }
+        // Built outside the lock: two first callers may both build the key,
+        // which is the same key.
+        let vk = std::sync::Arc::new(self.build_compact_shrink_vk::<S>()?);
+        self.compact_shrink_vks_cache.lock().unwrap().insert(suite, vk.clone());
+        Ok(vk)
+    }
+
+    fn build_compact_shrink_vk<S: HashSuite>(
+        &self,
+    ) -> Result<StarkVerifyingKey<CompactShrink<S>>, ZKMRecursionProverError> {
+        if !self.vk_verification {
+            return Err(ZKMRecursionProverError::RuntimeError(
+                "Compact shrink requires recursion-key admission".into(),
+            ));
+        }
+        let mut root = self
+            .compress_shape_config
+            .as_ref()
+            .and_then(|config| {
+                config.get_all_shape_combinations(1).nth(zkm_pcs::jagged::RecursionPins::ROOT_CLASS)
+            })
+            .and_then(|mut shapes| shapes.pop())
+            .ok_or_else(|| {
+                ZKMRecursionProverError::RuntimeError(
+                    "the compact shrink key needs the fixed recursion shapes".into(),
+                )
+            })?;
+        root.inner.sort();
+        let shape = zkm_recursion_circuit::machine::ZKMCompressWithVkeyShape {
+            compress_shape: vec![root].into(),
+            merkle_tree_height: crate::VK_MERKLE_TREE_HEIGHT,
+        };
+        let input = ZKMWrapWitnessValues::dummy(self.root_prover.machine(), &shape);
+        let program = self.compact_shrink_program(&input);
+        let (_, vk) = ShrinkAir::shrink_machine(CompactShrink::<S>::default()).setup(&program);
+        Ok(vk)
     }
 }
 

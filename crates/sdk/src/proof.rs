@@ -76,9 +76,9 @@ pub enum ZKMProof {
     /// compressed proof, committed under a byte hash ([`CompactShrinkSuite`]), for a
     /// verifier without Poseidon2 or a pairing, such as a contract.
     ///
-    /// The proof size is constant. The proof carries its own shrink key:
-    /// a verifier checks the proof against a key it trusts
-    /// ([`zkm_prover::ZKMProver::verify_shrink_with`]).
+    /// The proof size is constant. The proof carries its own shrink key,
+    /// which a verifier does not trust: it checks the proof against the key
+    /// from setup ([`zkm_prover::ZKMProver::compact_shrink_vk`]).
     CompactShrink(CompactShrinkProof),
 }
 
