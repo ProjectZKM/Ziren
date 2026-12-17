@@ -259,37 +259,32 @@ RUSTFLAGS="-C target-cpu=native -C target-feature=+avx512f" cargo run --release
 
 ## Network Prover
 
-The ZKM Proof Network proves programs remotely. The SDK's network prover (the `network` feature of `zkm-sdk`) produces **compressed** and **Groth16** proofs, and converts compressed proofs to Groth16 (`compress_to_groth16()`); it does not produce core or PLONK proofs.
-> A network proof passes through several stages (queuing, splitting, proving and finalizing), and each stage may take a different amount of time.
+The ZKM Proof Network proves programs remotely. The SDK's network prover (the `network` feature of `zkm-sdk`) sends it the ELF and the input, waits for the proof, and returns it to verify locally. The network makes **compressed** proofs only: core, Groth16 and PLONK requests and `compress_to_groth16()` are refused with `INVALID_ARGUMENT`.
+> A network proof passes through several stages (queuing, proving), and each stage may take a different amount of time.
 
 ### Requirements
 
-- Access: open a [proof network access request](https://github.com/ProjectZKM/Ziren/issues/new?template=proof_network_access.md) issue in the Ziren repository. Never post a secret in the issue; the user token is delivered to you privately.
-- The user token, in a file only you can read. It is the only credential: the SDK sends it as `Authorization: Bearer` on every proof request, over TLS that authenticates the server.
+- Your API key, stored in a file only you can read (for example `~/.config/zkm/api_key`). Each proof is charged to the key's account by the guest's cycle count; a proof that fails after it started is refunded.
+- Ziren v2.1.0, the release the network proves with. A proof only verifies with the SDK of the release that made it.
 - **SDK dependency**: add `zkm-sdk` with the `network` feature to your `Cargo.toml`:
 ```toml
-zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", features = ["network"] }
+zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.1.0", features = ["network"] }
 ```
+
+Limits: the ELF can be up to 24 MiB, the input up to 64 MiB, and the guest up to 3·10⁹ cycles.
 
 ### Environment Variable Setup
 
 Before running your application, export the following environment variables:
 ```bash
 export ZKM_PROVER=network
-export ENDPOINT=<proof_network_endpoint>        # The network's proof endpoint, e.g. https://<host>:<port>
-export FLEET_TOKEN_FILE=<path_to_token_file>    # Your user token
-export CA_CERT_PATH=<path_to_ca_certificate>    # Only when the system trust store does not hold the network's CA
-export DOMAIN_NAME=<tls_server_name>            # Only when the server's name differs from the endpoint's host
+export ENDPOINT=<proof_network_endpoint>        # The network's proof endpoint
+export FLEET_TOKEN_FILE=<path_to_api_key_file>   # The file holding your API key
 ```
 
-A token bundle issued with `fleetctl token issue` already sets these.
-
-**Optional**: customize the network prover's behavior:
+**Optional**:
 
 ```bash
-export SHARD_SIZE=<shard_size>              # Shard (segment) size requested from the network
-export MAX_PROVER_NUM=<max_prover_num>      # Maximum number of provers to use in parallel
-export SINGLE_NODE=<true|false>             # Whether to use a single node for proving (default: false)
 export ZKM_PROOF_POLL_INTERVAL=<ms>         # How often to poll for the proof status (default: 3000, minimum 100)
 ```
 
@@ -311,7 +306,7 @@ fn main() {
     // Create a network client (or set ZKM_PROVER=network and use ProverClient::new()).
     let client = ProverClient::network();
     let (pk, vk) = client.setup(FIBONACCI_ELF);
-    let proof = client.prove(&pk, stdin).groth16().run().unwrap();
+    let proof = client.prove(&pk, stdin).compressed().run().unwrap();
     client.verify(&proof, &vk).unwrap();
 }
 ```

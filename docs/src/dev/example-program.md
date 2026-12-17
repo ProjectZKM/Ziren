@@ -168,6 +168,60 @@ RUST_LOG=info cargo run --release --bin execute
 RUST_LOG=info cargo run --release --bin groth16_bn254
 ```
 
+## Proving on the Network
+
+The same hosts can prove remotely, without a local prover, through the SDK's [network prover](./prover.md#network-prover).
+
+1. Store your API key at `~/.config/zkm/api_key`:
+
+   ```shell
+   mkdir -p ~/.config/zkm
+   (umask 077; printf '%s' '<your API key>' > ~/.config/zkm/api_key)
+   ```
+
+2. Use Ziren v2.1.0, the release the network proves with. A proof only verifies with the SDK of the release that made it. In your own project, pin `zkm-sdk` (and `zkm-build`, `zkm-zkvm`) to it:
+
+   ```toml
+   zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.1.0", features = ["network"] }
+   ```
+
+   To run this example, check out the `v2.1.0` tag of the Ziren repository first.
+
+3. Set the network prover:
+
+   ```shell
+   export ZKM_PROVER=network
+   export ENDPOINT=<proof_network_endpoint>
+   export FLEET_TOKEN_FILE=~/.config/zkm/api_key
+   ```
+
+4. Run a host that asks for a compressed proof, in one of two ways:
+
+   - **This example:** from `examples/fibonacci/host`, run the `compressed` host. The default host makes a core proof, which the network refuses.
+
+     ```shell
+     RUST_LOG=info cargo run --release --bin compressed
+     ```
+
+   - **Your own host:** call `.compressed()` when proving, then run it as usual:
+
+     ```rust
+     let proof = client.prove(&pk, stdin).compressed().run().unwrap();
+     ```
+
+     ```shell
+     RUST_LOG=info cargo run --release
+     ```
+
+`ProverClient::new()` reads `ZKM_PROVER`, so the host needs no other change: it uploads the ELF and the input, waits for the proof, and verifies it locally with `client.verify`.
+
+Things to know:
+
+- **Compressed proofs only.** The network refuses core, Groth16 and PLONK requests and `compress_to_groth16()`, so `groth16_bn254` and `plonk_bn254` fail with `INVALID_ARGUMENT`.
+- **Charged per proof.** Each proof is charged to the API key's account when it starts, by the guest's cycle count. A proof that fails after it started is refunded.
+- **Limits.** The ELF can be up to 24 MiB, the input up to 64 MiB, and the guest up to 3·10⁹ cycles. Run the `execute` binary first to check the cycle count.
+- **Keep the key out of your code and repository.** The SDK reads it from `FLEET_TOKEN_FILE` and sends it only to `ENDPOINT`.
+
 ## Best Practices
 
 ### Guest
@@ -192,5 +246,6 @@ RUST_LOG=info cargo run --release --bin groth16_bn254
 - Run `execute` before `prove`. It is much faster, catches guest panics, and its report gives the cycle count (see [Optimizations](./optimizations.md)).
 - Read the public values in the order the guest committed them. In the Fibonacci example the first value is `n`.
 - Choose the proof mode by the consumer: core or compressed proofs for off-chain verification, Groth16 or PLONK for on-chain verification.
+- Select the prover with `ZKM_PROVER` (`local`, `cuda` or `network`) and keep `ProverClient::new()` in the host, so the same binary runs locally or on the network.
 - Publish `vk.bytes32()` with the application. A verifier contract must be configured with this value, and it only changes when the guest ELF changes.
 - Save proofs with `proof.save(...)` and load them with `ZKMProofWithPublicValues::load(...)` to verify them elsewhere.
