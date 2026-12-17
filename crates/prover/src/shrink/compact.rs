@@ -7,8 +7,8 @@ use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_koala_bear::KoalaBear;
 use zkm_core_executor::ZKMReduceProof;
 use zkm_pcs::{
-    CpuProver, MachineAir, MachineProof, MachineProver, MachineVerificationError,
-    StarkGenericConfig, StarkVerifyingKey, ZKMProverOpts,
+    CpuProver, MachineProof, MachineProver, MachineVerificationError, StarkGenericConfig,
+    StarkVerifyingKey, ZKMProverOpts,
 };
 use zkm_primitives::io::ZKMPublicValues;
 use zkm_recursion_circuit::machine::{
@@ -198,9 +198,10 @@ pub(crate) fn run_compact_shrink<C: ZKMProverComponents>(
 }
 
 /// Proves a compact shrink run under `CompactShrink<S>` with the prover `P`,
-/// in the row cube the run's key fixes ([`compact_shrink_log_row_count`]).
-/// Setup does not depend on the cube, so `P` sets the key up at the machine's
-/// default cube and proves at the key's.
+/// in the smallest row cube that holds the program's tables. That is the cube
+/// the program's key fixes ([`compact_shrink_log_row_count`]), since every
+/// table of the shrink program has as many rows as its preprocessed table; a
+/// program and a key that disagree are refused.
 ///
 /// The proof does not depend on `P`: every `P` gives the proof of
 /// [`ZKMProver::shrink_with`]. Its serialization may differ in the key's
@@ -214,37 +215,26 @@ where
     P: MachineProver<CompactShrink<S>, ShrinkAir<KoalaBear>>,
 {
     let CompactShrinkRun { program, record } = run;
-    let machine = || ShrinkAir::shrink_machine(CompactShrink::<S>::default());
-    // The key outlives the prover that set it up only on the host: a device
-    // key may hold that prover's resources, so it lives until the proof.
-    let setup_prover = P::new(machine());
-    let (pk, vk) = setup_prover.setup(&program);
-    let prover = P::new(machine().with_max_log_row_count(compact_shrink_log_row_count(&vk)));
-    check_compact_shrink_cube(prover.machine(), &record)?;
+    let machine = ShrinkAir::shrink_machine(CompactShrink::<S>::default());
+    let log_rows = ShrinkAir::<KoalaBear>::heights(&program)
+        .into_iter()
+        .map(|(_, rows)| rows.next_power_of_two().trailing_zeros() as usize)
+        .max()
+        .unwrap_or(0);
+    let prover = P::new(machine.with_max_log_row_count(log_rows));
+    let (pk, vk) = prover.setup(&program);
+    let key_log_rows = compact_shrink_log_row_count(&vk);
+    if key_log_rows != log_rows {
+        return Err(ZKMRecursionProverError::RuntimeError(format!(
+            "compact shrink: the program's tallest table has 2^{log_rows} rows, \
+             the key's 2^{key_log_rows}"
+        )));
+    }
     let mut challenger = prover.machine().config().challenger();
     let mut proof = prover
         .prove(&pk, vec![record], &mut challenger, opts.recursion_opts)
         .map_err(|e| ZKMRecursionProverError::RuntimeError(e.to_string()))?;
     Ok(ZKMReduceProof { vk, proof: proof.shard_proofs.pop().expect("one shrink shard") })
-}
-
-/// Refuses a run with a table past the machine's row cube.
-fn check_compact_shrink_cube<S: HashSuite>(
-    machine: &zkm_pcs::StarkMachine<CompactShrink<S>, ShrinkAir<KoalaBear>>,
-    record: &zkm_recursion_core::ExecutionRecord<KoalaBear>,
-) -> Result<(), ZKMRecursionProverError> {
-    let cube = 1usize << machine.max_log_row_count();
-    match machine
-        .chips()
-        .iter()
-        .filter_map(|chip| Some((chip.name(), chip.num_rows(record)?)))
-        .find(|(_, rows)| *rows > cube)
-    {
-        Some((name, rows)) => Err(ZKMRecursionProverError::RuntimeError(format!(
-            "compact shrink: {name} has {rows} rows, past the {cube}-row cube"
-        ))),
-        None => Ok(()),
-    }
 }
 
 /// Runs a shrink program on its witness and proves the run under
