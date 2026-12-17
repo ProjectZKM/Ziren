@@ -123,4 +123,5 @@ Go guest program is similar to embedded-mode rust guest program, except that the
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
 | Program I/O | 0x6b000000 | 0xfff0000	      |     rw      |    runtime    |
-| Heap        |	_end       | 0x3f000000 - _end | rw         |    runtime    |
+| Heap (mmap) | 0x20000000 | 0x4b000000 (up to 0x6b000000) | rw  |    VM         |
+| brk         | _end       | at most 0x40000000, below 0x6b000000 | rw |   VM        |
