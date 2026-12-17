@@ -34,7 +34,7 @@ impl<E: EdwardsParameters> Syscall for EdwardsDecompressSyscall<E> {
     ) -> Result<Option<u32>, ExecutionError> {
         let start_clk = rt.clk;
         let slice_ptr = arg1;
-        assert!(slice_ptr.is_multiple_of(4), "Pointer must be 4-byte aligned.");
+        rt.check_ptr(slice_ptr, (COMPRESSED_POINT_BYTES + 4 * WORDS_FIELD_ELEMENT) as u32)?;
         assert!(sign <= 1, "Sign bit must be 0 or 1.");
 
         let (y_memory_records_vec, y_vec) =

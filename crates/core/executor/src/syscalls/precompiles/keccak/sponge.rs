@@ -28,9 +28,11 @@ impl Syscall for KeccakSpongeSyscall {
 
         let mut state = [0_u64; STATE_SIZE_U64S];
 
+        rt.check_ptr(result_ptr, 17 * 4)?;
         let (input_length_record, input_len_u32s) = rt.mr(result_ptr + 16 * 4);
 
         assert_eq!(input_len_u32s as usize % GENERAL_BLOCK_SIZE_U32S, 0);
+        rt.check_ptr(input_ptr, input_len_u32s.saturating_mul(4))?;
 
         let (input_read_records, input_values) = rt.mr_slice(input_ptr, input_len_u32s as usize);
 

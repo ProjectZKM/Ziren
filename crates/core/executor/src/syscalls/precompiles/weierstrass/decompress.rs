@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use zkm_curves::{CurveType, EllipticCurve};
 
 use crate::{
-    events::{create_ec_decompress_event, PrecompileEvent},
+    events::{create_ec_decompress_event, ec_decompress_bytes, PrecompileEvent},
     syscalls::{Syscall, SyscallCode, SyscallContext},
     ExecutionError,
 };
@@ -27,6 +27,7 @@ impl<E: EllipticCurve> Syscall for WeierstrassDecompressSyscall<E> {
         arg1: u32,
         arg2: u32,
     ) -> Result<Option<u32>, ExecutionError> {
+        rt.check_ptr(arg1, ec_decompress_bytes::<E>())?;
         let event =
             create_ec_decompress_event::<E>(rt, arg1, arg2).map_err(ExecutionError::CurveError)?;
         let syscall_event =

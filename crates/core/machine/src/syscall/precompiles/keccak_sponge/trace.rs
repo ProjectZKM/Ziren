@@ -101,6 +101,7 @@ impl<F: PrimeField32> MachineAir<F> for KeccakSpongeChip {
 
                     let cols: &mut KeccakSpongeCols<F> = row.as_mut_slice().borrow_mut();
                     cols.keccak.copy_from(p3_cols);
+                    cols.shard = F::from_u32(event.shard);
                     cols.clk = F::from_u32(event.clk);
                     cols.block = F::from_u32(i as u32);
                     cols.index = F::from_u32(round as u32);

@@ -2,7 +2,7 @@
 
 Precompiles are operations, mostly cryptographic, that Ziren proves with a dedicated chip instead of executing them as MIPS instructions. A precompile call costs one `syscall` instruction plus rows in the precompile's own table, far fewer cycles than the same operation compiled to MIPS code. Hashing, signature verification and pairing-based cryptography in a guest should therefore go through the precompiles, usually via a [patched crate](./patched-crates.md).
 
-Within the zkVM, precompiles are invoked with the MIPS `syscall` instruction. Register `$v0` holds the system call code, and `$a0` and `$a1` hold the arguments, usually pointers to the operands in memory. The result is written back in place, to the memory the first argument points to.
+Within the zkVM, precompiles are invoked with the MIPS `syscall` instruction. Register `$v0` holds the system call code, and `$a0` and `$a1` hold the arguments, usually pointers to the operands in memory. The result is written back in place, to the memory the first argument points to. Each pointer must be 4-byte aligned, at least `0x10000`, and its operand must end at or below `0x7f000000`; see [Precompile pointers](../mips-vm/mips-vm.md#precompile-pointers).
 
 ## Specification
 

@@ -28,7 +28,10 @@ use zkm_pcs::air::{BaseAirBuilder, LookupScope, MachineAir, Polynomial, ZKMAirBu
 
 use crate::{
     memory::{value_as_limbs, MemoryReadCols, MemoryWriteCols},
-    operations::field::{field_op::FieldOpCols, range::FieldLtCols},
+    operations::{
+        field::{field_op::FieldOpCols, range::FieldLtCols},
+        PtrRangeOperation,
+    },
     utils::{limbs_from_prev_access, next_multiple_of_32, pad_rows, words_to_bytes_le_vec},
 };
 
@@ -45,6 +48,8 @@ pub struct Fp2MulAssignCols<T, P: FieldParameters + NumWords> {
     pub clk: T,
     pub x_ptr: T,
     pub y_ptr: T,
+    pub x_ptr_range: PtrRangeOperation<T>,
+    pub y_ptr_range: PtrRangeOperation<T>,
     pub x_access: GenericArray<MemoryWriteCols<T>, P::WordsCurvePoint>,
     pub y_access: GenericArray<MemoryReadCols<T>, P::WordsCurvePoint>,
     pub(crate) a0_mul_b0: FieldOpCols<T, P>,
@@ -188,6 +193,9 @@ impl<F: PrimeField32, P: FpOpField> MachineAir<F> for Fp2MulAssignChip<P> {
             cols.clk = F::from_u32(event.clk);
             cols.x_ptr = F::from_u32(event.x_ptr);
             cols.y_ptr = F::from_u32(event.y_ptr);
+            let span = (cols.x_access.len() * 4) as u32;
+            cols.x_ptr_range.populate(event.x_ptr, span, true, &mut new_byte_lookup_events);
+            cols.y_ptr_range.populate(event.y_ptr, span, true, &mut new_byte_lookup_events);
 
             Self::populate_field_ops(&mut new_byte_lookup_events, cols, p_x, p_y, q_x, q_y);
 
@@ -360,6 +368,22 @@ where
             local.y_ptr,
             local.is_real,
             LookupScope::Local,
+        );
+
+        let span = (local.x_access.len() * 4) as u32;
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.x_ptr,
+            &local.x_ptr_range,
+            span,
+            local.is_real.into(),
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.y_ptr,
+            &local.y_ptr_range,
+            span,
+            local.is_real.into(),
         );
     }
 }

@@ -34,6 +34,8 @@ impl Syscall for Sha256CompressSyscall {
         let w_ptr = arg1;
         let h_ptr = arg2;
         assert_ne!(w_ptr, h_ptr);
+        rt.check_ptr(w_ptr, 64 * 4)?;
+        rt.check_ptr(h_ptr, 8 * 4)?;
 
         let start_clk = rt.clk;
         let mut h_read_records = Vec::new();

@@ -42,7 +42,9 @@ use precompiles::{
 };
 
 use u256_word::U256WordSyscall;
-pub use u256_word::{u256_word_air, U256_WORD_MAX_ADDR, U256_WORD_MIN_ADDR};
+pub use u256_word::{
+    u256_word_air, U256_WORD_MAX_ADDR, U256_WORD_MIN_ADDR, U256_WORD_OPERAND_BYTES,
+};
 use unconstrained::{EnterUnconstrainedSyscall, ExitUnconstrainedSyscall};
 use verify::VerifySyscall;
 use write::WriteSyscall;

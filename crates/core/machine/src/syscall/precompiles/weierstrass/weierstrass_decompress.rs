@@ -36,9 +36,12 @@ use zkm_pcs::air::{BaseAirBuilder, LookupScope, MachineAir, Polynomial, ZKMAirBu
 
 use crate::{
     memory::{MemoryReadCols, MemoryReadWriteCols},
-    operations::field::{
-        field_inner_product::FieldInnerProductCols, field_op::FieldOpCols,
-        field_sqrt::FieldSqrtCols, range::FieldLtCols,
+    operations::{
+        field::{
+            field_inner_product::FieldInnerProductCols, field_op::FieldOpCols,
+            field_sqrt::FieldSqrtCols, range::FieldLtCols,
+        },
+        PtrRangeOperation,
     },
     utils::{
         bytes_to_words_le_vec, limbs_from_access, limbs_from_prev_access, next_multiple_of_32,
@@ -47,6 +50,11 @@ use crate::{
 
 pub const fn num_weierstrass_decompress_cols<P: FieldParameters + NumWords>() -> usize {
     size_of::<WeierstrassDecompressCols<u8, P>>()
+}
+
+/// The bytes `ptr` points to: the `y` coordinate the call writes, then the `x` it reads.
+fn slice_bytes<P: NumWords>() -> u32 {
+    2 * P::WordsFieldElement::U32 * 4
 }
 
 /// A set of columns to compute `WeierstrassDecompress` that decompresses a point on a Weierstrass
@@ -58,6 +66,7 @@ pub struct WeierstrassDecompressCols<T, P: FieldParameters + NumWords> {
     pub shard: T,
     pub clk: T,
     pub ptr: T,
+    pub ptr_range: PtrRangeOperation<T>,
     pub sign_bit: T,
     pub x_access: GenericArray<MemoryReadCols<T>, P::WordsFieldElement>,
     pub y_access: GenericArray<MemoryReadWriteCols<T>, P::WordsFieldElement>,
@@ -220,6 +229,12 @@ impl<F: PrimeField32, E: EllipticCurve + WeierstrassParameters> MachineAir<F>
             cols.shard = F::from_u32(event.shard);
             cols.clk = F::from_u32(event.clk);
             cols.ptr = F::from_u32(event.ptr);
+            cols.ptr_range.populate(
+                event.ptr,
+                slice_bytes::<E::BaseField>(),
+                true,
+                &mut new_byte_lookup_events,
+            );
             cols.sign_bit = F::from_bool(event.sign_bit);
 
             let x = BigUint::from_bytes_le(&event.x_bytes);
@@ -498,6 +513,13 @@ where
             local.sign_bit,
             local.is_real,
             LookupScope::Local,
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.ptr,
+            &local.ptr_range,
+            slice_bytes::<E::BaseField>(),
+            local.is_real.into(),
         );
     }
 }

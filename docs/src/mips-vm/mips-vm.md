@@ -35,6 +35,47 @@ After execution, the prover uses the execution record:
 
 ## Memory Layout for guest program
 The memory layout for guest program is controlled by VM, runtime and toolchain.
+
+### Address space
+Every address a run may use is below `0x7f000000` (`MAX_MEMORY`, one less than the KoalaBear modulus), so no word address wraps around the field. From the top down:
+
+| Range | Use | Who may access it |
+| ----- | --- | ----------------- |
+| `0x7f000000` and above | none | nothing: any access fails the run |
+| `[0x7b000000, 0x7f000000)` | stack, growing down from `0x7f000000` | loads, stores, precompiles |
+| `[0x7aff0000, 0x7b000000)` | stack guard | nothing: an access fails with `StackOverflow` |
+| `[0x6b000000, 0x7aff0000)` | program I/O (the input region) | loads, stores, precompiles |
+| `[_end, 0x6b000000)` | heap | loads, stores, precompiles |
+| `[0x10000, _end)` | program image (`.text`, `.rodata`, `.bss`, ...) | loads, stores, precompiles |
+| `[0x24, 0x10000)` | unused: the program image starts at `0x10000` | not precompiles |
+| `[0x00, 0x24)` | the 36 registers | register operands only |
+
+The registers share the memory argument with memory words, which is why precompiles may not point at them.
+
+### Precompile pointers
+Every pointer a precompile receives must satisfy, for the `n` bytes the call reads or writes there:
+
+- the pointer is a multiple of 4;
+- the pointer is at least `0x10000` (`PRECOMPILE_PTR_MIN`);
+- `ptr + n` is at most `0x7f000000` (`PRECOMPILE_PTR_END`).
+
+The executor refuses any other pointer with `InvalidMemoryAccess` before it touches memory, and the precompile's chip proves the same bounds, so no proof exists for such a call. A pointer into the stack guard also fails the run, as for loads and stores. The spans `n`, per pointer:
+
+| Precompile | Pointer | Bytes |
+| ---------- | ------- | ----- |
+| `SHA_EXTEND` | `w` | 256 |
+| `SHA_COMPRESS` | `w`, `h` | 256, 32 |
+| `KECCAK_SPONGE` | input, output | the whole input (a multiple of 144), 68 (16 output words, then the input length) |
+| `POSEIDON2_PERMUTE` | state | 64 |
+| Weierstrass and Edwards add, double | `p`, `q` | one point: 64, or 96 for BLS12-381 |
+| Weierstrass decompress, `ED_DECOMPRESS` | slice | two coordinates: 64, or 96 for BLS12-381 |
+| `*_FP_ADD`, `*_FP_SUB`, `*_FP_MUL` | `x`, `y` | one field element: 32, or 48 for BLS12-381 |
+| `*_FP2_ADD`, `*_FP2_SUB`, `*_FP2_MUL` | `x`, `y` | two field elements: 64, or 96 for BLS12-381 |
+| `UINT256_MUL` | `x`, `y` | 32, 64 (`y` then the modulus) |
+| `U256XU2048_MUL` | `a`, `b`, `lo`, `hi` | 32, 256, 256, 32 |
+| `U256_*` word operations | each operand | 32 |
+
+Buffers from the guest's allocators, statics and stack variables all satisfy these bounds once they are 4-byte aligned.
 ### Rust guest program
 Two kinds of allocators are provided to rust guest program
  - bump allocator: the heap grows up from `_end` and recycles freed small blocks. Program I/O is read into the input region below the stack, the only region where a proof allows a word to start at a nonzero value. The 64 KiB stack guard between the two may never be touched: a stack that grows past `0x7b000000` makes the run fail instead of overwriting the input region and the heap.
@@ -82,4 +123,5 @@ Go guest program is similar to embedded-mode rust guest program, except that the
 |   .eh_frame	|            |.eh_frame size    |     ro      |   toolchain   |
 |   .bss	    |            |.bss size         |     rw      |   toolchain   |
 | Program I/O | 0x6b000000 | 0xfff0000	      |     rw      |    runtime    |
-| Heap        |	_end       | 0x3f000000 - _end | rw         |    runtime    |
+| Heap (mmap) | 0x20000000 | 0x4b000000 (up to 0x6b000000) | rw  |    VM         |
+| brk         | _end       | at most 0x40000000, below 0x6b000000 | rw |   VM        |

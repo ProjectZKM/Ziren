@@ -29,14 +29,20 @@ use zkm_pcs::air::{BaseAirBuilder, LookupScope, MachineAir, ZKMAirBuilder};
 
 use crate::{
     memory::{value_as_limbs, MemoryReadCols, MemoryWriteCols},
-    operations::field::{
-        field_den::FieldDenCols, field_inner_product::FieldInnerProductCols, field_op::FieldOpCols,
-        range::FieldLtCols,
+    operations::{
+        field::{
+            field_den::FieldDenCols, field_inner_product::FieldInnerProductCols,
+            field_op::FieldOpCols, range::FieldLtCols,
+        },
+        PtrRangeOperation,
     },
     utils::{limbs_from_prev_access, next_multiple_of_32, pad_rows},
 };
 
 pub const NUM_ED_ADD_COLS: usize = size_of::<EdAddAssignCols<u8>>();
+
+/// The bytes of a curve point, the memory each of `p_ptr` and `q_ptr` points to.
+const POINT_BYTES: u32 = WORDS_CURVE_POINT as u32 * 4;
 
 /// A set of columns to compute `EdAdd` where a, b are field elements.
 /// Right now the number of limbs is assumed to be a constant, although this could be macro-ed
@@ -49,6 +55,8 @@ pub struct EdAddAssignCols<T> {
     pub clk: T,
     pub p_ptr: T,
     pub q_ptr: T,
+    pub p_ptr_range: PtrRangeOperation<T>,
+    pub q_ptr_range: PtrRangeOperation<T>,
     pub p_access: [MemoryWriteCols<T>; WORDS_CURVE_POINT],
     pub q_access: [MemoryReadCols<T>; WORDS_CURVE_POINT],
     pub(crate) x3_numerator: FieldInnerProductCols<T, Ed25519BaseField>,
@@ -232,6 +240,8 @@ impl<E: EllipticCurve + EdwardsParameters> EdAddAssignChip<E> {
         cols.clk = F::from_u32(event.clk);
         cols.p_ptr = F::from_u32(event.p_ptr);
         cols.q_ptr = F::from_u32(event.q_ptr);
+        cols.p_ptr_range.populate(event.p_ptr, POINT_BYTES, true, blu);
+        cols.q_ptr_range.populate(event.q_ptr, POINT_BYTES, true, blu);
 
         Self::populate_field_ops(blu, cols, p_x, p_y, q_x, q_y);
 
@@ -329,6 +339,16 @@ where
             local.is_real,
             LookupScope::Local,
         );
+        let ptrs = [(local.p_ptr, &local.p_ptr_range), (local.q_ptr, &local.q_ptr_range)];
+        for (ptr, range) in ptrs {
+            PtrRangeOperation::<AB::Var>::eval_ptr(
+                builder,
+                ptr,
+                range,
+                POINT_BYTES,
+                local.is_real.into(),
+            );
+        }
     }
 }
 

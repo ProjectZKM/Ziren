@@ -80,7 +80,9 @@ impl<T: Copy> KeccakRoundCols<T> {
 #[repr(C)]
 pub(crate) struct KeccakSpongeCols<T> {
     pub keccak: KeccakRoundCols<T>,
-    /// The syscall clock (identifies which syscall this permutation belongs to).
+    /// The shard and clock of the syscall: together they identify the call this permutation
+    /// belongs to, as the clock alone restarts in every shard.
+    pub shard: T,
     pub clk: T,
     /// Which sponge block (0..num_blocks) this permutation is for.
     pub block: T,

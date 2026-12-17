@@ -17,6 +17,7 @@ use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_matrix::dense::RowMajorMatrix;
 use p3_maybe_rayon::prelude::*;
+use typenum::Unsigned;
 use zkm_core_executor::{
     events::{
         ByteLookupEvent, ByteRecord, EllipticCurveDoubleEvent, FieldOperation, MemoryWriteRecord,
@@ -35,12 +36,20 @@ use zkm_pcs::air::{LookupScope, MachineAir, Polynomial, ZKMAirBuilder};
 
 use crate::{
     memory::{MemoryCols, MemoryWriteCols},
-    operations::field::{field_op::FieldOpCols, range::FieldLtCols},
+    operations::{
+        field::{field_op::FieldOpCols, range::FieldLtCols},
+        PtrRangeOperation,
+    },
     utils::limbs_from_prev_access,
 };
 
 pub const fn num_weierstrass_double_cols<P: FieldParameters + NumWords>() -> usize {
     size_of::<WeierstrassDoubleAssignCols<u8, P>>()
+}
+
+/// The bytes of a curve point, the memory `p_ptr` points to.
+fn point_bytes<P: NumWords>() -> u32 {
+    P::WordsCurvePoint::U32 * 4
 }
 
 /// A set of columns to double a point on a Weierstrass curve.
@@ -54,6 +63,7 @@ pub struct WeierstrassDoubleAssignCols<T, P: FieldParameters + NumWords> {
     pub shard: T,
     pub clk: T,
     pub p_ptr: T,
+    pub p_ptr_range: PtrRangeOperation<T>,
     pub p_access: GenericArray<MemoryWriteCols<T>, P::WordsCurvePoint>,
     pub(crate) slope_denominator: FieldOpCols<T, P>,
     pub(crate) slope_numerator: FieldOpCols<T, P>,
@@ -328,6 +338,12 @@ impl<E: EllipticCurve + WeierstrassParameters> WeierstrassDoubleAssignChip<E> {
         cols.shard = F::from_u32(event.shard);
         cols.clk = F::from_u32(event.clk);
         cols.p_ptr = F::from_u32(event.p_ptr);
+        cols.p_ptr_range.populate(
+            event.p_ptr,
+            point_bytes::<E::BaseField>(),
+            true,
+            new_byte_lookup_events,
+        );
 
         Self::populate_field_ops(new_byte_lookup_events, cols, p_x, p_y, true);
 
@@ -480,6 +496,13 @@ where
             local.is_real,
             LookupScope::Local,
         );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.p_ptr,
+            &local.p_ptr_range,
+            point_bytes::<E::BaseField>(),
+            local.is_real.into(),
+        );
     }
 }
 
@@ -570,7 +593,7 @@ mod zero_y {
         let event = EllipticCurveDoubleEvent {
             shard: 1,
             clk: 8,
-            p_ptr: 0x1000,
+            p_ptr: 0x1_0000,
             p: words_in.clone(),
             p_memory_records: words_in
                 .iter()

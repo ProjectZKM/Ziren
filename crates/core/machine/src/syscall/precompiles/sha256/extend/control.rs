@@ -20,7 +20,11 @@ use zkm_pcs::PicusInfo;
 use p3_air::{Air, BaseAir, WindowAccess};
 use p3_field::{PrimeCharacteristicRing, PrimeField32};
 use p3_matrix::dense::RowMajorMatrix;
-use zkm_core_executor::{events::PrecompileEvent, syscalls::SyscallCode, ExecutionRecord, Program};
+use zkm_core_executor::{
+    events::{ByteLookupEvent, ByteRecord, PrecompileEvent},
+    syscalls::SyscallCode,
+    ExecutionRecord, Program,
+};
 use zkm_derive::AlignedBorrow;
 use zkm_pcs::{
     air::{AirLookup, LookupScope, MachineAir},
@@ -28,6 +32,7 @@ use zkm_pcs::{
 };
 
 use crate::{
+    operations::PtrRangeOperation,
     utils::{next_multiple_of_32, pad_rows},
     CoreChipError,
 };
@@ -41,7 +46,12 @@ pub struct ShaExtendControlCols<T> {
     pub clk: T,
     pub w_ptr: T,
     pub is_real: T,
+    /// The range checks of `w_ptr` to the [`W_BYTES`] of `w`.
+    pub w_ptr_range: PtrRangeOperation<T>,
 }
+
+/// The bytes of `w`: the 64 words the call reads and writes.
+const W_BYTES: u32 = 64 * 4;
 
 /// SHA-256 extend control chip.  One row per `SHA_EXTEND` syscall.
 #[derive(Default)]
@@ -84,9 +94,10 @@ impl<F: PrimeField32> MachineAir<F> for ShaExtendControlChip {
     fn generate_trace(
         &self,
         input: &ExecutionRecord,
-        _: &mut ExecutionRecord,
+        output: &mut ExecutionRecord,
     ) -> Result<RowMajorMatrix<F>, Self::Error> {
         let mut rows: Vec<[F; NUM_SHA_EXTEND_CONTROL_COLS]> = Vec::new();
+        let mut blu: Vec<ByteLookupEvent> = Vec::new();
         for (_, event) in input.get_precompile_events(SyscallCode::SHA_EXTEND) {
             let event =
                 if let PrecompileEvent::ShaExtend(event) = event { event } else { unreachable!() };
@@ -96,8 +107,10 @@ impl<F: PrimeField32> MachineAir<F> for ShaExtendControlChip {
             cols.clk = F::from_canonical_u32(event.clk);
             cols.w_ptr = F::from_canonical_u32(event.w_ptr);
             cols.is_real = F::ONE;
+            cols.w_ptr_range.populate(event.w_ptr, W_BYTES, true, &mut blu);
             rows.push(row);
         }
+        output.add_byte_lookup_events(blu);
 
         pad_rows(
             &mut rows,
@@ -135,6 +148,13 @@ where
             AB::Expr::ZERO,
             local.is_real,
             LookupScope::Local,
+        );
+        PtrRangeOperation::<AB::Var>::eval_ptr(
+            builder,
+            local.w_ptr,
+            &local.w_ptr_range,
+            W_BYTES,
+            local.is_real.into(),
         );
 
         let pid = AB::Expr::from_u32(SyscallCode::SHA_EXTEND.syscall_id());

@@ -3916,6 +3916,47 @@ mod tests {
         }
     }
 
+    /// A precompile pointer must be aligned, at least `PRECOMPILE_PTR_MIN`, and leave the call's
+    /// bytes below `PRECOMPILE_PTR_END`: SHA_EXTEND covers the 256 bytes at `w`.  Anything else,
+    /// a register address among it, fails the syscall before memory is touched.
+    #[test]
+    fn a_precompile_pointer_out_of_range_is_refused() {
+        use crate::syscalls::{PRECOMPILE_PTR_END, PRECOMPILE_PTR_MIN};
+        let run = |w_ptr| {
+            let program = Program::new(
+                vec![
+                    Instruction::new(
+                        Opcode::ADD,
+                        2,
+                        0,
+                        super::SyscallCode::SHA_EXTEND as u32,
+                        false,
+                        true,
+                    ),
+                    Instruction::new(Opcode::ADD, 4, 0, w_ptr, false, true),
+                    Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
+                ],
+                0,
+                0,
+            );
+            Executor::new(program, ZKMCoreOpts::default()).run()
+        };
+        for w_ptr in [PRECOMPILE_PTR_MIN, PRECOMPILE_PTR_END - 256] {
+            assert!(run(w_ptr).is_ok(), "w at {w_ptr:#x}");
+        }
+        for w_ptr in
+            [0, 28, PRECOMPILE_PTR_MIN - 4, PRECOMPILE_PTR_MIN + 2, PRECOMPILE_PTR_END - 252]
+        {
+            assert!(
+                matches!(
+                    run(w_ptr),
+                    Err(super::ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, a)) if a == w_ptr
+                ),
+                "w at {w_ptr:#x}"
+            );
+        }
+    }
+
     #[test]
     fn test_max_memory_program_run() {
         let program = max_memory_program();

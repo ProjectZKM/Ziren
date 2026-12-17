@@ -6,7 +6,7 @@ use zkm_derive::AlignedBorrow;
 
 use crate::memory::MemoryWriteCols;
 use crate::operations::poseidon2::{Poseidon2Operation, WIDTH};
-use crate::operations::KoalaBearWordRangeChecker;
+use crate::operations::{KoalaBearWordRangeChecker, PtrRangeOperation};
 
 /// Poseidon2MemCols is the column layout for the poseidon2 permutation.
 #[derive(PicusAnnotations, Debug, Clone, AlignedBorrow)]
@@ -17,6 +17,8 @@ pub(crate) struct Poseidon2MemCols<T: Copy> {
     pub shard: T,
     pub clk: T,
     pub state_addr: T,
+    /// The range checks of `state_addr`, to [`STATE_BYTES`].
+    pub state_ptr_range: PtrRangeOperation<T>,
 
     /// Canonical byte decomposition of the aligned base and final word address.
     pub state_addr_word: Word<T>,
@@ -35,5 +37,8 @@ pub(crate) struct Poseidon2MemCols<T: Copy> {
 
     pub is_real: T,
 }
+
+/// The bytes of the state at `state_addr`.
+pub(crate) const STATE_BYTES: u32 = WIDTH as u32 * 4;
 
 pub(crate) const NUM_COLS: usize = size_of::<Poseidon2MemCols<u8>>();

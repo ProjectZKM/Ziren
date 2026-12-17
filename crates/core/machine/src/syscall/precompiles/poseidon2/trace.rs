@@ -1,6 +1,6 @@
 use crate::operations::poseidon2::trace::populate_perm_deg3;
 use crate::operations::poseidon2::WIDTH;
-use crate::syscall::precompiles::poseidon2::columns::{Poseidon2MemCols, NUM_COLS};
+use crate::syscall::precompiles::poseidon2::columns::{Poseidon2MemCols, NUM_COLS, STATE_BYTES};
 use crate::syscall::precompiles::poseidon2::Poseidon2PermuteChip;
 use crate::utils::{next_multiple_of_32, pad_rows};
 use crate::CoreChipError;
@@ -11,7 +11,7 @@ use rayon::iter::{IntoParallelRefIterator, ParallelIterator};
 use rayon::prelude::ParallelSlice;
 use std::borrow::BorrowMut;
 use zkm_core_executor::events::{ByteRecord, Poseidon2PermuteEvent, PrecompileEvent};
-use zkm_core_executor::syscalls::SyscallCode;
+use zkm_core_executor::syscalls::{precompile_ptr_ok, SyscallCode};
 use zkm_core_executor::{ExecutionRecord, Program};
 use zkm_pcs::MachineAir;
 use zkm_pcs::PicusInfo;
@@ -115,6 +115,12 @@ impl Poseidon2PermuteChip {
         cols.clk = F::from_u32(event.clk);
         cols.shard = F::from_u32(event.shard);
         cols.state_addr = F::from_u32(event.state_addr);
+        cols.state_ptr_range.populate(
+            event.state_addr,
+            STATE_BYTES,
+            precompile_ptr_ok(event.state_addr, STATE_BYTES),
+            blu,
+        );
         cols.state_addr_word = zkm_pcs::Word::from(event.state_addr);
         let last_addr = event.state_addr.wrapping_add(((WIDTH - 1) * 4) as u32);
         cols.last_addr_word = zkm_pcs::Word::from(last_addr);
@@ -209,7 +215,7 @@ mod tests {
 
     #[test]
     fn aligned_canonical_state_spans_are_accepted() {
-        for addr in [0, 100, 252, 256, 65532, P - 61] {
+        for addr in [0x1_0000, 0x1_0100, 0x1234_5678, 0x7F00_0000 - STATE_BYTES] {
             assert!(holds(&pointer_row(addr)), "valid base {addr:#x}");
         }
         let mut padding = vec![F::ZERO; NUM_COLS];
@@ -220,7 +226,25 @@ mod tests {
 
     #[test]
     fn unaligned_and_wrapping_state_spans_are_rejected() {
-        for addr in [1, 2, 3, 101, P - 60, P - 57, P - 1, P, P + 3, 2 * P + 2, u32::MAX - 3] {
+        for addr in [
+            0,
+            1,
+            2,
+            3,
+            28,
+            100,
+            101,
+            65532,
+            0x1_0001,
+            P - 61,
+            P - 60,
+            P - 57,
+            P - 1,
+            P,
+            P + 3,
+            2 * P + 2,
+            u32::MAX - 3,
+        ] {
             assert!(!holds(&pointer_row(addr)), "invalid base {addr:#x}");
         }
     }

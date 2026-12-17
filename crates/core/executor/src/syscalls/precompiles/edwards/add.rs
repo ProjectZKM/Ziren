@@ -3,7 +3,7 @@ use std::marker::PhantomData;
 use zkm_curves::{edwards::EdwardsParameters, EllipticCurve};
 
 use crate::{
-    events::{create_ec_add_event, PrecompileEvent},
+    events::{create_ec_add_event, ec_point_bytes, PrecompileEvent},
     syscalls::{Syscall, SyscallCode, SyscallContext},
     ExecutionError,
 };
@@ -31,6 +31,9 @@ impl<E: EllipticCurve + EdwardsParameters> Syscall for EdwardsAddAssignSyscall<E
         arg1: u32,
         arg2: u32,
     ) -> Result<Option<u32>, ExecutionError> {
+        let span = ec_point_bytes::<E>();
+        rt.check_ptr(arg1, span)?;
+        rt.check_ptr(arg2, span)?;
         let event = create_ec_add_event::<E>(rt, arg1, arg2);
         let syscall_event =
             rt.rt.syscall_event(event.clk, None, rt.next_pc, syscall_code.syscall_id(), arg1, arg2);

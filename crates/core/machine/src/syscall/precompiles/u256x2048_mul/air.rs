@@ -1,7 +1,7 @@
 use crate::{
     air::MemoryAirBuilder,
     memory::{value_as_limbs, MemoryCols, MemoryReadCols, MemoryWriteCols},
-    operations::{field::field_op::FieldOpCols, KoalaBearWordRangeChecker},
+    operations::{field::field_op::FieldOpCols, KoalaBearWordRangeChecker, PtrRangeOperation},
     utils::{limbs_from_access, next_multiple_of_32, pad_rows, words_to_bytes_le},
     CoreChipError,
 };
@@ -74,6 +74,12 @@ pub struct U256x2048MulCols<T> {
     pub lo_ptr_range_checker: KoalaBearWordRangeChecker<T>,
     pub hi_ptr_range_checker: KoalaBearWordRangeChecker<T>,
 
+    /// The range checks of the four pointers, each to the bytes of its memory columns.
+    pub a_ptr_range: PtrRangeOperation<T>,
+    pub b_ptr_range: PtrRangeOperation<T>,
+    pub lo_ptr_range: PtrRangeOperation<T>,
+    pub hi_ptr_range: PtrRangeOperation<T>,
+
     // Memory columns.
     pub a_memory: [MemoryReadCols<T>; WORDS_FIELD_ELEMENT],
     pub b_memory: [MemoryReadCols<T>; WORDS_FIELD_ELEMENT * 8],
@@ -144,6 +150,19 @@ impl<F: PrimeField32> MachineAir<F> for U256x2048MulChip {
                         cols.b_ptr = F::from_u32(event.b_ptr);
                         cols.lo_ptr = F::from_u32(event.lo_ptr);
                         cols.hi_ptr = F::from_u32(event.hi_ptr);
+                        for (range, ptr, words) in [
+                            (&mut cols.a_ptr_range, event.a_ptr, cols.a_memory.len()),
+                            (&mut cols.b_ptr_range, event.b_ptr, cols.b_memory.len()),
+                            (&mut cols.lo_ptr_range, event.lo_ptr, cols.lo_memory.len()),
+                            (&mut cols.hi_ptr_range, event.hi_ptr, cols.hi_memory.len()),
+                        ] {
+                            range.populate(
+                                ptr,
+                                words as u32 * 4,
+                                true,
+                                &mut new_byte_lookup_events,
+                            );
+                        }
 
                         cols.lo_ptr_memory
                             .populate(event.lo_ptr_memory, &mut new_byte_lookup_events);
@@ -407,5 +426,20 @@ where
         builder
             .when(local.is_real)
             .assert_eq(local.hi_ptr, local.hi_ptr_memory.value().reduce::<AB>());
+
+        for (ptr, range, words) in [
+            (local.a_ptr, &local.a_ptr_range, local.a_memory.len()),
+            (local.b_ptr, &local.b_ptr_range, local.b_memory.len()),
+            (local.lo_ptr, &local.lo_ptr_range, local.lo_memory.len()),
+            (local.hi_ptr, &local.hi_ptr_range, local.hi_memory.len()),
+        ] {
+            PtrRangeOperation::<AB::Var>::eval_ptr(
+                builder,
+                ptr,
+                range,
+                words as u32 * 4,
+                local.is_real.into(),
+            );
+        }
     }
 }
