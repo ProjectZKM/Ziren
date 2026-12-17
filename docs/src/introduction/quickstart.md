@@ -208,7 +208,7 @@ Local proving is the default (`ZKM_PROVER=local`, or unset). For heavier workloa
 ```rust
 ZKM_PROVER=network
 ENDPOINT=<proof_network_endpoint>
-FLEET_TOKEN_FILE=<path_to_token_file>
+ZIREN_API_KEY=<your_api_key>
 ```
 
 ## Verifying a proof on-chain

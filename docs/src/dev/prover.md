@@ -264,8 +264,7 @@ The ZKM Proof Network proves programs remotely. The SDK's network prover (the `n
 
 ### Requirements
 
-- Your API key, stored in a file only you can read (for example `~/.config/zkm/api_key`). Each proof is charged to the key's account by the guest's cycle count; a proof that fails after it started is refunded.
-- Ziren v2.1.0, the release the network proves with. A proof only verifies with the SDK of the release that made it.
+- Your API key, set in `ZIREN_API_KEY`. Each proof is charged to the key's account by the guest's cycle count; a proof that fails after it started is refunded.
 - **SDK dependency**: add `zkm-sdk` with the `network` feature to your `Cargo.toml`:
 ```toml
 zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.1.0", features = ["network"] }
@@ -279,7 +278,7 @@ Before running your application, export the following environment variables:
 ```bash
 export ZKM_PROVER=network
 export ENDPOINT=<proof_network_endpoint>        # The network's proof endpoint
-export FLEET_TOKEN_FILE=<path_to_api_key_file>   # The file holding your API key
+export ZIREN_API_KEY=<your_api_key>              # Your API key
 ```
 
 **Optional**:

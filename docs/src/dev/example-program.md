@@ -172,30 +172,21 @@ RUST_LOG=info cargo run --release --bin groth16_bn254
 
 The same hosts can prove remotely, without a local prover, through the SDK's [network prover](./prover.md#network-prover).
 
-1. Store your API key at `~/.config/zkm/api_key`:
-
-   ```shell
-   mkdir -p ~/.config/zkm
-   (umask 077; printf '%s' '<your API key>' > ~/.config/zkm/api_key)
-   ```
-
-2. Use Ziren v2.1.0, the release the network proves with. A proof only verifies with the SDK of the release that made it. In your own project, pin `zkm-sdk` (and `zkm-build`, `zkm-zkvm`) to it:
+1. In your own project, add `zkm-sdk` with the `network` feature:
 
    ```toml
    zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.1.0", features = ["network"] }
    ```
 
-   To run this example, check out the `v2.1.0` tag of the Ziren repository first.
-
-3. Set the network prover:
+2. Set the network prover and your API key:
 
    ```shell
    export ZKM_PROVER=network
    export ENDPOINT=<proof_network_endpoint>
-   export FLEET_TOKEN_FILE=~/.config/zkm/api_key
+   export ZIREN_API_KEY=<your API key>
    ```
 
-4. Run a host that asks for a compressed proof, in one of two ways:
+3. Run a host that asks for a compressed proof, in one of two ways:
 
    - **This example:** from `examples/fibonacci/host`, run the `compressed` host. The default host makes a core proof, which the network refuses.
 
@@ -220,7 +211,7 @@ Things to know:
 - **Compressed proofs only.** The network refuses core, Groth16 and PLONK requests and `compress_to_groth16()`, so `groth16_bn254` and `plonk_bn254` fail with `INVALID_ARGUMENT`.
 - **Charged per proof.** Each proof is charged to the API key's account when it starts, by the guest's cycle count. A proof that fails after it started is refunded.
 - **Limits.** The ELF can be up to 24 MiB, the input up to 64 MiB, and the guest up to 3·10⁹ cycles. Run the `execute` binary first to check the cycle count.
-- **Keep the key out of your code and repository.** The SDK reads it from `FLEET_TOKEN_FILE` and sends it only to `ENDPOINT`.
+- **Keep the key out of your code and repository.** The SDK reads it from `ZIREN_API_KEY` and sends it only to `ENDPOINT`.
 
 ## Best Practices
 

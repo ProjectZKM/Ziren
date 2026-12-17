@@ -301,7 +301,7 @@ impl Default for ProverClient {
 #[derive(Debug, Default)]
 pub struct ProverClientBuilder {
     mode: Option<ProverMode>,
-    token_file: Option<String>,
+    api_key: Option<String>,
     rpc_url: Option<String>,
 }
 
@@ -312,9 +312,9 @@ impl ProverClientBuilder {
         self
     }
 
-    /// Sets the file holding the proving-network user token.
-    pub fn token_file(mut self, token_file: String) -> Self {
-        self.token_file = Some(token_file);
+    /// Sets the proving-network API key (instead of `ZIREN_API_KEY`).
+    pub fn api_key(mut self, api_key: String) -> Self {
+        self.api_key = Some(api_key);
         self
     }
 
@@ -327,7 +327,7 @@ impl ProverClientBuilder {
     /// Builds a [ProverClient] from the configured mode, credentials and
     /// endpoint.
     ///
-    /// In network mode the `token_file` and `rpc_url` set on this builder are
+    /// In network mode the `api_key` and `rpc_url` set on this builder are
     /// used, with the environment as the fallback for whichever is absent.
     pub fn build(self) -> ProverClient {
         match self.mode.expect("The prover mode is required") {
@@ -338,7 +338,7 @@ impl ProverClientBuilder {
                    if #[cfg(feature = "network")] {
                         ProverClient {
                             prover: Box::new(
-                                NetworkProver::with_overrides(self.token_file, self.rpc_url)
+                                NetworkProver::with_overrides(self.api_key, self.rpc_url)
                                     .expect("failed to build the network prover"),
                             ),
                         }
@@ -356,15 +356,15 @@ impl ProverClientBuilder {
 #[cfg(feature = "network")]
 #[derive(Debug, Default)]
 pub struct NetworkProverBuilder {
-    token_file: Option<String>,
+    api_key: Option<String>,
     rpc_url: Option<String>,
 }
 
 #[cfg(feature = "network")]
 impl NetworkProverBuilder {
-    /// Sets the file holding the proving-network user token.
-    pub fn token_file(mut self, token_file: String) -> Self {
-        self.token_file = Some(token_file);
+    /// Sets the proving-network API key (instead of `ZIREN_API_KEY`).
+    pub fn api_key(mut self, api_key: String) -> Self {
+        self.api_key = Some(api_key);
         self
     }
 
@@ -379,7 +379,7 @@ impl NetworkProverBuilder {
     /// This builder had no `build` at all, so its setters could not be used for
     /// anything.
     pub fn build(self) -> anyhow::Result<NetworkProver> {
-        NetworkProver::with_overrides(self.token_file, self.rpc_url)
+        NetworkProver::with_overrides(self.api_key, self.rpc_url)
     }
 }
 
