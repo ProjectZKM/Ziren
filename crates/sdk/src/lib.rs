@@ -388,7 +388,7 @@ mod tests {
     use crate::utils::committed_public_values;
     use crate::ZKMProof;
     use crate::ZKMProof::Groth16;
-    use crate::{utils, CompactShrinkSuite, ProverClient, ZKMStdin};
+    use crate::{utils, CompactShrinkSuite, Prover, ProverClient, ZKMStdin};
     use p3_field::PrimeField;
     use zkm_primitives::io::ZKMPublicValues;
     use zkm_prover::HashableKey;
@@ -693,8 +693,8 @@ mod tests {
 
         let compressed = client.prove(&pk, ZKMStdin::new()).compressed().run().unwrap();
         let ZKMProof::Compressed(reduced) = compressed.proof else { panic!() };
+        // On the client itself, which hands the call to its prover.
         let shrink = client
-            .prover
             .compact_shrink_compressed(*reduced, CompactShrinkSuite::Blake3, Default::default())
             .unwrap();
         assert_eq!(shrink.suite(), CompactShrinkSuite::Blake3);

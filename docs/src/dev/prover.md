@@ -108,7 +108,7 @@ client.prove(&pk, stdin).compressed().run().unwrap();
 
 ### Compact Shrink Proof
 
-The compact shrink mode shrinks the compressed proof to a compact STARK proof whose Merkle trees and transcript use a byte hash, for a verifier without Poseidon2 or a pairing, such as a contract. The proof size is constant and the proof carries its own shrink key, so a verifier checks it against a key it trusts (`ZKMProver::verify_shrink_with`).
+The compact shrink mode shrinks the compressed proof to a compact STARK proof whose Merkle trees and transcript use a byte hash, for a verifier without Poseidon2 or a pairing, such as a contract. The proof size is constant and the proof carries its own shrink key, which a verifier does not trust: `client.verify` checks the proof against the key this build derives from setup (`ZKMProver::compact_shrink_vk`).
 
 ```rust
 let client = ProverClient::new();

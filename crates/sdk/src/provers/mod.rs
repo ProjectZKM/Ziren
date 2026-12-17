@@ -308,6 +308,15 @@ impl Prover<DefaultProverComponents> for ProverClient {
         self.prover.setup(elf)
     }
 
+    fn compact_shrink_compressed(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+        suite: CompactShrinkSuite,
+        opts: ZKMProverOpts,
+    ) -> Result<CompactShrinkProof> {
+        self.prover.compact_shrink_compressed(reduced_proof, suite, opts)
+    }
+
     fn prove_impl<'a>(
         &'a self,
         pk: &ZKMProvingKey,
