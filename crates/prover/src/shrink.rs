@@ -170,3 +170,36 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         T::shrink(self, proof, opts)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{components::DefaultProverComponents, HashableKey};
+    use zkm_core_executor::ZKMContext;
+    use zkm_core_machine::io::ZKMStdin;
+    use zkm_pcs::CpuProver;
+
+    /// The two steps of the native shrink, with a machine prover built for
+    /// the run, give a proof that verifies as a shrink proof under the key
+    /// of [`ZKMProver::shrink`].
+    #[test]
+    fn native_shrink_run_then_prove_run_is_shrink() {
+        let prover = ZKMProver::<DefaultProverComponents>::new();
+        let opts = ZKMProverOpts::default();
+        let (_, pk_d, program, vk) = prover.setup(test_artifacts::HELLO_WORLD_ELF);
+        let core = prover
+            .prove_core(&pk_d, program, &ZKMStdin::new(), opts, ZKMContext::default())
+            .unwrap();
+        let root = prover.compress(&vk, core, Vec::new(), opts).unwrap();
+
+        let run = NativeShrink::run(&prover, root.clone()).unwrap();
+        let stepped =
+            NativeShrink::prove_run::<CpuProver<ShrinkSC, ShrinkAir<KoalaBear>>>(run, opts)
+                .unwrap();
+        prover.verify_shrink(&stepped, &vk).unwrap();
+
+        let whole = prover.shrink(root, opts).unwrap();
+        assert_eq!(stepped.vk.hash_koalabear(), whole.vk.hash_koalabear());
+        assert_eq!(stepped.proof.public_values, whole.proof.public_values);
+    }
+}
