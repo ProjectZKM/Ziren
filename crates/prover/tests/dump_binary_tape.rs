@@ -341,8 +341,9 @@ fn tape_machine(tape: &Tape, schedule: &BinarySchedule) -> TapeMachine {
     let program = Program::new(tape, num_public);
     eprintln!("  {}", program.census());
     use_protocol_of(schedule);
-    // A shorter public table would contribute readings that cannot be merged.
-    let floor: &[(&str, usize)] = if schedule.narrow.merge_claims { &[("Public", 7)] } else { &[] };
+    // Merged ring-switch claims must share all seven absorbed row coordinates.
+    let floor: &[(&str, usize)] =
+        if schedule.narrow.merge_claims { &[("Public", 7), ("Gather", 7)] } else { &[] };
     let machine = TapeMachine::new_with_floor(program, schedule, floor).expect("the tape machine");
     let whir = machine.config().pcs().inner().inner();
     let mut queries: Vec<_> = whir.round_parameters().iter().map(|r| r.num_queries).collect();
