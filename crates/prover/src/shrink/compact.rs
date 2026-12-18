@@ -351,4 +351,26 @@ mod tests {
         pinned_is_derived::<Sha256Suite>(&prover);
         pinned_is_derived::<Blake3Suite>(&prover);
     }
+
+    /// The shrink program of a real root is the dummy root's, whose key is
+    /// the pinned one: the compact shrink of a compressed proof runs one
+    /// program, whatever was proved.
+    #[test]
+    fn a_real_root_runs_the_pinned_compact_shrink_program() {
+        use zkm_core_executor::ZKMContext;
+        use zkm_core_machine::io::ZKMStdin;
+
+        let prover = ZKMProver::<DefaultProverComponents>::new();
+        let opts = ZKMProverOpts::default();
+        let (_, pk_d, program, vk) = prover.setup(test_artifacts::HELLO_WORLD_ELF);
+        let core = prover
+            .prove_core(&pk_d, program, &ZKMStdin::new(), opts, ZKMContext::default())
+            .unwrap();
+        let root = prover.compress(&vk, core, Vec::new(), opts).unwrap();
+
+        let run = <CompactShrink<Keccak256Suite> as ShrinkStrategy>::run(&prover, root).unwrap();
+        let pinned = ShrinkVerifierData::<Keccak256Suite>::pinned().unwrap();
+        let (_, key) = compact_shrink_prover::<Keccak256Suite>(pinned.vk()).setup(&run.program);
+        assert_eq!(shrink_key_digest(&key), *pinned.id());
+    }
 }
