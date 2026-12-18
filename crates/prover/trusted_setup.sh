@@ -4,6 +4,12 @@ set -e
 # sh trusted_setup.sh
 #-----------------------------------
 
+echo "--------Pinned Keys--------"
+# The root of vk_map.bin and the compact shrink keys, written to
+# ../verifier/bn254-vk. Before the circuits: the verifier contracts they
+# render embed the root.
+make write-pinned-keys
+
 echo "--------Prerequisites--------"
 make build-circuits
 
