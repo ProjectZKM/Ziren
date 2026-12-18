@@ -143,11 +143,12 @@ impl<S: zkm_pcs::shrink::HashSuite> crate::ShrinkStrategy<ZkCompressSC>
 {
     type Config = crate::CompactShrink<S>;
 
-    fn shrink<C: ZKMProverComponents>(
+    const ID: &'static str = S::ID;
+
+    fn run<C: ZKMProverComponents>(
         prover: &ZKMProver<C>,
         reduced_proof: ZKMReduceProof<ZkCompressSC>,
-        opts: ZKMProverOpts,
-    ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError> {
+    ) -> Result<crate::ShrinkRun, ZKMRecursionProverError> {
         use zkm_recursion_circuit::machine::programs::build_zk_wrap_program;
         use zkm_recursion_circuit::machine::ZKMMerkleProofWitnessValues;
         use zkm_recursion_circuit::zk::shard::ZkShardShape;
@@ -172,7 +173,25 @@ impl<S: zkm_pcs::shrink::HashSuite> crate::ShrinkStrategy<ZkCompressSC>
         ));
         let mut witness_stream = Vec::new();
         Witnessable::<InnerConfig>::write(&input, &mut witness_stream);
-        crate::shrink::prove_compact::<S, C>(prover, program, witness_stream, opts)
+        crate::shrink::run_shrink_program(prover, program, witness_stream)
+    }
+
+    fn prove_run<P: zkm_pcs::MachineProver<Self::Config, ShrinkAir<KoalaBear>>>(
+        run: crate::ShrinkRun,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError> {
+        crate::shrink::prove_compact_run::<S, P>(run, opts)
+    }
+
+    fn shrink<C: ZKMProverComponents>(
+        prover: &ZKMProver<C>,
+        reduced_proof: ZKMReduceProof<ZkCompressSC>,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<Self::Config>, ZKMRecursionProverError> {
+        let run = <Self as crate::ShrinkStrategy<ZkCompressSC>>::run(prover, reduced_proof)?;
+        <Self as crate::ShrinkStrategy<ZkCompressSC>>::prove_run::<
+            zkm_pcs::CpuProver<Self::Config, ShrinkAir<KoalaBear>>,
+        >(run, opts)
     }
 }
 

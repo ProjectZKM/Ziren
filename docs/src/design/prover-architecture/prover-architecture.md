@@ -6,12 +6,12 @@ The Ziren prover turns one execution of a guest ELF into a proof in four stages.
 2. **Compress** (`compress`, or `compress_with::<T: CompressVariant>`). A recursion tree verifies all shard proofs, and any deferred proofs, and reduces them to one recursion proof over the whole execution, the root (see [STARK Aggregation](./stark-aggregation.md) and [Recursive STARK](./recursive-stark.md)). `compress` is the `NativeCompress` variant. With the `zk` build feature, `ZkCompress` runs the same tree and proves the root once more under a hiding configuration (`ZkCompressSC`); `verify_zk_compressed` checks it, and the [paper](https://eprint.iacr.org/2026/2330) describes it in the section on zero knowledge.
 3. **Shrink and wrap** (`shrink`, or `shrink_with::<T: ShrinkStrategy>`, then `wrap_bn254`). A shrink program verifies one compressed proof and proves it, in a fixed shape, in the configuration of the proof's one reader:
    - `NativeShrink` (`shrink`) for the wrap program, which is proved with a BN254-friendly hash so that a SNARK can verify it;
-   - `CompactShrink<S>`, over a byte hash `S` (`Keccak256Suite`, `Sha256Suite` or `Blake3Suite`), for a verifier outside Ziren such as a Solidity contract. `verify_shrink_with` checks it against the trusted shrink key, and `compact_shrink_prover` builds the prover of a compact key.
+   - `CompactShrink<S>`, over a byte hash `S` (`Keccak256Suite`, `Sha256Suite` or `Blake3Suite`), for a verifier outside Ziren such as a Solidity contract. `verify_shrink_with` checks it against the trusted shrink key, which is the key pinned for the build (`ShrinkVerifierData::pinned`), and `compact_shrink_prover` builds the prover of a compact key.
 
-   A shrink takes the root by default. `CompactShrink<S>` also takes a zk compressed proof (`ShrinkStrategy<ZkCompressSC>`).
+   A shrink takes the root by default. `CompactShrink<S>` also takes a zk compressed proof (`ShrinkStrategy<ZkCompressSC>`). A strategy is two steps, so that a prover of another backend takes the second: `run` builds the shrink program and runs it, and `prove_run` proves the run with the machine prover it is given.
 4. **SNARK** (`wrap_groth16_bn254`, `wrap_plonk_bn254`, `wrap_dvsnark_bn254`). A gnark circuit verifies the wrap proof and produces a Groth16, PLONK or designated-verifier SNARK over BN254 (see [STARK to SNARK](./stark-to-snark.md)).
 
-The SDK proof kinds stop at different stages: `core` after stage 1, `compressed` after stage 2, and `groth16`, `plonk` or `dvsnark` after stage 4. The compact shrink and the zk compress have no SDK mode yet and are called on `ZKMProver`:
+The SDK proof kinds stop at different stages: `core` after stage 1, `compressed` after stage 2, and `groth16`, `plonk` or `dvsnark` after stage 4. The shrink under a strategy is the SDK mode `shrink_with::<T>()`, for `CompactShrink<S>`. The zk compress has no SDK mode yet. Both are called on `ZKMProver` as follows:
 
 ```rust
 let prover = ZKMProver::<DefaultProverComponents>::new();

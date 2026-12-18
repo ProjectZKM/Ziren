@@ -46,19 +46,28 @@ pub static VK_MAP: Lazy<&'static [u8]> = Lazy::new(|| {
     }
 });
 
-pub(crate) fn verify_stark_compressed_proof(
-    vk: &ZKMVerifyingKey,
-    proof: &ZKMReduceProof<CompressedSC>,
-) -> Result<(), MachineVerificationError<CompressedSC>> {
-    let allowed_vk_map: BTreeMap<[KoalaBear; DIGEST_SIZE], usize> =
-        bincode::deserialize(&VK_MAP).unwrap();
-    let mut leaves: Vec<[KoalaBear; DIGEST_SIZE]> = allowed_vk_map.keys().copied().collect();
+fn allowed_vk_map() -> BTreeMap<[KoalaBear; DIGEST_SIZE], usize> {
+    bincode::deserialize(&VK_MAP).unwrap()
+}
+
+/// The root of the recursion key allowlist of this build: of the tree over
+/// the keys of `vk_map.bin`.
+pub(crate) fn recursion_vk_root() -> [KoalaBear; DIGEST_SIZE] {
+    let mut leaves: Vec<[KoalaBear; DIGEST_SIZE]> = allowed_vk_map().keys().copied().collect();
     assert!(
         leaves.len() <= (1 << VK_MERKLE_TREE_HEIGHT),
         "vk_map exceeds the fixed merkle capacity"
     );
     leaves.resize(1 << VK_MERKLE_TREE_HEIGHT, [KoalaBear::ZERO; DIGEST_SIZE]);
-    let (recursion_vk_root, _merkle_tree) = MerkleTree::<KoalaBear, CompressedSC>::commit(leaves);
+    MerkleTree::<KoalaBear, CompressedSC>::commit(leaves).0
+}
+
+pub(crate) fn verify_stark_compressed_proof(
+    vk: &ZKMVerifyingKey,
+    proof: &ZKMReduceProof<CompressedSC>,
+) -> Result<(), MachineVerificationError<CompressedSC>> {
+    let allowed_vk_map = allowed_vk_map();
+    let recursion_vk_root = recursion_vk_root();
 
     let compress_machine = CompressAir::compress_machine(CompressedSC::default());
 

@@ -4,6 +4,12 @@
 # sh trusted_setup_imm_wrap_vk.sh
 #-----------------------------------
 
+echo "--------Pinned Keys--------"
+# The root of vk_map.bin and the compact shrink keys, written to
+# ../verifier/bn254-vk. Before the circuits: the verifier contracts they
+# render embed the root.
+make write-pinned-keys || exit 1
+
 echo "--------Prerequisites--------"
 make build-circuits-imm-wrap-vk
 

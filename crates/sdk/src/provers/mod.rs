@@ -1,10 +1,12 @@
 mod cpu;
 mod cuda;
 mod mock;
+mod shrink;
 
 pub use cpu::CpuProver;
 pub use cuda::CudaProver;
 pub use mock::MockProver;
+pub use shrink::{ErasedShrinkMode, ShrinkMode};
 
 use itertools::Itertools;
 use p3_field::PrimeField32;
@@ -16,17 +18,21 @@ use strum_macros::EnumString;
 use thiserror::Error;
 use zkm_core_executor::ExecutionReport;
 use zkm_core_executor::ZKMContext;
+use zkm_core_executor::ZKMReduceProof;
 use zkm_core_machine::{io::ZKMStdin, ZKM_CIRCUIT_VERSION};
+use zkm_pcs::shrink::ShrinkVerifierData;
 use zkm_pcs::{air::PublicValues, MachineVerificationError, Word, ZKMProverOpts};
 use zkm_primitives::io::ZKMPublicValues;
 use zkm_prover::{
     components::{DefaultProverComponents, ZKMProverComponents},
-    CompressedSC, CoreSC, ZKMCoreProofData, ZKMProver, ZKMProvingKey, ZKMVerifyingKey,
+    CompactShrink, CompressedSC, CoreSC, HashSuite, ZKMCoreProofData, ZKMProver, ZKMProvingKey,
+    ZKMVerifyingKey,
 };
+use zkm_prover::{Blake3Suite, Keccak256Suite, Sha256Suite};
 
 use crate::install::{try_install_circuit_artifacts, CircuitArtifacts};
 use crate::ProverClient;
-use crate::{ZKMProof, ZKMProofKind, ZKMProofWithPublicValues};
+use crate::{ShrinkProof, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues};
 
 /// The type of prover.
 #[derive(Debug, PartialEq, EnumString)]
@@ -60,6 +66,8 @@ pub enum ZKMVerificationError {
     Plonk(anyhow::Error),
     #[error("Groth16 verification error: {0}")]
     Groth16(anyhow::Error),
+    #[error("Shrink verification error: {0}")]
+    Shrink(anyhow::Error),
     /// `ZKMProof` is public and deserializable, so a structurally impossible
     /// value (an empty `Core` shard vector) is reachable input, not a bug.
     #[error("Malformed proof")]
@@ -87,6 +95,33 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
 
     /// Generate the proving and verifying keys for the given program.
     fn setup(&self, elf: &[u8]) -> (ZKMProvingKey, ZKMVerifyingKey);
+
+    /// Shrinks a compressed proof under the strategy `T`, for a caller that
+    /// already holds the compressed proof: `ZKMProver::shrink_with::<T>`,
+    /// made where this prover proves. A GPU prover asks its server, the mock
+    /// prover proves nothing, every other prover proves on the host.
+    fn shrink_with<T: ShrinkMode>(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+        opts: ZKMProverOpts,
+    ) -> Result<ZKMReduceProof<T::Config>>
+    where
+        Self: Sized,
+    {
+        self.shrink_erased(reduced_proof, &ErasedShrinkMode::of::<T>(), opts)?.decode::<T>()
+    }
+
+    /// [`Self::shrink_with`] with the strategy as a value, which a prover
+    /// behind `dyn Prover` can take. A prover that does not prove on the host
+    /// overrides it.
+    fn shrink_erased(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+        strategy: &ErasedShrinkMode<C>,
+        opts: ZKMProverOpts,
+    ) -> Result<ShrinkProof> {
+        strategy.on_host(self.zkm_prover(), reduced_proof, opts)
+    }
 
     /// Prove the execution of a MIPS ELF with the given inputs, according to the given proof mode.
     fn prove(
@@ -234,9 +269,53 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
                     },
                 )
                 .map_err(ZKMVerificationError::Groth16),
+            // Against the shrink key pinned for this build, never the
+            // proof's own: a proof under another key is one of another program.
+            ZKMProof::Shrink(proof) => {
+                verify_shrink(self.zkm_prover(), proof, vkey, &bundle.public_values)
+            }
             _ => Err(ZKMVerificationError::UnsupportedProofKind),
         }
     }
+}
+
+/// Verifies a proof of the shrink mode under the strategy it records.
+fn verify_shrink<C: ZKMProverComponents>(
+    prover: &ZKMProver<C>,
+    proof: &ShrinkProof,
+    vkey: &ZKMVerifyingKey,
+    public_values: &ZKMPublicValues,
+) -> Result<(), ZKMVerificationError> {
+    /// `proof` as a compact shrink proof under the suite `S`, against the key
+    /// pinned for this build; `None` for a proof of another strategy.
+    fn compact<S: HashSuite, C: ZKMProverComponents>(
+        prover: &ZKMProver<C>,
+        proof: &ShrinkProof,
+        vkey: &ZKMVerifyingKey,
+        public_values: &ZKMPublicValues,
+    ) -> Option<Result<(), ZKMVerificationError>> {
+        proof.is::<CompactShrink<S>>().then(|| {
+            let proof = proof
+                .decode::<CompactShrink<S>>()
+                .map_err(|_| ZKMVerificationError::MalformedProof)?;
+            let trusted = ShrinkVerifierData::<S>::pinned().ok_or_else(|| {
+                ZKMVerificationError::Shrink(anyhow::anyhow!("no pinned key for {}", S::ID))
+            })?;
+            prover
+                .verify_shrink_with::<CompactShrink<S>>(&proof, vkey, &trusted, public_values)
+                // The error is generic over the suite, which the SDK's error is not.
+                .map_err(|e| ZKMVerificationError::Shrink(anyhow::anyhow!("{e}")))
+        })
+    }
+    compact::<Keccak256Suite, C>(prover, proof, vkey, public_values)
+        .or_else(|| compact::<Sha256Suite, C>(prover, proof, vkey, public_values))
+        .or_else(|| compact::<Blake3Suite, C>(prover, proof, vkey, public_values))
+        .unwrap_or_else(|| {
+            Err(ZKMVerificationError::Shrink(anyhow::anyhow!(
+                "unknown shrink strategy {}",
+                proof.strategy()
+            )))
+        })
 }
 
 impl Prover<DefaultProverComponents> for ProverClient {
@@ -254,6 +333,15 @@ impl Prover<DefaultProverComponents> for ProverClient {
 
     fn setup(&self, elf: &[u8]) -> (ZKMProvingKey, ZKMVerifyingKey) {
         self.prover.setup(elf)
+    }
+
+    fn shrink_erased(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+        strategy: &ErasedShrinkMode,
+        opts: ZKMProverOpts,
+    ) -> Result<ShrinkProof> {
+        self.prover.shrink_erased(reduced_proof, strategy, opts)
     }
 
     fn prove_impl<'a>(

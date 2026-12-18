@@ -54,7 +54,7 @@ pub use groth16::Groth16Verifier;
 mod groth16;
 
 pub use stark::error::StarkError;
-pub use stark::StarkVerifier;
+pub use stark::{ShrinkProof, ShrinkVerifier, StarkVerifier};
 mod stark;
 
 #[cfg(feature = "ark")]

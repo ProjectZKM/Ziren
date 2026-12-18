@@ -3,16 +3,17 @@ use p3_field::PrimeField;
 use std::fs;
 use std::path::PathBuf;
 use tonic::async_trait;
-use zkm_core_executor::ZKMContext;
+use zkm_core_executor::{ZKMContext, ZKMReduceProof};
 use zkm_core_machine::io::ZKMStdin;
 use zkm_cuda::{ZKMCudaProver, ZKMGpuServer};
-use zkm_pcs::MachineProver;
+use zkm_pcs::{MachineProver, ZKMProverOpts};
 use zkm_prover::ZKM_CIRCUIT_VERSION;
-use zkm_prover::{components::DefaultProverComponents, ZKMProver};
+use zkm_prover::{components::DefaultProverComponents, CompressedSC, ZKMProver};
 
 use crate::install::{try_install_circuit_artifacts, CircuitArtifacts};
 use crate::{
-    provers::ProofOpts, Prover, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues, ZKMProvingKey,
+    provers::{ErasedShrinkMode, ProofOpts},
+    Prover, ShrinkProof, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues, ZKMProvingKey,
     ZKMVerifyingKey,
 };
 
@@ -45,6 +46,10 @@ impl CudaProver {
         if kind == ZKMProofKind::CompressToGroth16 {
             return Ok((self.compress_to_groth16(stdin.clone())?, 0));
         }
+        anyhow::ensure!(
+            kind != ZKMProofKind::Shrink,
+            "the shrink mode names its strategy: `.shrink_with::<T>()`"
+        );
 
         let proof = self.cuda_prover.prove_core_stateless_retaining(
             pk,
@@ -252,6 +257,18 @@ impl Prover<DefaultProverComponents> for CudaProver {
 
     fn take_prove_ms(&self) -> Option<u64> {
         self.cuda_prover.take_server_prove_ms()
+    }
+
+    /// On the server, which proves the compact shrink under Keccak-256 on
+    /// its device and under the other hashes on its host. It proves under
+    /// its own options, so `_opts` is not used.
+    fn shrink_erased(
+        &self,
+        reduced_proof: ZKMReduceProof<CompressedSC>,
+        strategy: &ErasedShrinkMode,
+        _opts: ZKMProverOpts,
+    ) -> Result<ShrinkProof> {
+        strategy.on_server(&self.cuda_prover, reduced_proof)
     }
 
     fn prove_impl<'a>(

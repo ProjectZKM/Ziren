@@ -111,6 +111,47 @@ fn test_verify_stark() {
     crate::StarkVerifier::verify_proof(&proof, &vk_bytes).expect("Stark proof is invalid");
 }
 
+/// A proof of the shrink mode verifies here against the pinned compact
+/// shrink key, and not with other public inputs or as another strategy's.
+#[test]
+fn test_verify_shrink() {
+    use zkm_prover::{CompactShrink, Keccak256Suite, Sha256Suite};
+    use zkm_sdk::HashSuite;
+
+    let client = ProverClient::cpu();
+    let (pk, vk) = client.setup(HELLO_WORLD_ELF);
+
+    let proof_with_public_values = client
+        .prove(&pk, ZKMStdin::new())
+        .shrink_with::<CompactShrink<Keccak256Suite>>()
+        .run()
+        .unwrap();
+
+    let proof = proof_with_public_values.bytes().expect("the proof has a byte encoding");
+    let public_inputs = proof_with_public_values.public_values.to_vec();
+    let vk_bytes = bincode::serialize(&vk).unwrap();
+
+    crate::ShrinkVerifier::verify(&proof, &public_inputs, &vk_bytes)
+        .expect("Shrink proof is invalid");
+
+    crate::ShrinkVerifier::verify(&proof, &[255, 4, 84], &vk_bytes)
+        .expect_err("verified a shrink proof with other public inputs");
+
+    let mut other: crate::ShrinkProof = bincode::deserialize(&proof).unwrap();
+    other.strategy = Sha256Suite::ID.to_string();
+    crate::ShrinkVerifier::verify(&bincode::serialize(&other).unwrap(), &public_inputs, &vk_bytes)
+        .expect_err("verified a Keccak-256 shrink proof as a SHA-256 one");
+
+    other.strategy = "unknown".to_string();
+    let refused = crate::ShrinkVerifier::verify(
+        &bincode::serialize(&other).unwrap(),
+        &public_inputs,
+        &vk_bytes,
+    )
+    .expect_err("verified a shrink proof of an unknown strategy");
+    assert!(matches!(refused, crate::StarkError::UnknownShrinkStrategy(id) if id == "unknown"));
+}
+
 #[test]
 #[ignore]
 fn test_e2e_verify_groth16() {

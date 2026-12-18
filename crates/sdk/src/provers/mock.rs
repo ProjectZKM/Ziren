@@ -5,8 +5,8 @@ use zkm_core_machine::io::ZKMStdin;
 use zkm_pcs::{shard_level::shard_proof::JaggedShardProof, ShardProof, StarkVerifyingKey};
 
 use crate::{
-    Prover, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues, ZKMProvingKey, ZKMVerificationError,
-    ZKMVerifyingKey,
+    provers::ErasedShrinkMode, Prover, ShrinkProof, ZKMProof, ZKMProofKind,
+    ZKMProofWithPublicValues, ZKMProvingKey, ZKMVerificationError, ZKMVerifyingKey,
 };
 use anyhow::Result;
 use p3_field::{PrimeCharacteristicRing, PrimeField};
@@ -44,6 +44,17 @@ impl Prover<DefaultProverComponents> for MockProver {
 
     fn zkm_prover(&self) -> &ZKMProver {
         &self.prover
+    }
+
+    /// The strategy's proof that proves nothing, whatever the compressed
+    /// proof.
+    fn shrink_erased(
+        &self,
+        _reduced_proof: ZKMReduceProof<zkm_prover::CompressedSC>,
+        strategy: &ErasedShrinkMode,
+        _opts: zkm_pcs::ZKMProverOpts,
+    ) -> Result<ShrinkProof> {
+        Ok(strategy.mock())
     }
 
     fn prove_impl<'a>(
@@ -149,6 +160,9 @@ impl Prover<DefaultProverComponents> for MockProver {
                 ))
             }
             ZKMProofKind::CompressToGroth16 => unreachable!(),
+            ZKMProofKind::Shrink => {
+                anyhow::bail!("the shrink mode names its strategy: `.shrink_with::<T>()`")
+            }
         }
     }
 
