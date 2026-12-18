@@ -27,6 +27,7 @@ neither receipt. Old manifests cannot supply this identity from their summaries;
 needs source-qualified receipts from unchanged AIR before comparing. Such receipts do not
 recheck generated proof bodies. See ../README.md."""
 import hashlib
+import itertools
 import json
 import re
 import sys
@@ -310,7 +311,7 @@ def canonical(text, names):
     return VAR.sub(lambda m: f"{m.group(1)}.⟨{names.get(int(m.group(2)), 'v' + m.group(2))}⟩", text)
 
 
-def source_port_bindings(mod, ports):
+def source_port_bindings(mod, ports, names):
     """Pin source variable identity relative to the *whole* constraint expression.
 
     Number fields on first occurrence in the constraints, not by generated vN or
@@ -337,7 +338,44 @@ def source_port_bindings(mod, ports):
         "constraint_shape": hashlib.sha256(shape_json.encode()).hexdigest(),
         "bindings": {kind: [[label, ids.get(idx)] for label, idx in ports[kind]]
                      for kind in PORT_DEFS},
+        "signatures": {kind: [[label, port_signature(mod, idx, names)] for label, idx in ports[kind]]
+                       for kind in PORT_DEFS},
     }
+
+
+def port_signature(mod, idx, names):
+    """The constraints that mention column `idx`, with that column written `self`
+    and every other column by its base name: what pins the column a port reads,
+    independently of the module's other constraints."""
+    def name(match):
+        other = int(match.group(2))
+        return f"{match.group(1)}.⟨{'self' if other == idx else base(names.get(other, f'v{other}'))}⟩"
+    mentions = [c for c in mod.constraint_lines
+                if any(int(m.group(2)) == idx for m in VAR.finditer(c))]
+    return sorted(hashlib.sha256(squash(VAR.sub(name, c)).encode()).hexdigest()[:12]
+                  for c in mentions)
+
+
+def signature_overlap(a, b):
+    """The number of constraints two signatures share, with multiplicity."""
+    return sum((Counter(a) & Counter(b)).values())
+
+
+def swapped_ports(old_sigs, new_sigs, groups):
+    """Ports of one kind whose columns, within a group sharing a base name, are
+    matched better by a permutation than by the identity: a port swap that a
+    change elsewhere in the constraints keeps the whole-shape check from seeing."""
+    found = []
+    for labels in groups:
+        labels = [l for l in labels if l in old_sigs and l in new_sigs]
+        if len(labels) < 2 or len(labels) > 7:
+            continue
+        identity = sum(signature_overlap(old_sigs[l], new_sigs[l]) for l in labels)
+        best = max(sum(signature_overlap(old_sigs[a], new_sigs[b]) for a, b in zip(labels, perm))
+                   for perm in itertools.permutations(labels))
+        if best > identity:
+            found.append(sorted(labels))
+    return found
 
 
 def summarize(mod):
@@ -405,7 +443,7 @@ def summarize(mod):
         },
         "other_theorems": dict(sorted(mod.other.items())),
         "sections": mod.sections,
-        "port_sources": source_port_bindings(mod, ports),
+        "port_sources": source_port_bindings(mod, ports, col),
     }
     entry["hashes"] = {
         "statement": digest(theorems),
@@ -517,6 +555,18 @@ def compare_module(old, new):
                 if before != after:
                     weak.append(f"{kind[:-1]} {label}: source-constrained field changed: "
                                 f"{before} -> {after} (same alpha-normalized constraints)")
+    elif "signatures" in old_sources and "signatures" in new_sources:
+        for kind in PORT_DEFS:
+            old_sigs = {rename_label(label, renames): sig for label, sig
+                        in old_sources["signatures"][kind]}
+            new_sigs = dict(new_sources["signatures"][kind])
+            groups = {}
+            for entry in new[kind]:
+                label, column = split_port(entry)
+                groups.setdefault(column, []).append(label)
+            for labels in swapped_ports(old_sigs, new_sigs, groups.values()):
+                weak.append(f"{kind} {', '.join(labels)}: the constraints on their columns "
+                            f"match a swapped assignment better than the current one")
     for kind, bad in (("inputs", "gained"), ("outputs", "lost"), ("assumed", "gained")):
         oports = dict(split_port(rename_label(p, renames)) for p in old[kind])
         nports = dict(split_port(p) for p in new[kind])
