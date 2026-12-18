@@ -88,7 +88,7 @@ mod tests {
 
     #[test]
     fn extra_cycles_are_byte_checked_on_an_honest_row() {
-        let row = syscall_row(SyscallCode::SHA_EXTEND, 100, 0);
+        let row = syscall_row(SyscallCode::SHA_EXTEND, 0x1_0000, 0);
         let cols: &SyscallInstrColumns<F> = row.as_slice().borrow();
         assert_eq!(cols.num_extra_cycles, F::from_u32(48));
         assert!(holds(&row));
