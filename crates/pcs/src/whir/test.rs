@@ -451,16 +451,22 @@ fn stacked_roundtrip_verifies() {
     let commitments = vec![round_a.commitment.clone(), round_b.commitment.clone()];
 
     let mut v_chal = build_challenger();
-    assert_eq!(
-        verifier.verify_trusted_evaluation(
-            &commitments,
-            &[3, 2],
-            &stack_point,
-            &proof,
-            &mut v_chal
-        ),
-        Ok(())
-    );
+    let (verified, query_indices) = crate::whir::export::with_query_indices(|| {
+        verifier.verify_trusted_evaluation(&commitments, &[3, 2], &stack_point, &proof, &mut v_chal)
+    });
+    assert_eq!(verified, Ok(()));
+
+    // One list per query round, as long as the round's queries. The first
+    // round's indices lie in the domain of the committed stripes.
+    let queries: Vec<usize> = cfg.round_parameters[..num_rounds - 1]
+        .iter()
+        .map(|round| round.num_queries)
+        .chain([cfg.final_queries])
+        .collect();
+    assert_eq!(query_indices.len(), proof.whir_proof.round_query_openings.len());
+    assert_eq!(query_indices.iter().map(Vec::len).collect::<Vec<_>>(), queries);
+    let first_domain = 1usize << (lsh - ff + cfg.starting_log_inv_rate);
+    assert!(query_indices[0].iter().all(|&index| index < first_domain));
 
     for (d, evals) in [&round_a, &round_b].iter().zip(&proof.batch_evaluations) {
         for (s, &e) in d.stripes.iter().zip(evals) {

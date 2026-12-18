@@ -30,6 +30,7 @@ use p3_matrix::Matrix;
 
 use crate::whir::config::WhirConfig;
 use crate::whir::error::WhirVerifierError;
+use crate::whir::export::note_query_indices;
 use crate::whir::merkle::{LeafOpening, MerkleOpening};
 use crate::whir::mle::Mle;
 use crate::whir::monomial::{map_to_pow_lsb, mono_eval_lsb};
@@ -1062,7 +1063,7 @@ where
             let indices: Vec<usize> = (0..round_cfg.num_queries)
                 .map(|_| challenger.sample_bits(prev_domain_log) & mask)
                 .collect();
-            super::export::note_query_indices(&indices);
+            note_query_indices(&indices);
 
             let openings =
                 whir.round_query_openings.get(r).ok_or_else(|| shape("round query openings"))?;
@@ -1169,10 +1170,10 @@ where
         let g_final = EF::two_adic_generator(prev_domain_log);
         let last_ff = *folds.last().unwrap();
         let last_randomness = &all_fr[all_fr.len() - last_ff..];
-        super::export::note_query_indices(&[]);
+        let mut final_indices = Vec::with_capacity(self.config.final_queries);
         for q in 0..self.config.final_queries {
             let idx = challenger.sample_bits(prev_domain_log) & final_mask;
-            super::export::note_query_index(idx);
+            final_indices.push(idx);
             let virt_leaf: Vec<EF> = if prev_round0 {
                 let mut virt_leaf = alloc::vec![EF::ZERO; 1usize << last_ff];
                 for (ri, commitment) in commitments.iter().enumerate() {
@@ -1233,6 +1234,7 @@ where
                 return Err(WhirVerifierError::TerminalMismatch);
             }
         }
+        note_query_indices(&final_indices);
 
         let final_mle = Mle::from_row_major(RowMajorMatrix::new(whir.final_poly.clone(), 1));
         let mut total = EF::ZERO;
