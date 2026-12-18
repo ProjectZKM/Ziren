@@ -94,7 +94,7 @@ jobs:
           # cannot hide the rest: each rc is recorded and the step fails at the
           # end with every failing package named.
           FAILED=""
-          for pkg in zkm-core-executor zkm-curves zkm-derive zkm-primitives \
+          for pkg in zkm-core-executor zkm-cuda zkm-curves zkm-derive zkm-primitives \
             zkm-prover zkm-recursion-circuit zkm-recursion-compiler \
             zkm-recursion-core zkm-recursion-gnark-ffi zkm-pcs zkm-zkvm zkm-lib; do
               cargo test -r -p $pkg || FAILED="$FAILED $pkg"

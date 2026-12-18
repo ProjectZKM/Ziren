@@ -30,6 +30,10 @@ message SetupResponse {
 
 message ProveCoreRequest {
     bytes data = 1;
+    // Set when `data` is a KeyedProveCoreRequestPayload: the id
+    // (zkm_cuda::proving_key_id) of a proving key the server already holds.
+    // A server without that key answers not_found.
+    bytes key = 2;
 }
 
 message ProveCoreResponse {
@@ -38,6 +42,9 @@ message ProveCoreResponse {
     // counting the request waiting for the prover.  Absent (0) from servers
     // that predate the field, in which case the caller times the call.
     uint64 prove_ms = 2;
+    // The server holds the request's proving key and takes keyed requests
+    // for it from now on.  False from servers that predate the field.
+    bool keyed = 3;
 }
 
 message CompressRequest {
