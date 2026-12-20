@@ -5,4 +5,4 @@ edition = "2021"
 publish = false
 
 [dependencies]
-zkm-zkvm = { path = "../../../../crates/zkvm/entrypoint", features = ["imm-wrap-vk"] }
+zkm-zkvm = { path = "../../../../crates/zkvm/entrypoint", features = ["blake3-public-values"] }

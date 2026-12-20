@@ -32,6 +32,8 @@
 use core::borrow::{Borrow, BorrowMut};
 use core::mem::size_of;
 
+#[cfg(target_os = "zkvm")]
+use itertools::Itertools;
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::{Field, PrimeCharacteristicRing, PrimeField32};
 use p3_matrix::dense::RowMajorMatrix;

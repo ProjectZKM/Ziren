@@ -7060,6 +7060,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "bincode",
+ "blake3",
  "cfg-if",
  "dirs",
  "flate2",
@@ -7099,6 +7100,7 @@ dependencies = [
  "zkm-primitives",
  "zkm-prover",
  "zkm-recursion-core",
+ "zkm-verifier",
 ]
 
 [[package]]
@@ -7131,8 +7133,6 @@ dependencies = [
  "substrate-bn",
  "test-artifacts",
  "thiserror 2.0.18",
- "zkm-core-executor",
- "zkm-core-machine",
  "zkm-pcs",
  "zkm-primitives",
  "zkm-prover",

@@ -6,6 +6,7 @@
 pub mod binary_tree;
 pub mod components;
 pub mod shapes;
+pub mod shrink_backend;
 pub mod types;
 pub mod verify;
 pub mod word_tree;

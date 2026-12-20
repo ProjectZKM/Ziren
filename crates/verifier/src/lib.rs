@@ -54,7 +54,7 @@ pub use groth16::Groth16Verifier;
 mod groth16;
 
 pub use stark::error::StarkError;
-pub use stark::StarkVerifier;
+pub use stark::{decode_vk_hash_koalabear, decode_vk_hash_packed_koalabear, StarkVerifier};
 mod stark;
 
 #[cfg(feature = "ark")]

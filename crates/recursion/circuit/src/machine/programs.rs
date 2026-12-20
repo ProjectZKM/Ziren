@@ -259,6 +259,145 @@ where
     )
 }
 
+/// Canonical 48-felt BLAKE3 statement digest committed by the Poseidon2 → Blake3
+/// bridge shrink and re-verified inside the binary/narrow stage:
+/// `blake3_30bit(application_key[8] || recursion_root[8] || committed_value_digest_bytes[32])`.
+pub fn blake3_statement_digest_host(
+    application_key: &[KoalaBear; 8],
+    recursion_root: &[KoalaBear; 8],
+    public_values_digest: &[u8; 32],
+) -> [KoalaBear; 8] {
+    use p3_field::{PrimeCharacteristicRing, PrimeField32};
+    use p3_symmetric::CryptographicHasher;
+    let mut bytes = Vec::with_capacity(48 * 4);
+    for v in application_key.iter().chain(recursion_root.iter()) {
+        bytes.extend_from_slice(&v.as_canonical_u32().to_le_bytes());
+    }
+    for &b in public_values_digest {
+        bytes.extend_from_slice(&u32::from(b).to_le_bytes());
+    }
+    let out: [u8; 32] = p3_blake3::Blake3.hash_iter(bytes);
+    core::array::from_fn(|i| {
+        let w = u32::from_le_bytes([out[4 * i], out[4 * i + 1], out[4 * i + 2], out[4 * i + 3]]);
+        KoalaBear::from_u32(w & ((1 << zkm_pcs::kb31_blake3::ROOT_WORD_BITS) - 1))
+    })
+}
+
+/// Stage A bridge shrink program: verifies one Poseidon2 compressed proof (using Poseidon2
+/// for the child proof and its recursion PV digest), checks completeness/exit-code, and commits
+/// the pure-BLAKE3 statement digest over `(application_key || recursion_root || committed_value_digest)`
+/// so the downstream binary stage needs zero Poseidon2 instructions.
+pub fn build_blake3_statement_shrink_program<A>(
+    machine: &StarkMachine<KoalaBearPoseidon2Compress, A>,
+    input: &ZKMWrapWitnessValues<KoalaBearPoseidon2Compress>,
+    max_log_row_count: usize,
+    value_assertions: bool,
+) -> RecursionProgram<KoalaBear>
+where
+    A: MachineAir<KoalaBear>
+        + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>>,
+{
+    use crate::KoalaBearFriParametersVariable;
+    use p3_field::PrimeCharacteristicRing;
+
+    let mut builder = Builder::<InnerConfig>::new(RecursionProgramType::Shrink);
+    let input_var = input.read(&mut builder);
+    let mut inner = super::wrap::verify_wrap_jagged_uncommitted::<
+        InnerConfig,
+        KoalaBearPoseidon2Compress,
+        A,
+    >(
+        &mut builder,
+        input_var,
+        machine,
+        value_assertions,
+        max_log_row_count,
+        crate::machine::compress::PublicValuesOutputDigest::Reduce,
+    );
+
+    builder.assert_felt_eq(inner.contains_execution_shard, KoalaBear::ONE);
+    builder.assert_felt_eq(inner.exit_code, KoalaBear::ZERO);
+
+    let mut felts = Vec::with_capacity(48);
+    felts.extend_from_slice(&inner.zkm_vk_digest);
+    felts.extend_from_slice(&inner.vk_root);
+    for word in &inner.committed_value_digest {
+        felts.extend_from_slice(&word.0);
+    }
+    let digest_limbs = crate::blake3_circuit::hash_felts(&mut builder, &felts);
+    inner.digest = crate::blake3_circuit::root_felts(&mut builder, &digest_limbs);
+
+    KoalaBearPoseidon2Compress::commit_recursion_public_values(&mut builder, inner);
+
+    let operations = builder.into_operations();
+    let mut compiler = AsmCompiler::<InnerConfig>::default();
+    compiler.compile(operations)
+}
+
+/// Stage B binary-stage bridge program: verifies one `KoalaBearBlake3` bridge shrink proof,
+/// pins its shrink VK as a compile-time constant, carries the BLAKE3 statement digest directly
+/// to `RecursionMachine`'s `PublicValuesAir`, and emits zero Poseidon2 instructions.
+pub fn build_binary_shrink_bridge_program<A>(
+    machine: &StarkMachine<zkm_pcs::KoalaBearBlake3, A>,
+    input: &ZKMWrapWitnessValues<zkm_pcs::KoalaBearBlake3>,
+    max_log_row_count: usize,
+) -> RecursionProgram<KoalaBear>
+where
+    A: MachineAir<KoalaBear>
+        + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, InnerConfig>>,
+{
+    use crate::{hash::FieldHasherVariable, KoalaBearFriParametersVariable};
+
+    let (vk, _) = input.vks_and_proofs.first().expect("the binary bridge verifies one proof");
+    let pinned = crate::blake3_circuit::vk_digest(vk);
+
+    let mut builder = Builder::<InnerConfig>::new(RecursionProgramType::Shrink);
+    let input_var = input.read(&mut builder);
+    let expected = <zkm_pcs::KoalaBearBlake3 as FieldHasherVariable<InnerConfig>>::const_digest(
+        &mut builder,
+        pinned,
+    );
+    let super::wrap::ZKMWrapWitnessVariable {
+        vks_and_proofs,
+        chip_heights_per_input,
+        vk_merkle_data: _,
+    } = input_var;
+    let [(vk_var, proof_tuple)] = vks_and_proofs
+        .try_into()
+        .ok()
+        .expect("the binary bridge verifies one proof");
+    let actual = vk_var.hash(&mut builder);
+    <zkm_pcs::KoalaBearBlake3 as FieldHasherVariable<InnerConfig>>::assert_digest_eq(
+        &mut builder,
+        actual,
+        expected,
+    );
+
+    let inner = super::wrap::verify_wrap_jagged_core_uncommitted::<
+        InnerConfig,
+        zkm_pcs::KoalaBearBlake3,
+        A,
+    >(
+        &mut builder,
+        vk_var,
+        proof_tuple,
+        chip_heights_per_input,
+        machine,
+        max_log_row_count,
+        crate::machine::compress::PublicValuesOutputDigest::Carried,
+        None,
+        None,
+    );
+    <zkm_pcs::KoalaBearBlake3 as KoalaBearFriParametersVariable<InnerConfig>>::commit_recursion_public_values(
+        &mut builder,
+        inner,
+    );
+
+    let operations = builder.into_operations();
+    let mut compiler = AsmCompiler::<InnerConfig>::default();
+    compiler.compile(operations)
+}
+
 /// Build a wrap program for any inner-field ring: the terminal stage of
 /// that ring's proof chain.
 pub fn build_wrap_program_for<SC, A>(

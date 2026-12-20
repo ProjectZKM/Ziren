@@ -55,6 +55,8 @@ num-bigint = "0.5.1"
 serde_json = "1.0.140"
 
 [dev-dependencies]
+zkm-verifier = { path = "../verifier", features = ["dummy-vk-map"] }
+blake3.workspace = true
 test-artifacts = { workspace = true }
 
 [features]

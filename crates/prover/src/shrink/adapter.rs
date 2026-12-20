@@ -96,4 +96,36 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
             .map_err(BinaryAdapterError::Backend)?;
         Ok(output)
     }
+
+    /// Same as [`Self::adapt_shrink_binary`], but explicitly binds the full 256-bit BLAKE3
+    /// public-values digest (`public_values.hash_blake3()`), independent of `ZKM_IMM_WRAP_VK`.
+    pub fn adapt_shrink_binary_blake3<T, B>(
+        &self,
+        proof: &ZKMReduceProof<CompactShrink<T::Suite>>,
+        application_vk: &ZKMVerifyingKey,
+        trusted: &ShrinkVerifierData<T::Suite>,
+        public_values: &ZKMPublicValues,
+        backend: &B,
+        trusted_binary: &B::VerifierData,
+    ) -> Result<B::Proof, BinaryAdapterError<T::Suite, B::Error>>
+    where
+        T: CompactShrinkStrategy,
+        B: BinaryAdapterBackend<T::Suite>,
+    {
+        use p3_field::PrimeField32;
+        self.verify_shrink_blake3::<T>(proof, application_vk, trusted, public_values)
+            .map_err(BinaryAdapterError::Input)?;
+        let statement = ShrinkStatement {
+            application_key: application_vk.hash_koalabear().map(|x| x.as_canonical_u32()),
+            recursion_root: self.recursion_vk_root.map(|x| x.as_canonical_u32()),
+            public_values_digest: public_values.hash_blake3(),
+            shrink_key_id: *trusted.id(),
+        };
+        let input = VerifiedShrink { proof, verifier: trusted, statement };
+        let output = backend.prove(&input).map_err(BinaryAdapterError::Backend)?;
+        backend
+            .verify(&output, trusted_binary, &input.statement)
+            .map_err(BinaryAdapterError::Backend)?;
+        Ok(output)
+    }
 }

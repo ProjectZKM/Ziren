@@ -87,10 +87,10 @@ pub mod koala_bear_poseidon2 {
         let hash = MyHash::new(perm.clone());
         let compress = MyCompress::new(perm.clone());
         let challenge_mmcs = ChallengeMmcs::new(ValMmcs::new(hash, compress, 0));
-        let num_queries = match std::env::var("FRI_QUERIES") {
-            Ok(value) => value.parse().unwrap(),
-            Err(_) => 84,
-        };
+        let num_queries = std::env::var("FRI_QUERIES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(84);
         FriParameters {
             log_blowup: 1,
             log_final_poly_len: 0,
@@ -110,10 +110,10 @@ pub mod koala_bear_poseidon2 {
         let hash = MyHash::new(perm.clone());
         let compress = MyCompress::new(perm.clone());
         let challenge_mmcs = ChallengeMmcs::new(ValMmcs::new(hash, compress, 0));
-        let num_queries = match std::env::var("FRI_QUERIES") {
-            Ok(value) => value.parse().unwrap(),
-            Err(_) => 42,
-        };
+        let num_queries = std::env::var("FRI_QUERIES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(42);
         FriParameters {
             log_blowup: 2,
             log_final_poly_len: 0,
@@ -133,10 +133,10 @@ pub mod koala_bear_poseidon2 {
         let hash = MyHash::new(perm.clone());
         let compress = MyCompress::new(perm.clone());
         let challenge_mmcs = ChallengeMmcs::new(ValMmcs::new(hash, compress, 0));
-        let num_queries = match std::env::var("FRI_QUERIES") {
-            Ok(value) => value.parse().unwrap(),
-            Err(_) => 28,
-        };
+        let num_queries = std::env::var("FRI_QUERIES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .unwrap_or(28);
         FriParameters {
             log_blowup: 3,
             log_final_poly_len: 0,

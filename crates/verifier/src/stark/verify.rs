@@ -2,6 +2,8 @@ extern crate alloc;
 
 use alloc::collections::BTreeMap;
 use alloc::fmt::Debug;
+use alloc::vec;
+use alloc::vec::Vec;
 use core::borrow::Borrow;
 use core::iter::repeat;
 use itertools::Itertools;
@@ -10,13 +12,14 @@ use once_cell::sync::Lazy;
 use p3_field::{Field, PrimeCharacteristicRing};
 use p3_koala_bear::KoalaBear;
 use p3_symmetric::{CryptographicHasher, Permutation};
-use p3_util::reverse_slice_index_bits;
+use p3_util::{log2_strict_usize, reverse_slice_index_bits};
+#[cfg(feature = "parallel")]
 use rayon::iter::IndexedParallelIterator;
+#[cfg(feature = "parallel")]
 use rayon::iter::ParallelIterator;
+#[cfg(feature = "parallel")]
 use rayon::slice::ParallelSlice;
 use serde::{Deserialize, Serialize};
-use zkm_core_executor::ZKMReduceProof;
-use zkm_core_machine::utils::log2_strict_usize;
 use zkm_pcs::{
     inner_perm, koala_bear_poseidon2::MyHash as InnerHash, MachineProof, MachineVerificationError,
     StarkGenericConfig, DIGEST_SIZE,
@@ -24,7 +27,7 @@ use zkm_pcs::{
 use zkm_recursion_core::air::{RecursionPublicValues, NUM_PV_ELMS_TO_HASH};
 use zkm_recursion_core::machine::RecursionAir;
 
-use super::{CompressedSC, HashableKey, ZKMVerifyingKey};
+use super::{CompressedSC, HashableKey, ZKMReduceProof, ZKMVerifyingKey};
 
 const COMPRESS_DEGREE: usize = 3;
 pub type CompressAir<F> = RecursionAir<F, COMPRESS_DEGREE>;
@@ -46,10 +49,13 @@ pub static VK_MAP: Lazy<&'static [u8]> = Lazy::new(|| {
     }
 });
 
-pub(crate) fn verify_stark_compressed_proof(
-    vk: &ZKMVerifyingKey,
-    proof: &ZKMReduceProof<CompressedSC>,
-) -> Result<(), MachineVerificationError<CompressedSC>> {
+struct NativeVkState {
+    #[cfg(not(feature = "dummy-vk-map"))]
+    allowed_vk_map: BTreeMap<[KoalaBear; DIGEST_SIZE], usize>,
+    recursion_vk_root: [KoalaBear; DIGEST_SIZE],
+}
+
+static NATIVE_VK_STATE: Lazy<NativeVkState> = Lazy::new(|| {
     let allowed_vk_map: BTreeMap<[KoalaBear; DIGEST_SIZE], usize> =
         bincode::deserialize(&VK_MAP).unwrap();
     let mut leaves: Vec<[KoalaBear; DIGEST_SIZE]> = allowed_vk_map.keys().copied().collect();
@@ -59,15 +65,22 @@ pub(crate) fn verify_stark_compressed_proof(
     );
     leaves.resize(1 << VK_MERKLE_TREE_HEIGHT, [KoalaBear::ZERO; DIGEST_SIZE]);
     let (recursion_vk_root, _merkle_tree) = MerkleTree::<KoalaBear, CompressedSC>::commit(leaves);
-
-    let compress_machine = CompressAir::compress_machine(CompressedSC::default());
-
-    let ZKMReduceProof { vk: compress_vk, proof } = proof;
-
-    #[cfg(not(feature = "dummy-vk-map"))]
-    if !allowed_vk_map.contains_key(&compress_vk.hash_koalabear()) {
-        return Err(MachineVerificationError::InvalidVerificationKey);
+    NativeVkState {
+        #[cfg(not(feature = "dummy-vk-map"))]
+        allowed_vk_map,
+        recursion_vk_root,
     }
+});
+
+/// Lightweight compressed STARK verification reusing Ziren's native compress machine,
+/// recursion public-value digest, completion flag, and application VK digest checks,
+/// without loading `vk_map.bin` or rebuilding the recursion VK Merkle tree.
+pub(crate) fn verify_stark_compressed_proof_lightweight(
+    expected_vkey_hash: [KoalaBear; DIGEST_SIZE],
+    proof: &ZKMReduceProof<CompressedSC>,
+) -> Result<(), MachineVerificationError<CompressedSC>> {
+    let compress_machine = CompressAir::compress_machine(CompressedSC::default());
+    let ZKMReduceProof { vk: compress_vk, proof } = proof;
 
     if proof.public_values.len() != zkm_recursion_core::air::RECURSIVE_PROOF_NUM_PV_ELTS {
         return Err(MachineVerificationError::InvalidPublicValues(
@@ -81,16 +94,11 @@ pub(crate) fn verify_stark_compressed_proof(
         ));
     }
 
-    if public_values.vk_root != recursion_vk_root {
-        return Err(MachineVerificationError::InvalidPublicValues("vk_root mismatch"));
-    }
-
     if public_values.is_complete != KoalaBear::ONE {
         return Err(MachineVerificationError::InvalidPublicValues("is_complete is not 1"));
     }
 
-    let vkey_hash = vk.vk.hash_koalabear();
-    if public_values.zkm_vk_digest != vkey_hash {
+    if public_values.zkm_vk_digest != expected_vkey_hash {
         return Err(MachineVerificationError::InvalidPublicValues("Ziren vk hash mismatch"));
     }
 
@@ -99,6 +107,30 @@ pub(crate) fn verify_stark_compressed_proof(
     compress_machine.verify(compress_vk, &machine_proof, &mut challenger)?;
 
     Ok(())
+}
+
+pub(crate) fn verify_stark_compressed_proof(
+    vk: &ZKMVerifyingKey,
+    proof: &ZKMReduceProof<CompressedSC>,
+) -> Result<(), MachineVerificationError<CompressedSC>> {
+    let state = &*NATIVE_VK_STATE;
+
+    #[cfg(not(feature = "dummy-vk-map"))]
+    if !state.allowed_vk_map.contains_key(&proof.vk.hash_koalabear()) {
+        return Err(MachineVerificationError::InvalidVerificationKey);
+    }
+
+    if proof.proof.public_values.len() != zkm_recursion_core::air::RECURSIVE_PROOF_NUM_PV_ELTS {
+        return Err(MachineVerificationError::InvalidPublicValues(
+            "recursion public values have the wrong length",
+        ));
+    }
+    let public_values: &RecursionPublicValues<_> = proof.proof.public_values.as_slice().borrow();
+    if public_values.vk_root != state.recursion_vk_root {
+        return Err(MachineVerificationError::InvalidPublicValues("vk_root mismatch"));
+    }
+
+    verify_stark_compressed_proof_lightweight(vk.vk.hash_koalabear(), proof)
 }
 
 /// Check if the digest of the public values is correct.
@@ -174,14 +206,26 @@ impl<F: Field, HV: FieldHasher<F>> MerkleTree<F, HV> {
         digest_layers.extend(last_layer.iter());
 
         for _ in 0..height - 1 {
-            let mut next_layer = Vec::with_capacity(last_layer.len() / 2);
-            last_layer
-                .par_chunks_exact(2)
+            #[cfg(feature = "parallel")]
+            let next_layer = {
+                let mut next = Vec::with_capacity(last_layer.len() / 2);
+                last_layer
+                    .par_chunks_exact(2)
+                    .map(|chunk| {
+                        let [left, right] = chunk.try_into().unwrap();
+                        HV::constant_compress([left, right])
+                    })
+                    .collect_into_vec(&mut next);
+                next
+            };
+            #[cfg(not(feature = "parallel"))]
+            let next_layer: Vec<HV::Digest> = last_layer
+                .chunks_exact(2)
                 .map(|chunk| {
                     let [left, right] = chunk.try_into().unwrap();
                     HV::constant_compress([left, right])
                 })
-                .collect_into_vec(&mut next_layer);
+                .collect();
             digest_layers.extend(next_layer.iter());
 
             last_layer = next_layer;

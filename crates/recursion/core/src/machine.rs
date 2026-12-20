@@ -129,6 +129,32 @@ impl<F: PrimeField32 + QuinticTrinomialExtendable, const DEGREE: usize> Recursio
             .with_max_log_row_count(RECURSION_MAX_LOG_ROW_COUNT)
     }
 
+    /// Compact degree-`DEGREE` shrink machine extended with the BLAKE3 recursion chips
+    /// (`Blake3Compress`, `FeltLimbs`, `Byte`), used by the Poseidon2 → BLAKE3 bridge shrink
+    /// so it verifies a Poseidon2 child proof and commits a pure-BLAKE3 statement digest
+    /// without `CompressAir`'s wide degree-3 tables or oversized recursion area pins.
+    pub fn blake3_shrink_machine<SC: StarkGenericConfig<Val = F>>(
+        config: SC,
+    ) -> StarkMachine<SC, Self> {
+        let chips = [
+            RecursionAir::MemoryConst(MemoryConstChip::default()),
+            RecursionAir::MemoryVar(MemoryVarChip::default()),
+            RecursionAir::BaseAlu(BaseAluChip),
+            RecursionAir::ExtAlu(ExtAluChip),
+            RecursionAir::Poseidon2Wide(Poseidon2WideChip::<DEGREE>),
+            RecursionAir::Blake3Compress(Blake3CompressChip),
+            RecursionAir::FeltLimbs(FeltLimbsChip),
+            RecursionAir::Byte(ByteChip),
+            RecursionAir::Select(SelectChip),
+            RecursionAir::PublicValues(PublicValuesChip),
+        ]
+        .map(Chip::new)
+        .into_iter()
+        .collect::<Vec<_>>();
+        StarkMachine::new(config, chips, PROOF_MAX_NUM_PVS)
+            .with_max_log_row_count(RECURSION_MAX_LOG_ROW_COUNT)
+    }
+
     /// A machine with dynamic chip sizes that includes the skinny variant of the Poseidon2 chip.
     ///
     /// This machine assumes that the `shrink` stage has a fixed shape, so there is no need to

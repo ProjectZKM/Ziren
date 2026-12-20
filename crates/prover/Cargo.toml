@@ -49,9 +49,9 @@ p3-multi-stark = { workspace = true, optional = true }
 zkm-recursion-r1cs = { workspace = true, optional = true }
 p3-word = { workspace = true, optional = true }
 p3-blake3 = { workspace = true, optional = true }
+p3-binary-field = { workspace = true, optional = true }
 
 [dev-dependencies]
-p3-binary-field = { workspace = true }
 postcard = { version = "1.0", default-features = false, features = ["alloc"] }
 test-artifacts = { workspace = true }
 serial_test = "3.1.1"
@@ -112,6 +112,10 @@ path = "scripts/prove_dump.rs"
 name = "dump_binary_tape"
 required-features = ["binary"]
 
+[[test]]
+name = "migration_shrink_binary"
+required-features = ["binary"]
+
 [features]
 binary = [
     "dep:zkm-binary-recursion",
@@ -120,6 +124,7 @@ binary = [
     "dep:zkm-recursion-r1cs",
     "dep:p3-word",
     "dep:p3-blake3",
+    "dep:p3-binary-field",
 ]
 zk = ["zkm-pcs/zk", "zkm-recursion-circuit/zk"]
 default = ["native-gnark", "binary"]

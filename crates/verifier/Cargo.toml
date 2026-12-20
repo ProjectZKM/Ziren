@@ -17,7 +17,7 @@ thiserror = { version = "2", default-features = false }
 hex = { version = "0.4.3", default-features = false, features = ["alloc"] }
 lazy_static = { version = "1.5.0", default-features = false }
 bincode = "1.3.3"
-rayon = "1.10.0"
+rayon = { version = "1.10.0", optional = true }
 strum_macros = "0.26.4"
 once_cell = "1.21.3"
 
@@ -36,8 +36,6 @@ p3-koala-bear.workspace = true
 p3-symmetric.workspace = true
 p3-util.workspace = true
 serde = { workspace = true, features = ["derive", "rc"] }
-zkm-core-executor.workspace = true
-zkm-core-machine.workspace = true
 zkm-primitives.workspace = true
 zkm-recursion-core.workspace = true
 zkm-pcs.workspace = true
@@ -51,8 +49,9 @@ num-bigint = "0.5.1"
 num-traits = "0.2.19"
 
 [features]
-default = ["std"]
+default = ["std", "parallel"]
 std = ["thiserror/std"]
+parallel = ["dep:rayon"]
 ark = ["ark-bn254", "ark-serialize", "ark-ff", "ark-groth16", "ark-ec", "dep-sdk"]
 dep-sdk = ["dep:zkm-sdk"]
 dummy-vk-map = []

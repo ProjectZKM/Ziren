@@ -196,4 +196,71 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
         }
         Ok(())
     }
+
+    /// Authenticate the shrink key, application key, recursion root and full
+    /// 256-bit BLAKE3 public-values digest (`public_values.hash_blake3()`),
+    /// independent of legacy `ZKM_IMM_WRAP_VK` settings.
+    pub fn verify_shrink_blake3<T: CompactShrinkStrategy>(
+        &self,
+        proof: &ZKMReduceProof<CompactShrink<T::Suite>>,
+        application_vk: &ZKMVerifyingKey,
+        trusted: &ShrinkVerifierData<T::Suite>,
+        public_values: &ZKMPublicValues,
+    ) -> Result<(), MachineVerificationError<CompactShrink<T::Suite>>> {
+        use crate::HashableKey;
+        use zkm_pcs::shard_level::shard_proof::EvaluationProof;
+        if zkm_pcs::shrink::shrink_key_digest(&proof.vk) != *trusted.id() {
+            return Err(MachineVerificationError::InvalidVerificationKey);
+        }
+        if proof.proof.public_values.len() != zkm_recursion_core::air::RECURSIVE_PROOF_NUM_PV_ELTS {
+            return Err(MachineVerificationError::InvalidPublicValues(
+                "shrink public-value length",
+            ));
+        }
+        let bytes = match &proof.proof.jagged_shard_proof.evaluation_proof {
+            EvaluationProof::Bytes(bytes) => bytes,
+            _ => return Err(MachineVerificationError::InvalidPublicValues("shrink WHIR opening")),
+        };
+        let bundle = zkm_pcs::jagged_pcs::jagged::JaggedPcsProofGeneric::<
+            zkm_pcs::shrink::CompactMmcs<T::Suite>,
+        >::from_bytes_for_verification(bytes)
+        .ok_or(MachineVerificationError::InvalidPublicValues("shrink WHIR encoding"))?;
+        if bundle.commit.original_commitment.roots().len() != 1 {
+            return Err(MachineVerificationError::InvalidPublicValues(
+                "shrink requires single-root cap",
+            ));
+        }
+        let prover = compact_shrink_prover::<T::Suite>(trusted.vk());
+        let mut challenger = prover.machine().config().challenger();
+        prover.machine().verify(
+            trusted.vk(),
+            &MachineProof::from_shards(vec![proof.proof.clone()]),
+            &mut challenger,
+        )?;
+        let root: &RootPublicValues<_> = proof.proof.public_values.as_slice().borrow();
+        let pv: &RecursionPublicValues<_> = proof.proof.public_values.as_slice().borrow();
+        if !is_root_public_values_valid(self.compress_prover.machine().config(), root)
+            || pv.vk_root != self.recursion_vk_root
+            || pv.zkm_vk_digest != application_vk.hash_koalabear()
+            || pv.is_complete != KoalaBear::ONE
+            || pv.contains_execution_shard != KoalaBear::ONE
+            || pv.exit_code != KoalaBear::ZERO
+        {
+            return Err(MachineVerificationError::InvalidPublicValues(
+                "shrink application binding",
+            ));
+        }
+        if pv
+            .committed_value_digest
+            .iter()
+            .flat_map(|w| w.0.iter())
+            .zip(public_values.hash_blake3())
+            .any(|(value, byte)| value.as_canonical_u32() != u32::from(byte))
+        {
+            return Err(MachineVerificationError::InvalidPublicValues(
+                "public values BLAKE3 digest mismatch",
+            ));
+        }
+        Ok(())
+    }
 }

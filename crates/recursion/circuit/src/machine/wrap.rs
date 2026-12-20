@@ -19,6 +19,7 @@ use zkm_pcs::{
 };
 use zkm_recursion_compiler::ir::{Builder, Felt};
 use zkm_recursion_core::stark::zkm_imm_wrap_vk_mode;
+use zkm_recursion_core::air::RecursionPublicValues;
 use zkm_recursion_core::DIGEST_SIZE;
 
 use crate::{
@@ -610,6 +611,376 @@ pub fn verify_wrap_jagged_core_with<C, SC, A>(
     }
 
     let _zero: Felt<_> = builder.eval(C::F::ZERO);
+}
+
+/// Same as [`verify_wrap_jagged`], but returns the verified [`RecursionPublicValues`] before
+/// committing so callers (e.g. the BLAKE3 statement bridge) can compute a custom output digest
+/// and commit directly without consulting legacy `ZKM_IMM_WRAP_VK` mode.
+pub fn verify_wrap_jagged_uncommitted<C, SC, A>(
+    builder: &mut Builder<C>,
+    input: ZKMWrapWitnessVariable<C, SC>,
+    machine: &zkm_pcs::StarkMachine<SC, A>,
+    value_assertions: bool,
+    max_log_row_count: usize,
+    output_digest_kind: PublicValuesOutputDigest,
+) -> RecursionPublicValues<Felt<C::F>>
+where
+    SC: KoalaBearFriParametersVariable<C, Val = InnerVal>
+        + FieldHasherVariable<C>
+        + crate::hash::FieldHasher<p3_koala_bear::KoalaBear>,
+    <SC as FieldHasherVariable<C>>::DigestVariable: IntoIterator<Item = Felt<C::F>>,
+    SC::FriChallengerVariable: crate::challenger::FieldChallengerVariable<C, C::Bit>,
+    C: CircuitConfig<F = InnerVal, EF = InnerChallenge>,
+    A: MachineAir<SC::Val>
+        + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, C>>,
+{
+    let ZKMWrapWitnessVariable { vks_and_proofs, chip_heights_per_input, vk_merkle_data } = input;
+    let vk_root = vk_merkle_data.root;
+    let vk_hashes: Vec<_> = vks_and_proofs.iter().map(|(vk, _)| vk.hash(builder)).collect();
+    ZKMMerkleProofVerifier::verify(builder, vk_hashes, vk_merkle_data, value_assertions);
+
+    let vk_root = (!matches!(output_digest_kind, PublicValuesOutputDigest::Carried))
+        .then(|| SC::digest_public_felts(builder, &vk_root));
+    let [(vk_legacy, proof_tuple)] = vks_and_proofs.try_into().ok().unwrap();
+    verify_wrap_jagged_core_uncommitted::<C, SC, A>(
+        builder,
+        vk_legacy,
+        proof_tuple,
+        chip_heights_per_input,
+        machine,
+        max_log_row_count,
+        output_digest_kind,
+        vk_root,
+        None,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn verify_wrap_jagged_core_uncommitted<C, SC, A>(
+    builder: &mut Builder<C>,
+    vk_legacy: VerifyingKeyVariable<C, SC>,
+    proof_tuple: (
+        [Felt<C::F>; 8],
+        Vec<Felt<C::F>>,
+        zkm_pcs::shard_level::types::LogupGkrProof<
+            Felt<C::F>,
+            zkm_recursion_compiler::ir::Ext<C::F, C::EF>,
+        >,
+        zkm_pcs::shard_level::types::PartialSumcheckProof<
+            zkm_recursion_compiler::ir::Ext<C::F, C::EF>,
+        >,
+        crate::shard_level_witness::LiftedEvalProof<C>,
+        crate::chip_opened_values::JaggedShardOpenedValuesVariable<C>,
+        crate::shard_level_witness::ShardRoundsWitness<C>,
+    ),
+    chip_heights_per_input: Vec<std::collections::BTreeMap<String, usize>>,
+    machine: &zkm_pcs::StarkMachine<SC, A>,
+    max_log_row_count: usize,
+    output_digest_kind: PublicValuesOutputDigest,
+    vk_root: Option<[Felt<C::F>; DIGEST_SIZE]>,
+    zk: Option<&ZkChildShape>,
+) -> RecursionPublicValues<Felt<C::F>>
+where
+    SC: KoalaBearFriParametersVariable<C, Val = InnerVal> + FieldHasherVariable<C>,
+    SC::FriChallengerVariable: crate::challenger::FieldChallengerVariable<C, C::Bit>,
+    C: CircuitConfig<F = InnerVal, EF = InnerChallenge>,
+    A: MachineAir<SC::Val>
+        + for<'b> p3_air::Air<crate::constraint_folder::ShardConstraintFolder<'b, C>>,
+{
+    assert_eq!(
+        max_log_row_count,
+        machine.max_log_row_count(),
+        "a child proof is verified at the row cube of the machine that proved it"
+    );
+    let _ = chip_heights_per_input;
+    let jagged_vk =
+        crate::shard_proof_variable_lift::build_verifying_key_variable::<C, SC>(builder, &vk_legacy);
+    let (
+        main_commit,
+        public_values_raw,
+        logup_gkr_proof,
+        zerocheck_proof,
+        evaluation_proof,
+        proof_opened_values,
+        rounds_witness,
+    ) = proof_tuple;
+    assert!(
+        rounds_witness.preceding.is_empty(),
+        "a recursion shard proof commits no trace round before its main round"
+    );
+
+    let chip_names: Vec<String> =
+        logup_gkr_proof.logup_evaluations.chip_openings.keys().cloned().collect();
+
+    let mut shard_chips: Vec<&zkm_pcs::MachineChip<SC, A>> = machine
+        .chips()
+        .iter()
+        .filter(|c| chip_names.iter().any(|n| n.as_str() == c.name()))
+        .collect();
+    shard_chips.sort_by(|a, b| {
+        MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(*a).cmp(&MachineAir::<
+            <SC as zkm_pcs::StarkGenericConfig>::Val,
+        >::name(
+            *b
+        ))
+    });
+    use p3_air::BaseAir;
+    let main_widths: Vec<usize> = shard_chips
+        .iter()
+        .map(|c| BaseAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::width(*c))
+        .collect();
+    let prep_widths: Vec<usize> = {
+        let mut dims: Vec<(String, usize)> = machine
+            .chips()
+            .iter()
+            .filter_map(|c| {
+                let w =
+                    p3_air::BaseAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::preprocessed_width(
+                        c,
+                    );
+                (w > 0).then(|| {
+                    (MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name(c), w)
+                })
+            })
+            .collect();
+        dims.sort_by(|a, b| a.0.cmp(&b.0));
+        dims.into_iter().map(|(_, w)| w).collect()
+    };
+    let column_counts_by_round: Vec<Vec<usize>> = if prep_widths.is_empty() {
+        vec![main_widths]
+    } else {
+        vec![prep_widths.clone(), main_widths]
+    };
+
+    let chip_height_felts_pre: Option<Vec<Felt<C::F>>> = Some({
+        let mut hs: Vec<Felt<C::F>> = rounds_witness.preprocessed_row_counts.clone();
+        hs.extend(
+            crate::shard_proof_variable_lift::chip_height_felts_from_opened_degrees::<C>(
+                builder,
+                &chip_names,
+                &proof_opened_values,
+            ),
+        );
+        hs
+    });
+    let jagged_vk_pre =
+        crate::shard_proof_variable_lift::build_verifying_key_variable::<C, SC>(builder, &vk_legacy);
+    let preceding_commitments: Vec<([Felt<C::F>; 8], [Felt<C::F>; 8])> = if prep_widths.is_empty() {
+        Vec::new()
+    } else {
+        vec![(rounds_witness.preprocessed_raw_commit, jagged_vk_pre.preprocessed_commit)]
+    };
+
+    use crate::shard_level_witness::LiftedEvalProof;
+    let (whir_evaluation_proof_var, pack_info) = match &evaluation_proof {
+        LiftedEvalProof::WhirBundle {
+            host,
+            whir_proof,
+            sumcheck,
+            jagged_eval,
+            expected_eval,
+            commit_root,
+            modified_commitment,
+        } => {
+            let pack_info = (
+                host.packing.offsets.len().saturating_sub(1),
+                host.packing.padding_heights.iter().map(|p| p.len()).sum::<usize>(),
+            );
+            let lifted = <SC as crate::hash::FieldHasherVariable<C>>::lift_whir_bundle_dispatch(
+                builder,
+                host,
+                whir_proof.as_ref().clone(),
+                whir_proof.batch_evaluations.clone(),
+                sumcheck.clone(),
+                jagged_eval.clone(),
+                *expected_eval,
+                *commit_root,
+                *modified_commitment,
+                &preceding_commitments,
+                &rounds_witness.padding_heights,
+                max_log_row_count,
+                &column_counts_by_round,
+                None,
+                chip_height_felts_pre.as_deref(),
+            );
+            (lifted, pack_info)
+        }
+        LiftedEvalProof::WhirBundleBlake3 {
+            host,
+            whir_proof,
+            sumcheck,
+            jagged_eval,
+            expected_eval,
+            commit_root,
+            preceding_roots,
+            main_commitment,
+        } => {
+            let pack_info = (
+                host.packing.offsets.len().saturating_sub(1),
+                host.packing.padding_heights.iter().map(|p| p.len()).sum::<usize>(),
+            );
+            let vk_preprocessed_root = (!prep_widths.is_empty()).then_some(vk_legacy.commitment);
+            let lifted =
+                <SC as crate::hash::FieldHasherVariable<C>>::lift_whir_bundle_blake3_dispatch(
+                    builder,
+                    host,
+                    whir_proof.as_ref().clone(),
+                    sumcheck.clone(),
+                    jagged_eval.clone(),
+                    *expected_eval,
+                    *commit_root,
+                    *main_commitment,
+                    preceding_roots,
+                    vk_preprocessed_root,
+                    &[],
+                    &rounds_witness.padding_heights,
+                    max_log_row_count,
+                    &column_counts_by_round,
+                    chip_height_felts_pre.as_deref(),
+                );
+            (lifted, pack_info)
+        }
+        LiftedEvalProof::OuterBundle { .. } => {
+            unreachable!("uncommitted inner wrap never carries an OUTER (gnark) bundle")
+        }
+    };
+    let chip_height_bits =
+        crate::shard_proof_variable_lift::chip_height_bits_from_opened_degrees::<C>(
+            builder,
+            &chip_names,
+            &proof_opened_values,
+            max_log_row_count,
+        );
+    let chip_metadata = crate::shard::JaggedShardVerifier::<
+        crate::whir_circuit::RecursiveStackedWhirVerifier<SC>,
+    >::chip_metadata_from_chips::<SC, A>(&shard_chips);
+    let insertion_points = crate::shard::JaggedShardVerifier::<
+        crate::whir_circuit::RecursiveStackedWhirVerifier<SC>,
+    >::insertion_points_from_column_counts(&column_counts_by_round);
+    let whir_pv =
+        crate::shard_proof_variable_lift::assemble_jagged_shard_proof_variable::<C, SC, _>(
+            main_commit,
+            Vec::new(),
+            public_values_raw.clone(),
+            &logup_gkr_proof,
+            &zerocheck_proof,
+            whir_evaluation_proof_var,
+            chip_height_bits,
+        );
+    let eval_public_values_fn = super::compress_jagged::noop_eval_public_values_fn::<C>();
+    let jagged_evaluator_fn =
+        super::compress_jagged::real_jagged_evaluator_fn::<C, SC::FriChallengerVariable>(
+            builder,
+            {
+                let widths: usize = column_counts_by_round.iter().flatten().sum::<usize>();
+                let witness_pads: usize =
+                    rounds_witness.padding_heights.iter().map(|p| p.len()).sum::<usize>();
+                let (total_cols, packing_pads) = pack_info;
+                zkm_pcs::jagged_pcs::jagged_column_count(
+                    total_cols,
+                    widths,
+                    packing_pads,
+                    Some(witness_pads),
+                    "wrap",
+                )
+            },
+        );
+    let mut challenger = machine.config().challenger_variable(builder);
+    {
+        use crate::challenger::CanObserveVariable;
+        let num_pv = machine.num_pv_elts();
+        vk_legacy.observe_into(builder, &mut challenger);
+        for &pv in public_values_raw[0..num_pv].iter() {
+            CanObserveVariable::observe(&mut challenger, builder, pv);
+        }
+    }
+    let lsh = match &evaluation_proof {
+        LiftedEvalProof::WhirBundle { host, .. } => host.commit.log_stacking_height,
+        LiftedEvalProof::WhirBundleBlake3 { host, .. } => host.commit.log_stacking_height,
+        LiftedEvalProof::OuterBundle { .. } => unreachable!(),
+    };
+    let _ = zk;
+    let whir_verifier = crate::shard::JaggedShardVerifier::<
+        crate::whir_circuit::RecursiveStackedWhirVerifier<SC>,
+    > {
+        stacked_pcs_verifier: crate::recursive_stacked_pcs::RecursiveStackedPcsVerifier::new(
+            crate::whir_circuit::RecursiveStackedWhirVerifier::<SC> {
+                config: zkm_pcs::whir::jagged::whir_config_for_profile(
+                    <SC as crate::KoalaBearFriParameters>::WHIR_PROFILE,
+                    lsh as usize,
+                ),
+                log_stacking_height: lsh,
+                _hasher: core::marker::PhantomData,
+            },
+            lsh,
+        ),
+        max_log_row_count,
+    };
+    whir_verifier.verify_shard::<C, SC, A, SC::FriChallengerVariable, SC, _, _>(
+        builder,
+        &jagged_vk,
+        &whir_pv,
+        &shard_chips,
+        &chip_metadata,
+        &proof_opened_values,
+        &insertion_points,
+        &mut challenger,
+        machine.num_pv_elts(),
+        eval_public_values_fn,
+        jagged_evaluator_fn,
+        None,
+        &zkm_pcs::shard_level::round_layout::TraceRoundLayout::from_round_indices(
+            shard_chips.len(),
+            Vec::new(),
+        ),
+    );
+
+    let public_values: &RootPublicValues<Felt<C::F>> = public_values_raw.as_slice().borrow();
+    let mut inner = public_values.inner;
+
+    builder.assert_felt_eq(inner.is_complete, C::F::ONE);
+
+    if let Some(vk_root) = vk_root {
+        for (expected, actual) in vk_root.iter().zip(inner.vk_root.iter()) {
+            builder.assert_felt_eq(*expected, *actual);
+        }
+    }
+
+    match output_digest_kind {
+        PublicValuesOutputDigest::Root => {
+            let expected = root_public_values_digest::<C, SC>(builder, &inner);
+            for (value, recomputed) in inner.digest.iter().copied().zip(expected) {
+                builder.assert_felt_eq(value, recomputed);
+            }
+            inner.digest = expected;
+        }
+        PublicValuesOutputDigest::ReduceToRoot => {
+            let expected = recursion_public_values_digest::<C, SC>(builder, &inner);
+            for (value, recomputed) in inner.digest.iter().copied().zip(expected) {
+                builder.assert_felt_eq(value, recomputed);
+            }
+            inner.digest = root_public_values_digest::<C, SC>(builder, &inner);
+        }
+        PublicValuesOutputDigest::ReduceToRootStatement => {
+            let expected = recursion_public_values_digest::<C, SC>(builder, &inner);
+            for (value, recomputed) in inner.digest.iter().copied().zip(expected) {
+                builder.assert_felt_eq(value, recomputed);
+            }
+            inner.digest = root_public_values_digest::<C, SC>(builder, &inner);
+            let zero: Felt<C::F> = builder.eval(C::F::ZERO);
+            inner = inner.root_statement(zero);
+        }
+        PublicValuesOutputDigest::Reduce => {
+            let expected = recursion_public_values_digest::<C, SC>(builder, &inner);
+            for (value, recomputed) in inner.digest.iter().copied().zip(expected) {
+                builder.assert_felt_eq(value, recomputed);
+            }
+            inner.digest = expected;
+        }
+        PublicValuesOutputDigest::Carried => {}
+    }
+
+    inner
 }
 
 /// Domain tag hashed first into

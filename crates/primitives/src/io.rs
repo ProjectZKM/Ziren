@@ -66,12 +66,17 @@ impl ZKMPublicValues {
         self.buffer.write_slice(slice);
     }
 
+    /// Return the full BLAKE3 commitment independently of the Groth16 wrap mode.
+    pub fn hash_blake3(&self) -> [u8; 32] {
+        *blake3::hash(self.as_slice()).as_bytes()
+    }
+
     /// Hash the public values.
     ///
     /// Uses BLAKE3 in `imm-wrap-vk` mode, SHA256 otherwise (see [`zkm_imm_wrap_vk_mode`]).
     pub fn hash(&self) -> [u8; 32] {
         if zkm_imm_wrap_vk_mode() {
-            *blake3::hash(self.buffer.data.as_slice()).as_bytes()
+            self.hash_blake3()
         } else {
             let mut hasher = Sha256::new();
             hasher.update(self.buffer.data.as_slice());

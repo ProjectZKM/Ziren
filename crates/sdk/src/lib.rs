@@ -14,6 +14,7 @@ use zkm_cuda::ZKMGpuServer;
 
 #[cfg(feature = "network")]
 pub mod network;
+pub mod poseidon2;
 pub mod proof;
 pub mod provers;
 pub mod utils;

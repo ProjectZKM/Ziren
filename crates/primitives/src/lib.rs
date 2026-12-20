@@ -1149,11 +1149,22 @@ lazy_static! {
 
 /// Append a single deferred proof to a hash chain of deferred proofs.
 ///
-/// The recursion rebuilds this chain from the deferred proofs with its ring's
-/// public digest, Blake3 of the elements' canonical little-endian bytes read
-/// as the low [`DEFERRED_DIGEST_WORD_BITS`] bits of each word, so the guest
-/// hashes the same way.
+/// Matches the Poseidon2 deferred recursion circuit (`deferred_jagged.rs`),
+/// which hashes `(prev_digest || vk_digest || pv_digest)` with Poseidon2.
 pub fn hash_deferred_proof(
+    prev_digest: &[KoalaBear; 8],
+    vk_digest: &[KoalaBear; 8],
+    pv_digest: &[KoalaBear; 32],
+) -> [KoalaBear; 8] {
+    let mut inputs = Vec::with_capacity(48);
+    inputs.extend_from_slice(prev_digest);
+    inputs.extend_from_slice(vk_digest);
+    inputs.extend_from_slice(pv_digest);
+    poseidon2_hash(inputs)
+}
+
+/// Blake3 variant of [`hash_deferred_proof`] for the Blake3/Binary recursion ring.
+pub fn hash_deferred_proof_blake3(
     prev_digest: &[KoalaBear; 8],
     vk_digest: &[KoalaBear; 8],
     pv_digest: &[KoalaBear; 32],
