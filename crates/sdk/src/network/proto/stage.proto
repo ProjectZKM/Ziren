@@ -52,6 +52,10 @@ message GenerateProofRequest {
   optional Step from_step = 14;
   bool single_node = 15;
   uint32 max_prover_num = 16;
+
+  // Set: return a compact shrink proof under this strategy (keccak256-v1 | sha256-v1 |
+  // blake3-v1) instead of the compressed proof. Requires target_step InAgg.
+  optional string shrink_strategy = 17;
 }
 
 message GenerateProofResponse {

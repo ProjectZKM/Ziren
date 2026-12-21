@@ -362,6 +362,24 @@ mod tests {
         assert_eq!(header.to_str().unwrap(), format!("Bearer {token}"));
     }
 
+    /// `shrink_strategy` is field 17 of `GenerateProofRequest`, the number
+    /// zkm-fleet's and Zacto's copies of `stage.proto` use, and is absent
+    /// from the wire when unset.
+    #[test]
+    fn the_shrink_strategy_is_field_17() {
+        use prost::Message;
+
+        let id = "keccak256-v1";
+        let request =
+            GenerateProofRequest { shrink_strategy: Some(id.to_string()), ..Default::default() };
+        // Key: field 17, wire type 2 (length-delimited), as a varint.
+        let mut expected = vec![(17 << 3 | 2) as u8 | 0x80, 0x01, id.len() as u8];
+        expected.extend_from_slice(id.as_bytes());
+        assert_eq!(request.encode_to_vec(), expected);
+
+        assert!(GenerateProofRequest::default().encode_to_vec().is_empty());
+    }
+
     #[test]
     fn an_empty_or_invalid_api_key_is_refused() {
         let endpoint = Some("http://127.0.0.1:1".to_string());
