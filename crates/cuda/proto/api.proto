@@ -81,4 +81,6 @@ message CompactShrinkRequest {
 
 message CompactShrinkResponse {
     bytes result = 1;
+    // Like in CompressResponse
+    uint64 prove_ms = 2;
 }

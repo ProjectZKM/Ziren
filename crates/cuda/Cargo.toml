@@ -28,6 +28,9 @@ zkm-core-machine = { path = "../core/machine" }
 zkm-pcs = { workspace = true }
 zkm-primitives = { workspace = true }
 test-artifacts = { workspace = true }
+hashbrown = { workspace = true }
+p3-field = { workspace = true }
+p3-koala-bear = { workspace = true }
 
 [features]
 default = []

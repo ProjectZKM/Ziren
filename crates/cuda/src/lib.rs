@@ -631,6 +631,7 @@ impl<S: zkm_prover::HashSuite> CudaShrinkStrategy for zkm_prover::CompactShrink<
         let request = crate::api::CompactShrinkRequest { data };
         let response = block_on(async { prover.client.compact_shrink(request).await })
             .map_err(|e| rec_transport("compact_shrink", e))?;
+        prover.record_server_prove_ms(response.prove_ms);
         bincode::deserialize(&response.result)
             .map_err(|e| rec_codec("compact_shrink", "decode the response", e))
     }

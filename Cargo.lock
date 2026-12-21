@@ -6136,6 +6136,9 @@ version = "2.2.0"
 dependencies = [
  "bincode",
  "ctrlc",
+ "hashbrown 0.14.5",
+ "p3-field",
+ "p3-koala-bear",
  "prost 0.13.5",
  "prost-build 0.13.5",
  "serde",
