@@ -7,7 +7,7 @@ use anyhow::{Ok, Result};
 use std::time::Duration;
 use zkm_pcs::{ZKMCoreOpts, ZKMProverOpts};
 
-use crate::{provers::ProofOpts, Prover, ZKMProof, ZKMProofKind, ZKMProofWithPublicValues};
+use crate::{provers::ProofOpts, Prover, ZKMProofKind, ZKMProofWithPublicValues};
 
 /// Builder to prepare and configure execution of a program on an input.
 /// May be run with [Self::run].
@@ -133,19 +133,11 @@ impl<'a> Prove<'a> {
 
         crate::utils::zkm_dump(&pk.elf, &stdin);
 
-        let Some(strategy) = shrink else {
-            return Ok(prover.prove_impl(pk, stdin, proof_opts, context, kind, None)?.0);
-        };
-        // The shrink mode: the compressed proof, then its shrink where this
-        // prover proves.
-        let compressed =
-            prover.prove_impl(pk, stdin, proof_opts, context, ZKMProofKind::Compressed, None)?.0;
-        let ZKMProofWithPublicValues { proof, public_values, zkm_version } = compressed;
-        let ZKMProof::Compressed(reduced_proof) = proof else {
-            anyhow::bail!("the compressed mode gave a proof of another kind");
-        };
-        let proof = prover.shrink_erased(*reduced_proof, &strategy, opts)?;
-        Ok(ZKMProofWithPublicValues { proof: ZKMProof::Shrink(proof), public_values, zkm_version })
+        match shrink {
+            // The shrink mode, as the prover proves it.
+            Some(mode) => prover.prove_shrink_impl(pk, stdin, proof_opts, context, &mode),
+            None => Ok(prover.prove_impl(pk, stdin, proof_opts, context, kind, None)?.0),
+        }
     }
 
     /// Set the proof kind to the core mode. This is the default.
@@ -161,7 +153,7 @@ impl<'a> Prove<'a> {
     }
 
     /// Set the proof kind to the shrink mode under the strategy `T`: the
-    /// compressed proof, shrunk by `T` ([`ZKMProof::Shrink`]), as
+    /// compressed proof, shrunk by `T` ([`ZKMProof::Shrink`](crate::ZKMProof::Shrink)), as
     /// `ZKMProver::shrink_with::<T>` does. `T` is
     /// `CompactShrink<Keccak256Suite>` for the compact proof a contract
     /// verifies.
