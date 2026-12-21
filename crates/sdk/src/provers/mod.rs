@@ -123,6 +123,29 @@ pub trait Prover<C: ZKMProverComponents>: Send + Sync {
         strategy.on_host(self.zkm_prover(), reduced_proof, opts)
     }
 
+    /// Proves the shrink mode under the strategy `mode`
+    /// (`.shrink_with::<T>()`): the compressed proof, then its shrink where
+    /// this prover proves ([`Self::shrink_erased`]). A prover that is asked
+    /// for the whole of it at once, such as the network prover, overrides it.
+    fn prove_shrink_impl<'a>(
+        &'a self,
+        pk: &ZKMProvingKey,
+        stdin: ZKMStdin,
+        opts: ProofOpts,
+        context: ZKMContext<'a>,
+        mode: &ErasedShrinkMode<C>,
+    ) -> Result<ZKMProofWithPublicValues> {
+        let prover_opts = opts.zkm_prover_opts;
+        let (compressed, _) =
+            self.prove_impl(pk, stdin, opts, context, ZKMProofKind::Compressed, None)?;
+        let ZKMProofWithPublicValues { proof, public_values, zkm_version } = compressed;
+        let ZKMProof::Compressed(reduced_proof) = proof else {
+            anyhow::bail!("the compressed mode gave a proof of another kind");
+        };
+        let proof = self.shrink_erased(*reduced_proof, mode, prover_opts)?;
+        Ok(ZKMProofWithPublicValues { proof: ZKMProof::Shrink(proof), public_values, zkm_version })
+    }
+
     /// Prove the execution of a MIPS ELF with the given inputs, according to the given proof mode.
     fn prove(
         &self,
@@ -342,6 +365,17 @@ impl Prover<DefaultProverComponents> for ProverClient {
         opts: ZKMProverOpts,
     ) -> Result<ShrinkProof> {
         self.prover.shrink_erased(reduced_proof, strategy, opts)
+    }
+
+    fn prove_shrink_impl<'a>(
+        &'a self,
+        pk: &ZKMProvingKey,
+        stdin: ZKMStdin,
+        opts: ProofOpts,
+        context: ZKMContext<'a>,
+        mode: &ErasedShrinkMode,
+    ) -> Result<ZKMProofWithPublicValues> {
+        self.prover.prove_shrink_impl(pk, stdin, opts, context, mode)
     }
 
     fn prove_impl<'a>(
