@@ -27,10 +27,91 @@ pub mod stage_service {
 }
 
 use crate::network::prover::stage_service::{Status, Step};
-use crate::provers::{ProofOpts, ProverType};
+use crate::provers::{ErasedShrinkMode, ProofOpts, ProverType};
 
 const DEFAULT_POLL_INTERVAL: u64 = 3000; // 3s
 const MIN_POLL_INTERVAL: u64 = 100; // 100ms
+
+/// The settings of a proof request taken from the environment.
+#[derive(Default)]
+struct RequestSettings {
+    seg_size: u32,
+    max_prover_num: u32,
+    single_node: bool,
+}
+
+impl RequestSettings {
+    /// `SHARD_SIZE`, `MAX_PROVER_NUM` and `SINGLE_NODE`.
+    fn from_env() -> Self {
+        Self {
+            seg_size: env::var("SHARD_SIZE").ok().and_then(|s| s.parse().ok()).unwrap_or_default(),
+            max_prover_num: env::var("MAX_PROVER_NUM")
+                .ok()
+                .and_then(|s| s.parse().ok())
+                .unwrap_or(0),
+            single_node: env::var("SINGLE_NODE").ok().and_then(|s| s.parse().ok()).unwrap_or(false),
+        }
+    }
+}
+
+/// The request for a proof of `kind` of `input`; with `shrink`, for the
+/// compact shrink under that strategy id instead of the compressed proof,
+/// which only a compressed request may ask for.
+fn proof_request(
+    input: ProverInput,
+    kind: ZKMProofKind,
+    shrink: Option<&str>,
+    settings: RequestSettings,
+) -> Result<GenerateProofRequest> {
+    if let Some(id) = shrink {
+        if kind != ZKMProofKind::Compressed {
+            bail!("the shrink strategy {id} is for a compressed proof, not {kind:?}");
+        }
+    }
+
+    let from_step =
+        if kind == ZKMProofKind::CompressToGroth16 { Some(Step::InAgg.into()) } else { None };
+
+    let target_step = if kind == ZKMProofKind::Compressed {
+        Step::InAgg
+    } else if kind == ZKMProofKind::Groth16 || kind == ZKMProofKind::CompressToGroth16 {
+        Step::InSnark
+    } else {
+        return Err(anyhow::anyhow!("the proving network does not produce {kind:?} proofs"));
+    };
+
+    Ok(GenerateProofRequest {
+        proof_id: uuid::Uuid::new_v4().to_string(),
+        elf_data: input.elf,
+        elf_id: input.elf_id,
+        private_input_stream: input.private_inputstream,
+        seg_size: settings.seg_size,
+        target_step: Some(target_step.into()),
+        from_step,
+        receipt_inputs: input.receipts,
+        max_prover_num: settings.max_prover_num,
+        single_node: settings.single_node,
+        shrink_strategy: shrink.map(str::to_string),
+        ..Default::default()
+    })
+}
+
+/// `proof` if it is a shrink proof under the strategy `id`; anything else is
+/// an error. A server built before `shrink_strategy` never sees the field, so
+/// it proves the request as a compressed one and answers with that proof.
+fn expect_shrink(proof: ZKMProof, id: &str) -> Result<ZKMProof> {
+    match &proof {
+        ZKMProof::Shrink(shrink) if shrink.strategy() == id => Ok(proof),
+        ZKMProof::Shrink(shrink) => bail!(
+            "asked the proving network for a shrink proof under {id}, got one under {}",
+            shrink.strategy()
+        ),
+        other => bail!(
+            "asked the proving network for a shrink proof under {id}, got a {:?} proof",
+            ZKMProofKind::from(other)
+        ),
+    }
+}
 
 pub struct NetworkProver {
     pub endpoint: Endpoint,
@@ -134,40 +215,13 @@ impl NetworkProver {
         request
     }
 
-    async fn request_proof(&self, input: ProverInput, kind: ZKMProofKind) -> Result<String> {
-        let seg_size =
-            env::var("SHARD_SIZE").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or_default();
-
-        let max_prover_num =
-            env::var("MAX_PROVER_NUM").ok().and_then(|s| s.parse::<u32>().ok()).unwrap_or(0);
-
-        let single_node =
-            env::var("SINGLE_NODE").ok().and_then(|s| s.parse::<bool>().ok()).unwrap_or(false);
-
-        let from_step =
-            if kind == ZKMProofKind::CompressToGroth16 { Some(Step::InAgg.into()) } else { None };
-
-        let target_step = if kind == ZKMProofKind::Compressed {
-            Step::InAgg
-        } else if kind == ZKMProofKind::Groth16 || kind == ZKMProofKind::CompressToGroth16 {
-            Step::InSnark
-        } else {
-            return Err(anyhow::anyhow!("the proving network does not produce {kind:?} proofs"));
-        };
-
-        let request = GenerateProofRequest {
-            proof_id: uuid::Uuid::new_v4().to_string(),
-            elf_data: input.elf,
-            elf_id: input.elf_id,
-            private_input_stream: input.private_inputstream,
-            seg_size,
-            target_step: Some(target_step.into()),
-            from_step,
-            receipt_inputs: input.receipts,
-            max_prover_num,
-            single_node,
-            ..Default::default()
-        };
+    async fn request_proof(
+        &self,
+        input: ProverInput,
+        kind: ZKMProofKind,
+        shrink: Option<&str>,
+    ) -> Result<String> {
+        let request = proof_request(input, kind, shrink, RequestSettings::from_env())?;
 
         let mut client = self.connect().await?;
 
@@ -260,6 +314,20 @@ impl NetworkProver {
         elf_id: Option<String>,
         timeout: Option<Duration>,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
+        self.prove_on_network(elf, stdin, kind, elf_id, timeout, None).await
+    }
+
+    /// [`Self::prove_with_cycles`]; with `shrink`, a compressed request asks
+    /// for the compact shrink under that strategy id instead.
+    async fn prove_on_network(
+        &self,
+        elf: &[u8],
+        stdin: ZKMStdin,
+        kind: ZKMProofKind,
+        elf_id: Option<String>,
+        timeout: Option<Duration>,
+        shrink: Option<&str>,
+    ) -> Result<(ZKMProofWithPublicValues, u64)> {
         let private_input = stdin.buffer.clone();
         let mut pri_buf = Vec::new();
         bincode::serialize_into(&mut pri_buf, &private_input)?;
@@ -277,7 +345,7 @@ impl NetworkProver {
         let prover_input = ProverInput { elf, private_inputstream: pri_buf, elf_id, receipts };
 
         log::info!("calling request_proof.");
-        let proof_id = self.request_proof(prover_input, kind).await?;
+        let proof_id = self.request_proof(prover_input, kind, shrink).await?;
 
         log::info!("calling wait_proof, proof_id={proof_id}");
         let (proof, mut public_values, cycles) = self.wait_proof(&proof_id, kind, timeout).await?;
@@ -329,6 +397,30 @@ impl Prover<DefaultProverComponents> for NetworkProver {
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
         block_on(self.prove_with_cycles(&pk.elf, stdin, kind, elf_id, opts.timeout))
     }
+
+    /// One request for the compact shrink under `mode`, proven on the
+    /// network: no shrink here. Only a shrink proof under `mode` is taken.
+    /// `opts.timeout` covers the whole job: the compressed proof and its
+    /// shrink.
+    fn prove_shrink_impl<'a>(
+        &'a self,
+        pk: &ZKMProvingKey,
+        stdin: ZKMStdin,
+        opts: ProofOpts,
+        _context: ZKMContext<'a>,
+        mode: &ErasedShrinkMode,
+    ) -> Result<ZKMProofWithPublicValues> {
+        let (bundle, _) = block_on(self.prove_on_network(
+            &pk.elf,
+            stdin,
+            ZKMProofKind::Compressed,
+            None,
+            opts.timeout,
+            Some(mode.id()),
+        ))?;
+        let proof = expect_shrink(bundle.proof, mode.id())?;
+        Ok(ZKMProofWithPublicValues { proof, ..bundle })
+    }
 }
 
 #[cfg(test)]
@@ -360,6 +452,102 @@ mod tests {
         let request = prover.unwrap().authorized(GetStatusRequest { proof_id: "p".to_string() });
         let header = request.metadata().get("authorization").expect("no authorization header");
         assert_eq!(header.to_str().unwrap(), format!("Bearer {token}"));
+    }
+
+    /// `shrink_strategy` is field 17 of `GenerateProofRequest`, the number
+    /// zkm-fleet's and Zacto's copies of `stage.proto` use, and is absent
+    /// from the wire when unset.
+    #[test]
+    fn the_shrink_strategy_is_field_17() {
+        use prost::Message;
+
+        let id = "keccak256-v1";
+        let request =
+            GenerateProofRequest { shrink_strategy: Some(id.to_string()), ..Default::default() };
+        // Key: field 17, wire type 2 (length-delimited): 17 << 3 | 2 = 138,
+        // whose varint is 0x8A 0x01. Then the length and the bytes.
+        let mut expected = vec![0x8A, 0x01, id.len() as u8];
+        expected.extend_from_slice(id.as_bytes());
+        assert_eq!(request.encode_to_vec(), expected);
+
+        assert!(GenerateProofRequest::default().encode_to_vec().is_empty());
+    }
+
+    fn shrink_of<S: zkm_prover::HashSuite>() -> ZKMProof {
+        let mode = crate::provers::ErasedShrinkMode::<DefaultProverComponents>::of::<
+            zkm_prover::CompactShrink<S>,
+        >();
+        ZKMProof::Shrink(mode.mock())
+    }
+
+    #[test]
+    fn a_shrink_request_names_its_strategy_and_asks_for_the_compressed_step() {
+        let request = proof_request(
+            ProverInput::default(),
+            ZKMProofKind::Compressed,
+            Some("keccak256-v1"),
+            RequestSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(request.shrink_strategy.as_deref(), Some("keccak256-v1"));
+        assert_eq!(request.target_step, Some(Step::InAgg.into()));
+        assert_eq!(request.from_step, None);
+    }
+
+    #[test]
+    fn a_request_without_a_strategy_names_none() {
+        let request = proof_request(
+            ProverInput::default(),
+            ZKMProofKind::Compressed,
+            None,
+            RequestSettings::default(),
+        )
+        .unwrap();
+        assert_eq!(request.shrink_strategy, None);
+        assert_eq!(request.target_step, Some(Step::InAgg.into()));
+    }
+
+    /// The network shrinks only a compressed proof.
+    #[test]
+    fn a_strategy_with_a_snark_kind_is_refused() {
+        for kind in [ZKMProofKind::Groth16, ZKMProofKind::CompressToGroth16] {
+            let refused = proof_request(
+                ProverInput::default(),
+                kind,
+                Some("keccak256-v1"),
+                RequestSettings::default(),
+            )
+            .expect_err("asked for a shrink of a SNARK");
+            assert!(refused.to_string().contains("keccak256-v1"), "{refused}");
+        }
+    }
+
+    #[test]
+    fn expect_shrink_accepts_a_shrink_under_the_strategy_asked() {
+        let proof = expect_shrink(shrink_of::<zkm_prover::Keccak256Suite>(), "keccak256-v1")
+            .expect("refused the proof asked for");
+        let ZKMProof::Shrink(shrink) = proof else { panic!("{proof:?}") };
+        assert_eq!(shrink.strategy(), "keccak256-v1");
+    }
+
+    #[test]
+    fn expect_shrink_refuses_a_shrink_under_another_strategy() {
+        let refused = expect_shrink(shrink_of::<zkm_prover::Sha256Suite>(), "keccak256-v1")
+            .expect_err("took a SHA-256 shrink for a Keccak-256 one");
+        let message = refused.to_string();
+        assert!(message.contains("sha256-v1") && message.contains("keccak256-v1"), "{message}");
+    }
+
+    /// Such as the compressed proof of a server built before
+    /// `shrink_strategy`.
+    #[test]
+    fn expect_shrink_refuses_a_proof_of_another_kind() {
+        for proof in [ZKMProof::Core(vec![]), ZKMProof::CompressToGroth16] {
+            let kind = ZKMProofKind::from(&proof);
+            let refused = expect_shrink(proof, "keccak256-v1")
+                .expect_err("took a proof of another kind for a shrink");
+            assert!(refused.to_string().contains(&format!("{kind:?}")), "{refused}");
+        }
     }
 
     #[test]

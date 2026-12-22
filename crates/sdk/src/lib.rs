@@ -743,6 +743,100 @@ mod tests {
         assert!(shrink.decode::<CompactShrink<Keccak256Suite>>().is_err());
     }
 
+    /// By default the shrink mode is the compressed proof, then its shrink
+    /// where the prover proves, under the mode's strategy and with the
+    /// compressed proof's public values.
+    #[test]
+    fn test_default_prove_shrink_impl() {
+        let mut stdin = ZKMStdin::new();
+        stdin.write(&10u32);
+        let prover = crate::MockProver::new();
+        let (pk, _) = prover.setup(test_artifacts::FIBONACCI_ELF);
+        let compressed = prover.prove(&pk, stdin.clone(), ZKMProofKind::Compressed).unwrap();
+
+        let mode = crate::provers::ErasedShrinkMode::from_id(Sha256Suite::ID).unwrap();
+        let proof = prover
+            .prove_shrink_impl(&pk, stdin, Default::default(), Default::default(), &mode)
+            .unwrap();
+        let ZKMProof::Shrink(shrink) = &proof.proof else { panic!("{:?}", proof.proof) };
+        assert_eq!(shrink.strategy(), Sha256Suite::ID);
+        assert_eq!(proof.public_values.as_slice(), compressed.public_values.as_slice());
+        assert_eq!(proof.zkm_version, compressed.zkm_version);
+    }
+
+    use crate::provers::{ErasedShrinkMode, ProofOpts, ProverType};
+    use crate::{MockProver, ZKMProvingKey, ZKMVerifyingKey};
+    use zkm_core_executor::ZKMContext;
+    use zkm_prover::{components::DefaultProverComponents, ZKMProver};
+
+    /// The mock prover, but with its own shrink mode, which answers
+    /// with a mark.
+    struct OwnShrink(MockProver);
+    impl Prover<DefaultProverComponents> for OwnShrink {
+        fn id(&self) -> ProverType {
+            ProverType::Mock
+        }
+        fn zkm_prover(&self) -> &ZKMProver<DefaultProverComponents> {
+            self.0.zkm_prover()
+        }
+        fn setup(&self, elf: &[u8]) -> (ZKMProvingKey, ZKMVerifyingKey) {
+            self.0.setup(elf)
+        }
+        fn prove_impl<'a>(
+            &'a self,
+            pk: &ZKMProvingKey,
+            stdin: ZKMStdin,
+            opts: ProofOpts,
+            context: ZKMContext<'a>,
+            kind: ZKMProofKind,
+            elf_id: Option<String>,
+        ) -> anyhow::Result<(ZKMProofWithPublicValues, u64)> {
+            self.0.prove_impl(pk, stdin, opts, context, kind, elf_id)
+        }
+        fn prove_shrink_impl<'a>(
+            &'a self,
+            _pk: &ZKMProvingKey,
+            _stdin: ZKMStdin,
+            _opts: ProofOpts,
+            _context: ZKMContext<'a>,
+            mode: &ErasedShrinkMode,
+        ) -> anyhow::Result<ZKMProofWithPublicValues> {
+            anyhow::bail!("the prover's own shrink mode under {}", mode.id())
+        }
+    }
+
+    /// A client on [`OwnShrink`], with the hello-world program's key.
+    fn own_shrink_client() -> (ProverClient, ZKMProvingKey) {
+        let client = ProverClient { prover: Box::new(OwnShrink(MockProver::new())) };
+        let (pk, _) = client.setup(test_artifacts::HELLO_WORLD_ELF);
+        (client, pk)
+    }
+
+    /// `ProverClient` hands the shrink mode to its prover, so a prover that
+    /// proves it its own way (the network prover) is the one asked.
+    #[test]
+    fn test_prover_client_hands_prove_shrink_impl_to_its_prover() {
+        let (client, pk) = own_shrink_client();
+        let mode = ErasedShrinkMode::from_id(Keccak256Suite::ID).unwrap();
+        let answer = client
+            .prove_shrink_impl(&pk, ZKMStdin::new(), Default::default(), Default::default(), &mode)
+            .expect_err("ProverClient proved the shrink mode itself");
+        assert_eq!(answer.to_string(), "the prover's own shrink mode under keccak256-v1");
+    }
+
+    /// `.shrink_with::<T>().run()` asks the prover for the shrink mode under
+    /// `T`, rather than proving the compressed proof and shrinking it itself.
+    #[test]
+    fn test_run_asks_the_prover_for_the_shrink_mode() {
+        let (client, pk) = own_shrink_client();
+        let answer = client
+            .prove(&pk, ZKMStdin::new())
+            .shrink_with::<CompactShrink<Blake3Suite>>()
+            .run()
+            .expect_err("run proved the shrink mode itself");
+        assert_eq!(answer.to_string(), "the prover's own shrink mode under blake3-v1");
+    }
+
     #[test]
     fn test_compress_to_groth16() {
         utils::setup_logger();

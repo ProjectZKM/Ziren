@@ -14,7 +14,8 @@ use zkm_pcs::{
 };
 use zkm_prover::{
     components::{DefaultProverComponents, ZKMProverComponents},
-    CompactShrink, CompressedSC, HashSuite, ShrinkStrategy, ZKMProver,
+    Blake3Suite, CompactShrink, CompressedSC, HashSuite, Keccak256Suite, Sha256Suite,
+    ShrinkStrategy, ZKMProver,
 };
 
 use crate::ShrinkProof;
@@ -69,6 +70,7 @@ impl<S: HashSuite> ShrinkMode for CompactShrink<S> {
 /// trait of objects: what each kind of prover does for the strategy `T` of
 /// [`Self::of`].
 pub struct ErasedShrinkMode<C: ZKMProverComponents = DefaultProverComponents> {
+    id: &'static str,
     on_host: fn(&ZKMProver<C>, ZKMReduceProof<CompressedSC>, ZKMProverOpts) -> Result<ShrinkProof>,
     on_server: fn(&ZKMCudaProver, ZKMReduceProof<CompressedSC>) -> Result<ShrinkProof>,
     mock: fn() -> ShrinkProof,
@@ -84,6 +86,7 @@ impl<C: ZKMProverComponents> Copy for ErasedShrinkMode<C> {}
 impl<C: ZKMProverComponents> ErasedShrinkMode<C> {
     pub fn of<T: ShrinkMode>() -> Self {
         Self {
+            id: <T as ShrinkStrategy>::ID,
             on_host: |prover, reduced_proof, opts| {
                 Ok(ShrinkProof::new::<T>(&prover.shrink_with::<T>(reduced_proof, opts)?))
             },
@@ -92,6 +95,26 @@ impl<C: ZKMProverComponents> ErasedShrinkMode<C> {
             },
             mock: || ShrinkProof::new::<T>(&T::mock()),
         }
+    }
+
+    /// The compact shrink under the suite whose strategy id is `id`
+    /// (`keccak256-v1`, `sha256-v1` or `blake3-v1`), for a caller that names
+    /// the strategy by its id, such as a proof request; `None` for any other
+    /// id.
+    pub fn from_id(id: &str) -> Option<Self> {
+        [
+            Self::of::<CompactShrink<Keccak256Suite>>(),
+            Self::of::<CompactShrink<Sha256Suite>>(),
+            Self::of::<CompactShrink<Blake3Suite>>(),
+        ]
+        .into_iter()
+        .find(|mode| mode.id == id)
+    }
+
+    /// The id of the strategy (`ShrinkStrategy::ID`), which its proofs
+    /// record.
+    pub fn id(&self) -> &'static str {
+        self.id
     }
 
     /// The shrink on the host, by `prover`.
@@ -116,5 +139,38 @@ impl<C: ZKMProverComponents> ErasedShrinkMode<C> {
     /// The strategy's proof that proves nothing ([`ShrinkMode::mock`]).
     pub fn mock(&self) -> ShrinkProof {
         (self.mock)()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// `from_id` finds each compact shrink suite by its id, and the mode it
+    /// finds is that suite's: its proofs record the same id.
+    #[test]
+    fn from_id_finds_every_compact_shrink_suite() {
+        fn check<S: HashSuite>() {
+            let mode = ErasedShrinkMode::<DefaultProverComponents>::from_id(S::ID)
+                .unwrap_or_else(|| panic!("no mode for {}", S::ID));
+            assert_eq!(mode.id(), S::ID);
+            assert_eq!(mode.mock().strategy(), S::ID);
+        }
+        check::<Keccak256Suite>();
+        check::<Sha256Suite>();
+        check::<Blake3Suite>();
+    }
+
+    #[test]
+    fn from_id_refuses_an_unknown_id() {
+        for id in ["", "native", "keccak256", "KECCAK256-V1", "poseidon2-v1"] {
+            assert!(ErasedShrinkMode::<DefaultProverComponents>::from_id(id).is_none(), "{id}");
+        }
+    }
+
+    #[test]
+    fn of_records_the_strategy_id() {
+        let mode = ErasedShrinkMode::<DefaultProverComponents>::of::<CompactShrink<Sha256Suite>>();
+        assert_eq!(mode.id(), "sha256-v1");
     }
 }
