@@ -100,6 +100,10 @@ theorem bit_val_le {k : F} (h : k * (k - 1) = 0) : k.val ≤ 1 := by
   · subst h; simp
   · rw [sub_eq_zero] at h; subst h; decide
 
+/-- A field element equal to a bit is below 2: the selector-sum postcondition. -/
+theorem val_lt_two_of_bit {e k : F} (h : k * (k - 1) = 0) (he : e = k) : e.val < 2 :=
+  he ▸ Nat.lt_succ_of_le (bit_val_le h)
+
 theorem bit_val_le' {k : F} (h : (k - 1) * k = 0) : k.val ≤ 1 :=
   bit_val_le (by rw [mul_comm]; exact h)
 
@@ -1029,6 +1033,40 @@ def clearJunk : TacticM Unit := do
 
 elab "picus_clear_junk" : tactic => clearJunk
 
+/-- Close `e.val < 2` from a bit constraint `k * (k - 1) = 0` with `e = k` shown by `rfl`,
+`ring`, a hypothesis, or `linear_combination` of one equation hypothesis (a linear alias
+`a + b + c = k`). -/
+def boolSumStep : TacticM Unit := withMainContext do
+  let bits := (← hyps).filterMap fun (d, ty) =>
+    match ty.getAppFnArgs with
+    | (``Eq, #[_, lhs, rhs]) =>
+      if !(isNumeral rhs) then none else
+      match lhs.getAppFnArgs with
+      | (``HMul.hMul, #[_, _, _, _, a, b]) =>
+        match b.getAppFnArgs with
+        | (``HSub.hSub, #[_, _, _, _, b1, b2]) =>
+          if b1 == a && isNumeral b2 then some d.userName else none
+        | _ => none
+      | _ => none
+    | _ => none
+  let eqs := (← hyps).filterMap fun (d, ty) =>
+    if ty.isAppOfArity ``Eq 3 then some d.userName else none
+  let g ← getMainGoal
+  for h in bits do
+    for close in #[← `(tactic| rfl), ← `(tactic| ring)] ++
+        (← eqs.mapM fun n => `(tactic| linear_combination $(mkIdent n):ident)) do
+      let s ← saveState
+      try
+        setGoals [g]
+        evalTactic (← `(tactic| refine ZirenDet.val_lt_two_of_bit $(mkIdent h):ident ?_))
+        evalTactic close
+        if (← getGoals).isEmpty then return
+        s.restore
+      catch _ => s.restore
+  throwError "picus_bool_sum: no bit constraint matches the goal"
+
+elab "picus_bool_sum" : tactic => boolSumStep
+
 end ZirenDet.Picus
 
 /-- Structural opening shared by every generated theorem. -/
@@ -1087,6 +1125,21 @@ macro_rules
 syntax "picus_finish" : tactic
 macro_rules
   | `(tactic| picus_finish) => `(tactic| (picus_prep; picus_close))
+
+/-- Direct proof of a postconditions statement: every conjunct is a constraint or a selector
+sum below 2 (`picus_bool_sum`). -/
+syntax "picus_post" (" [" term,* "]")? : tactic
+set_option hygiene false in
+macro_rules
+  | `(tactic| picus_post) => `(tactic| picus_post [constraints])
+  | `(tactic| picus_post [$ts,*]) =>
+    `(tactic| (
+        (try intros)
+        (try simp only [constraints, $[$ts:term],*, sub_eq_zero] at hw)
+        (try casesm* _ ∧ _)
+        picus_name_all
+        (try constructorm* _ ∧ _)
+        all_goals first | assumption | picus_bool_sum))
 
 /-- Closing tactic for generated determinism / postcondition theorems. -/
 syntax "picus_det" (" [" term,* "]")? : tactic

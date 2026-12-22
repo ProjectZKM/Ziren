@@ -2610,7 +2610,14 @@ fn write_module(
         write!(w, "{stmt}")?;
         match postconditions_snippet(&ident, &stmt) {
             Some(proof) => writeln!(w, "{proof}\n")?,
-            None => writeln!(w, "  {tactic}\n")?,
+            None => {
+                let post = if chunk_names.is_empty() {
+                    "picus_post".to_string()
+                } else {
+                    format!("picus_post [{}]", chunk_names.join(", "))
+                };
+                writeln!(w, "  first\n  | {post}\n  | {tactic}\n")?
+            }
         }
     }
 
