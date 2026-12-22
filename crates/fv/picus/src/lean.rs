@@ -444,12 +444,14 @@ impl Replay<'_> {
         }
     }
 
-    /// The is-zero pair `1 − inv·S − z = 0`, `α·z·S = 0` (`α = ±1`) over a known sum `S`:
-    /// returns `(a, inv, z, S, (b, α))` for the conjuncts `a` and `b` in `support`, `b` when present.
+    /// The is-zero pair `σ·(1 − inv·S − z) = 0` (`σ = ±1`), `α·z·S = 0` (`α = ±1`) over a known
+    /// sum `S`: returns `(a, σ, inv, z, S, (b, α))` for the conjuncts `a` and `b` in `support`,
+    /// `b` when present.
+    #[allow(clippy::type_complexity)]
     fn iszero_pair(
         &self,
         support: &BTreeSet<u32>,
-    ) -> Option<(u32, usize, usize, Poly, Option<(u32, u64)>)> {
+    ) -> Option<(u32, u64, usize, usize, Poly, Option<(u32, u64)>)> {
         let polys: Vec<(u32, Poly)> = support
             .iter()
             .filter_map(|&o| match self.m.constraints.get(o as usize)? {
@@ -459,10 +461,13 @@ impl Replay<'_> {
             .collect();
         let same = |u: usize| self.xn(u) == self.yn(u);
         for (a, p) in &polys {
+            let sigma = match p.terms().find(|(m, _)| m.is_empty()).map(|t| t.1) {
+                Some(1) => 1,
+                Some(k) if k == P - 1 => P - 1,
+                _ => continue,
+            };
+            let p = &p.scale(sigma);
             let terms: Vec<(&[(usize, u32)], u64)> = p.terms().collect();
-            if terms.iter().find(|(m, _)| m.is_empty()).map(|t| t.1) != Some(1) {
-                continue;
-            }
             let Some(z) = terms.iter().find_map(|(m, c)| match m {
                 [(z, 1)] if *c == P - 1 => Some(*z),
                 _ => None,
@@ -499,7 +504,7 @@ impl Replay<'_> {
                 }
                 [1, P - 1].into_iter().find(|&alpha| qz == s.scale(alpha)).map(|alpha| (*b, alpha))
             });
-            return Some((*a, inv, z, s, gate));
+            return Some((*a, sigma, inv, z, s, gate));
         }
         None
     }
@@ -507,19 +512,22 @@ impl Replay<'_> {
     /// The is-zero flag and its inverse witness as direct proofs: the flag by the split
     /// `S = 0 ∨ S ≠ 0`, the inverse (once the flag is known) by cancelling `S ≠ 0`.
     fn iszero_step(&self, v: usize, support: &BTreeSet<u32>) -> Option<String> {
-        let (a, inv, z, s, gate) = self.iszero_pair(support)?;
+        let (a, sigma, inv, z, s, gate) = self.iszero_pair(support)?;
         let st = self.poly_n(&s)?;
+        let diff =
+            if sigma == 1 { format!("c{a} - d{a}") } else { format!("(-1) * (c{a} - d{a})") };
+        let sg = if sigma == 1 { "" } else { "(-1) * " };
         let (x, y) = (self.xn(v), self.yn(v));
         if let (true, Some((b, alpha))) = (v == z, gate) {
             let sign = if alpha == 1 { "" } else { "-" };
             let (xi, yi) = (self.xn(inv), self.yn(inv));
             Some(format!(
-                "refine (eq_or_ne ({st}) 0).elim (fun hs => ?_) (fun hs => ?_); linear_combination c{a} - d{a} - ({yi} - {xi}) * hs; have hx : {x} = 0 := (mul_eq_zero.mp (show {x} * ({st}) = 0 by linear_combination {sign}c{b})).resolve_right hs; have hy : {y} = 0 := (mul_eq_zero.mp (show {y} * ({st}) = 0 by linear_combination {sign}d{b})).resolve_right hs; rw [hx, hy]"
+                "refine (eq_or_ne ({st}) 0).elim (fun hs => ?_) (fun hs => ?_); linear_combination {diff} - ({yi} - {xi}) * hs; have hx : {x} = 0 := (mul_eq_zero.mp (show {x} * ({st}) = 0 by linear_combination {sign}c{b})).resolve_right hs; have hy : {y} = 0 := (mul_eq_zero.mp (show {y} * ({st}) = 0 by linear_combination {sign}d{b})).resolve_right hs; rw [hx, hy]"
             ))
         } else if v == inv && self.xn(z) == self.yn(z) {
             let zx = self.xn(z);
             Some(format!(
-                "have hs : ({st}) ≠ 0 := fun h => absurd (show (1 : F) - {zx} = 0 by linear_combination c{a} + {x} * h) (by norm_num); exact mul_right_cancel₀ hs (by linear_combination c{a} - d{a})"
+                "have hs : ({st}) ≠ 0 := fun h => absurd (show (1 : F) - {zx} = 0 by linear_combination {sg}c{a} + {x} * h) (by norm_num); exact mul_right_cancel₀ hs (by linear_combination {diff})"
             ))
         } else {
             None
@@ -1075,12 +1083,28 @@ impl Replay<'_> {
         None
     }
 
+    /// The variables a case of the replay fixed to a constant in both witnesses, with the value.
+    fn fixed_values(&self) -> BTreeMap<usize, u64> {
+        self.xmap
+            .iter()
+            .filter(|(v, _)| self.xn(**v) == self.yn(**v))
+            .filter_map(|(v, name)| {
+                let value = name.strip_prefix('(')?.strip_suffix(" : F)")?.parse().ok()?;
+                Some((*v, value))
+            })
+            .collect()
+    }
+
     /// Every one-hot sum over bits among the conjuncts: `(o, members, bit conjuncts, negated)`
     /// for `Σ b − 1 = 0` (`negated` for `1 − Σ b = 0`), each member with a conjunct `b·(b − 1) = 0`.
-    fn onehot_groups(&self) -> Vec<(u32, Vec<usize>, Vec<u32>, bool)> {
+    /// A variable of `fixed` counts as its value, so `Σ b − s = 0` is a group where `s = 1`.
+    fn onehot_groups(
+        &self,
+        fixed: &BTreeMap<usize, u64>,
+    ) -> Vec<(u32, Vec<usize>, Vec<u32>, bool)> {
         let polys: Vec<(u32, Poly)> = (0..self.m.constraints.len() as u32)
             .filter_map(|o| match self.m.constraints.get(o as usize)? {
-                PicusConstraint::Eq(e) => Some((o, to_poly(e)?)),
+                PicusConstraint::Eq(e) => Some((o, to_poly(e)?.subst(fixed))),
                 _ => None,
             })
             .collect();
@@ -1133,12 +1157,29 @@ impl Replay<'_> {
     ///
     /// With `zero_weight` the conjunct may also leave `v` out (weight `c_v = 0`, the octet-0 flag
     /// of that position): distinct pair sums fix the whole group `b`, so `v` with it.
+    ///
+    /// The conjuncts are read as written first, and then with the variables the case fixed
+    /// replaced by their values (a sum `Σ b = s` and a weight `s·z_j` where `s = 1`).
     fn onehot2_positional(&self, v: usize, zero_weight: bool) -> Option<(Vec<String>, String)> {
+        let fixed = self.fixed_values();
+        self.onehot2_positional_under(v, zero_weight, &BTreeMap::new()).or_else(|| {
+            (!fixed.is_empty())
+                .then(|| self.onehot2_positional_under(v, zero_weight, &fixed))
+                .flatten()
+        })
+    }
+
+    fn onehot2_positional_under(
+        &self,
+        v: usize,
+        zero_weight: bool,
+        fixed: &BTreeMap<usize, u64>,
+    ) -> Option<(Vec<String>, String)> {
         let same = |u: usize| self.xn(u) == self.yn(u);
-        let groups = self.onehot_groups();
+        let groups = self.onehot_groups(fixed);
         for (ol, e) in self.m.constraints.iter().enumerate() {
             let PicusConstraint::Eq(e) = e else { continue };
-            let Some(q) = to_poly(e) else { continue };
+            let Some(q) = to_poly(e).map(|q| q.subst(fixed)) else { continue };
             let dv = q.degree_in(v);
             if dv > 1
                 || (dv == 0 && !zero_weight)
@@ -1251,7 +1292,7 @@ impl Replay<'_> {
         if gates.len() < 4 {
             return None;
         }
-        let groups = self.onehot_groups();
+        let groups = self.onehot_groups(&BTreeMap::new());
         let known: Vec<&(u32, Vec<usize>, Vec<u32>, bool)> =
             groups.iter().filter(|g| g.1.iter().all(|&u| same(u))).collect();
         for g1 in &known {

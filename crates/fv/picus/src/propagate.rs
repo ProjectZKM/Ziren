@@ -459,7 +459,7 @@ impl Poly {
         (Poly(a), Poly(b))
     }
     /// Substitutes constants for variables.
-    fn subst(&self, env: &BTreeMap<usize, u64>) -> Poly {
+    pub(crate) fn subst(&self, env: &BTreeMap<usize, u64>) -> Poly {
         let mut r: BTreeMap<Mono, u64> = BTreeMap::new();
         for (m, c) in &self.0 {
             let mut coef = *c;
