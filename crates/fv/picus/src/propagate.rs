@@ -2544,6 +2544,64 @@ impl Search {
         })
     }
 
+    /// The one-hot set to split on: `chosen`, unless its first feasible branch leaves an output
+    /// open and a smaller set a split could take determines every output in its first feasible
+    /// branch, by propagation alone.  Splitting on the smaller set first keeps the search from
+    /// multiplying the two (a shift's bit amount, which fixes the shifted bytes, before its
+    /// byte amount, which the result is then linear in).
+    fn closing_one_hot(&self, st: &State, chosen: Vec<usize>) -> Vec<usize> {
+        let closes = |bits: &[usize]| -> bool {
+            for &k in bits {
+                let mut s = st.clone();
+                for &b in bits {
+                    s.assign(b, u64::from(b == k));
+                }
+                let mut inner = Search {
+                    outputs: self.outputs.clone(),
+                    branches: 0,
+                    rules: BTreeMap::new(),
+                    lemmas: BTreeSet::new(),
+                    stuck: BTreeSet::new(),
+                    overflow: false,
+                    probing: false,
+                    deadline: self.deadline,
+                    phase_us: [0; 4],
+                };
+                inner.propagate(&mut s);
+                if !s.infeasible {
+                    return self.outputs.iter().all(|o| s.known.contains(o));
+                }
+            }
+            false
+        };
+        if closes(&chosen) {
+            return chosen;
+        }
+        let mut seen = vec![chosen.clone()];
+        for f in &st.facts {
+            let Fact::Zero(p) = f else { continue };
+            for m in p.0.keys() {
+                if !m.iter().any(|(v, _)| !st.known.contains(v)) {
+                    continue;
+                }
+                for (v, _) in m {
+                    if !st.known.contains(v) || st.ub.get(v) != Some(&1) {
+                        continue;
+                    }
+                    let Some(set) = self.one_hot_set_of(st, *v) else { continue };
+                    if set.len() >= chosen.len() || seen.contains(&set) {
+                        continue;
+                    }
+                    if closes(&set) {
+                        return set;
+                    }
+                    seen.push(set);
+                }
+            }
+        }
+        chosen
+    }
+
     /// A case split on a fact equal in both witnesses: a known bit multiplying an unknown, else
     /// a known polynomial that is the coefficient of a single unknown (zero or nonzero).
     fn pick_split(&self, st: &State, missing: &[usize]) -> Option<Split> {
@@ -2687,6 +2745,7 @@ impl Search {
             }
             match split {
                 Some(Split::OneHot(bits)) => {
+                    let bits = self.closing_one_hot(&st, bits);
                     let mut branches = vec![];
                     for &k in &bits {
                         let mut s = st.clone();
