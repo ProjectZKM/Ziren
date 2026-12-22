@@ -156,26 +156,26 @@ def flush_zeros(depth):
     os_ = [o for o, _ in zeros]
     group = onehot_group({b, *os_})
     name = f"ohz{len(helpers)}"
-    vs = " ".join(f"x{v}" for v in group["vars"])
+    vs = " ".join(f"x{v}" for v in group["vars"] + group["mid"])
     bits = " ".join(f"(b{v} : cj{group['bit'][v]} x{v})" for v in group["vars"])
     concl = " ∧ ".join(f"x{o} = 0" for o in os_)
     n = len(group["vars"])
     vec = ", ".join(f"x{v}" for v in group["vars"])
-    unf = ", ".join(f"cj{group['bit'][v]}" for v in group["vars"]) + f", cj{group['sum']}"
+    unf = ", ".join(f"cj{group['bit'][v]}" for v in group["vars"]) + "".join(f", cj{k}" for k, _ in group["sums"])
     idx = {v: i for i, v in enumerate(group["vars"])}
     hk = [f"  have h{v} : x{v} = if ({idx[v]} : Fin {n}) = k then 1 else 0 := hk {idx[v]}" for v in [b] + os_]
     helpers.append("\n".join([
-        f"theorem {name} {{{vs} : F}} {bits} (s : cj{group['sum']} {' '.join('x' + str(v) for v in CJ[group['sum']] and [int(p[1:]) for p in CJ[group['sum']]])}) (h : x{b} = 1) :",
+        f"theorem {name} {{{vs} : F}} {bits} {sum_binders(group)} (h : x{b} = 1) :",
         f"    {concl} := by",
         f"  simp only [{unf}] at *",
         f"  obtain ⟨k, hk⟩ := ZirenDet.OneHot.onehot_single (n := {n}) (by norm_num [KB]) ![{vec}]",
         f"    (by intro i; fin_cases i <;> assumption)",
-        "    (by simp only [Fin.sum_univ_succ, Fin.sum_univ_zero, Matrix.cons_val_zero, Matrix.cons_val_succ]; linear_combination s)",
+        f"    (by simp only [Fin.sum_univ_succ, Fin.sum_univ_zero, Matrix.cons_val_zero, Matrix.cons_val_succ]; linear_combination {sum_combo(group)})",
     ] + hk + [
         f"  fin_cases k <;> simp (config := {{ decide := true }}) only [ite_true, ite_false] at {' '.join('h' + str(v) for v in [b] + os_)} <;> simp_all",
         "",
     ]))
-    args = " ".join(proj(f"c{group['bit'][v]}") for v in group["vars"]) + " " + proj(f"c{group['sum']}") + f" {hs}"
+    args = " ".join(proj(f"c{group['bit'][v]}") for v in group["vars"]) + " " + sum_args(group) + f" {hs}"
     pat = ", ".join(f"z{o}" for o in os_)
     out(depth, f"obtain ⟨{pat}⟩ := {name} {args}" if len(os_) > 1 else f"have z{os_[0]} := {name} {args}")
     for o in os_:
@@ -183,9 +183,50 @@ def flush_zeros(depth):
     zeros = []
 
 
+class Lin:
+    """A linear expression: variable -> coefficient, with the constant under key 0."""
+
+    def __init__(self, terms):
+        self.terms = {v: c for v, c in terms.items() if c}
+
+    def __add__(self, o):
+        return Lin({v: self.terms.get(v, 0) + o.terms.get(v, 0) for v in {*self.terms, *o.terms}})
+
+    def __sub__(self, o):
+        return Lin({v: self.terms.get(v, 0) - o.terms.get(v, 0) for v in {*self.terms, *o.terms}})
+
+
+def linear(k):
+    """Conjunct `k` as a `Lin` when it is `e = 0` for a sum of variables and the constant one."""
+    body = CJBODY.get(k, "")
+    if not body.endswith(" = 0"):
+        return None
+    lhs = body[:-4].replace("(1 : F)", "u")
+    if not re.fullmatch(r"[\s()+\-xu\d]*", lhs) or re.search(r"\d\s*\(|\)\s*[xu(]|u\d|\du", lhs):
+        return None
+    env = {"u": Lin({0: 1}), **{p: Lin({int(p[1:]): 1}) for p in CJ[k]}}
+    try:
+        return eval(lhs, {"__builtins__": {}}, env).terms
+    except (SyntaxError, NameError, TypeError):
+        return None
+
+
+def bit_conjuncts(vs):
+    """The bit conjunct of every variable of `vs`, or None when one has none."""
+    bit = {}
+    for v in vs:
+        cand = [j for j, qs in CJ.items() if qs == [f"x{v}"] and re.fullmatch(rf"\(x{v} \* \(x{v} - \(1 : F\)\)\) = 0", CJBODY.get(j, ""))]
+        if not cand:
+            return None
+        bit[v] = cand[0]
+    return bit
+
+
 def onehot_group(need):
-    """The flags of the one-hot sum conjunct that mentions every variable in `need`, with the bit
-    conjunct of each."""
+    """The flags of the one-hot sum that mentions every variable in `need`, with the bit conjunct
+    of each.  The sum is one conjunct `Σ x = 1`, or such a conjunct over partial sums
+    `m = Σ x`, each a conjunct of its own: `sums` lists the conjuncts with the sign each takes in
+    `Σ flags - 1`, and `mid` the partial-sum variables."""
     for k, ps in CJ.items():
         vs = [int(p[1:]) for p in ps]
         if not need <= set(vs) or len(vs) < 2:
@@ -193,15 +234,105 @@ def onehot_group(need):
         body = CJBODY.get(k, "")
         if not re.fullmatch(r"\(*" + r"[\s()+x\d]*" + r"- \(1 : F\)\)* = 0", body):
             continue
-        bit = {}
-        for v in vs:
-            cand = [j for j, qs in CJ.items() if qs == [f"x{v}"] and re.fullmatch(rf"\(x{v} \* \(x{v} - \(1 : F\)\)\) = 0", CJBODY.get(j, ""))]
-            if not cand:
+        bit = bit_conjuncts(vs)
+        if bit is not None:
+            return {"vars": vs, "bit": bit, "sums": [(k, 1)], "mid": [], "single": True}
+    lin = {k: t for k in CJ if (t := linear(k)) is not None}
+    partial = {}
+    for k, t in lin.items():
+        heads = [v for v, c in t.items() if v and c == 1]
+        if t.get(0, 0) == 0 and len(heads) == 1 and len(t) > 2 and all(c == -1 for v, c in t.items() if v != heads[0]):
+            partial.setdefault(heads[0], k)
+    for k, t in lin.items():
+        if t.get(0) != -1 or any(c != 1 for v, c in t.items() if v):
+            continue
+        total, sums, mid = dict(t), [(k, 1)], []
+        while True:
+            m = next((v for v in total if v and v in partial and v not in mid), None)
+            if m is None:
                 break
-            bit[v] = cand[0]
-        else:
-            return {"vars": vs, "bit": bit, "sum": k}
+            d = lin[partial[m]]
+            total = {v: total.get(v, 0) - d.get(v, 0) for v in {*total, *d}}
+            total = {v: c for v, c in total.items() if c}
+            sums.append((partial[m], -1))
+            mid.append(m)
+        vs = sorted(v for v in total if v)
+        if not need <= set(vs) or len(vs) < 2 or any(total[v] != 1 for v in vs) or total.get(0) != -1:
+            continue
+        bit = bit_conjuncts(vs)
+        if bit is not None:
+            return {"vars": vs, "bit": bit, "sums": sums, "mid": mid, "single": False}
     raise SystemExit(f"no one-hot sum conjunct over {sorted(need)}")
+
+
+def exhausted_group(zero):
+    """The one-hot group whose flags are all among the split variables `zero`: the one of all of
+    them, else the one of the latest split that has one (bit splits of other variables may sit
+    between the flags)."""
+    try:
+        return onehot_group(zero)
+    except SystemExit:
+        pass
+    for v in reversed(list(state["val"])):
+        if v not in zero:
+            continue
+        try:
+            group = onehot_group({v})
+        except SystemExit:
+            continue
+        if set(group["vars"]) <= zero:
+            return group
+    raise SystemExit(f"no one-hot sum conjunct over {sorted(zero)}")
+
+
+def sum_name(group, k):
+    return "s" if group["single"] else f"s{k}"
+
+
+def sum_binders(group):
+    return " ".join(f"({sum_name(group, k)} : cj{k} {' '.join(CJ[k])})" for k, _ in group["sums"])
+
+
+def sum_combo(group):
+    """`Σ flags - 1` as a combination of the sum conjuncts."""
+    return " ".join(("- " if sign < 0 else "+ " if i else "") + sum_name(group, k) for i, (k, sign) in enumerate(group["sums"]))
+
+
+def sum_args(group):
+    return " ".join(proj(f"c{k}") for k, _ in group["sums"])
+
+
+def gated_bit(b):
+    """A proof of `x_b = 0 ∨ x_b = 1`: the bit conjunct of `b`; or a conjunct
+    `(g * x_b) * (x_b - 1) = 0`, or `x_b = g * f` with `f` a bit, whose gate `g` is one in this
+    branch."""
+    for j, qs in CJ.items():
+        if qs == [f"x{b}"] and CJBODY.get(j) == f"(x{b} * (x{b} - (1 : F))) = 0":
+            return f"ZirenDet.bit_cases {proj(f'c{j}')}"
+    for j in CJ:
+        m = re.fullmatch(rf"\(\(x(\d+) \* x{b}\) \* \(x{b} - \(1 : F\)\)\) = 0", CJBODY.get(j, ""))
+        if not m or state["val"].get(int(m.group(1)), ("", ""))[1] != "(1 : F)":
+            continue
+        g = int(m.group(1))
+        name = f"bg{len(helpers)}"
+        helpers.append(f"theorem {name} {{{' '.join(CJ[j])} : F}} (c : cj{j} {' '.join(CJ[j])}) (g : x{g} = (1 : F)) :\n"
+                       f"    x{b} = 0 ∨ x{b} = 1 := by\n  simp only [cj{j}] at c\n  subst g\n"
+                       f"  exact ZirenDet.bit_cases (by linear_combination c)\n")
+        return f"{name} {proj(f'c{j}')} {state['val'][g][0]}"
+    for j in CJ:
+        m = re.fullmatch(rf"\(x{b} - \(x(\d+) \* x(\d+)\)\) = 0", CJBODY.get(j, ""))
+        if not m:
+            continue
+        for g, f in ((int(m.group(1)), int(m.group(2))), (int(m.group(2)), int(m.group(1)))):
+            bit = bit_conjuncts([f])
+            if bit is None or state["val"].get(g, ("", ""))[1] != "(1 : F)":
+                continue
+            name = f"bg{len(helpers)}"
+            helpers.append(f"theorem {name} {{{' '.join(CJ[j])} : F}} (c : cj{j} {' '.join(CJ[j])}) (b : cj{bit[f]} x{f})\n"
+                           f"    (g : x{g} = (1 : F)) : x{b} = 0 ∨ x{b} = 1 := by\n  simp only [cj{j}, cj{bit[f]}] at c b\n  subst g\n"
+                           f"  have e : x{b} = x{f} := by linear_combination c\n  rw [e]\n  exact ZirenDet.bit_cases b\n")
+            return f"{name} {proj(f'c{j}')} {proj(f'c{bit[f]}')} {state['val'][g][0]}"
+    raise SystemExit(f"no bit conjunct for x{b}")
 
 
 def adapter_call(st, args, target, depth):
@@ -326,6 +457,12 @@ for raw in body:
                        f"exact Or.inl q; exact Or.inr (sub_eq_zero.mp q)")
         state.setdefault("hsvar", {})[h] = b
         state.setdefault("hsbit", set()).add(h); continue
+    m = re.match(r"^have (hs\d+) : x(\d+) = 0 ∨ x\2 = 1 := by first \| picus_bit_hyp \|", l)
+    if m:
+        h, b = m.group(1), int(m.group(2))
+        out(depth, f"have {h} := {gated_bit(b)}")
+        state.setdefault("hsvar", {})[h] = b
+        state.setdefault("hsbit", set()).add(h); continue
     m = re.match(r"^rcases (hs\d+) with \1 \| \1$", l)
     if m:
         saved[m.group(1)] = copy.deepcopy(state); out(depth, l); continue
@@ -349,12 +486,19 @@ for raw in body:
         continue
     if l.startswith("exfalso"):
         need = {n for n, (nm, c) in state["val"].items() if nm.startswith("hs") and c == "(0 : F)"}
-        group = onehot_group(need)
+        group = exhausted_group(need)
         name = f"ohn{len(helpers)}"
-        vs = " ".join(f"x{v}" for v in group["vars"])
+        vs = " ".join(f"x{v}" for v in group["vars"] + group["mid"])
         hs_ = " ".join(f"(h{v} : x{v} = 0)" for v in group["vars"])
-        helpers.append(f"theorem {name} {{{vs} : F}} (s : cj{group['sum']} {vs}) {hs_} : False := by\n  simp only [cj{group['sum']}] at s\n" + "\n".join(f"  subst h{v}" for v in group["vars"]) + "\n  norm_num at s\n")
-        out(depth, f"exact ({name} {proj('c' + str(group['sum']))} " + " ".join(state["val"][v][0] for v in group["vars"]) + ").elim")
+        if group["single"]:
+            k = group["sums"][0][0]
+            proof = f"  simp only [cj{k}] at s\n" + "\n".join(f"  subst h{v}" for v in group["vars"]) + "\n  norm_num at s\n"
+        else:
+            zero = " + ".join(f"h{v}" for v in group["vars"])
+            proof = (f"  simp only [{', '.join(f'cj{k}' for k, _ in group['sums'])}] at {' '.join(sum_name(group, k) for k, _ in group['sums'])}\n"
+                     f"  exact one_ne_zero (show (1 : F) = 0 by linear_combination {zero} - ({sum_combo(group)}))\n")
+        helpers.append(f"theorem {name} {{{vs} : F}} {sum_binders(group)} {hs_} : False := by\n{proof}")
+        out(depth, f"exact ({name} {sum_args(group)} " + " ".join(state["val"][v][0] for v in group["vars"]) + ").elim")
         continue
     if l.startswith("first | rfl | (simp only [outputs"):
         final(depth); continue
