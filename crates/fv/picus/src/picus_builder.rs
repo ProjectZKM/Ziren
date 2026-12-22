@@ -224,6 +224,14 @@ const CHOSEN_INPUTS: &[(&str, &str, usize, &str)] = &[
     ("KeccakSpongeControl", "is_final_block", 0, "column.is_final_block"),
 ];
 
+/// Columns the determinism statement takes as assumed-deterministic, as `(chip, field)`: values
+/// a bus fixes although no local constraint mentions them.
+///
+/// `ShaCompressControl` carries the hash state `initial_state` that the compress worker reads
+/// from memory at `h_ptr`; the row only forwards it on the `PrecompileChain` bus, where the
+/// worker's message matches it.  Determinism is stated given that state.
+const CHOSEN_ASSUMED: &[(&str, &str)] = &[("ShaCompressControl", "initial_state")];
+
 struct Emitter<'a> {
     cfg: ExtractionConfig,
     env: &'a BTreeMap<usize, u64>,
@@ -853,6 +861,14 @@ where
             l.kind,
         )
     };
+    let prep_width = if chip.preprocessed_width() > 0 { builder.layout.prep_width } else { 0 };
+    for col in 0..prep_width {
+        em.push_port_from(
+            Port::Input,
+            PicusExpr::Var(builder.layout.preprocessed(0, col)),
+            &format!("preprocessed[{col}]"),
+        );
+    }
     for (l, scope) in sends {
         let l = specialize_lookup(&em, l);
         em.handle_lookup(&l, scope, true);
@@ -881,6 +897,13 @@ where
             let col = start + at;
             if col < width && !env.contains_key(&col) {
                 em.push_port_from(Port::Input, PicusExpr::Var(col), origin);
+            }
+        }
+    }
+    for (_, field) in CHOSEN_ASSUMED.iter().filter(|(c, _)| *c == chip_name) {
+        if let Some((start, end)) = info.name_to_colrange.get(*field) {
+            for col in (*start..*end).filter(|c| *c < width && !env.contains_key(c)) {
+                em.module.assume_deterministic.push(PicusExpr::Var(col));
             }
         }
     }
