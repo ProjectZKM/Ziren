@@ -1,4 +1,5 @@
-//! The BLAKE3 hello-world fixture is shared by STARK and legacy wrap tests.
+//! Same as `hello-world`, but always built with the `imm-wrap-vk` feature, so it hashes its
+//! public values with BLAKE3 instead of SHA256, regardless of `ZKM_IMM_WRAP_VK` at build time.
 
 #![no_std]
 #![no_main]

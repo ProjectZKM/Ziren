@@ -114,9 +114,9 @@ mod zkvm {
         }
     }
 
-    // In `blake3-public-values` mode, the public values are hashed with BLAKE3 instead of SHA256
+    // In `imm-wrap-vk` mode, the public values are hashed with BLAKE3 instead of SHA256
     cfg_if! {
-        if #[cfg(feature = "blake3-public-values")] {
+        if #[cfg(feature = "imm-wrap-vk")] {
             pub static mut PUBLIC_VALUES_HASHER: Option<blake3::Hasher> = None;
         } else {
             use sha2::{Digest, Sha256};
@@ -132,7 +132,7 @@ mod zkvm {
 
         unsafe {
             cfg_if! {
-                if #[cfg(feature = "blake3-public-values")] {
+                if #[cfg(feature = "imm-wrap-vk")] {
                     PUBLIC_VALUES_HASHER = Some(blake3::Hasher::new());
                 } else {
                     PUBLIC_VALUES_HASHER = Some(Sha256::new());

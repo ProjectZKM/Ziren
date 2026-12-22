@@ -7,7 +7,7 @@ cfg_if::cfg_if! {
 }
 
 // `blake3::Hasher::finalize` is an inherent method; `Sha256`'s comes from this trait.
-#[cfg(all(target_os = "zkvm", not(feature = "blake3-public-values")))]
+#[cfg(all(target_os = "zkvm", not(feature = "imm-wrap-vk")))]
 use sha2::Digest;
 
 cfg_if::cfg_if! {
@@ -27,7 +27,7 @@ pub extern "C" fn syscall_halt(exit_code: u8) -> ! {
         let hasher =
             core::mem::take(&mut *core::ptr::addr_of_mut!(zkvm::PUBLIC_VALUES_HASHER)).unwrap();
         cfg_if::cfg_if! {
-            if #[cfg(feature = "blake3-public-values")] {
+            if #[cfg(feature = "imm-wrap-vk")] {
                 let pv_digest_bytes: [u8; 32] = *hasher.finalize().as_bytes();
             } else {
                 let pv_digest_bytes = hasher.finalize();

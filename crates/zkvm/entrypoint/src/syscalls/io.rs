@@ -7,7 +7,7 @@ cfg_if::cfg_if! {
 }
 
 // `blake3::Hasher::update` is an inherent method; `Sha256`'s comes from this trait.
-#[cfg(all(target_os = "zkvm", not(feature = "blake3-public-values")))]
+#[cfg(all(target_os = "zkvm", not(feature = "imm-wrap-vk")))]
 use sha2::digest::Update;
 
 /// Write `nbytes` of data to the prover to a given file descriptor `fd` from `write_buf`.

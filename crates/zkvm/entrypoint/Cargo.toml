@@ -32,9 +32,9 @@ verify = [
   "dep:p3-field",
   "zkm-lib/verify",
 ]
-# Commit the full BLAKE3 public-value digest independently of the proof wrapper.
-blake3-public-values = ["dep:blake3"]
-imm-wrap-vk = ["blake3-public-values"]
+# Use BLAKE3 instead of SHA256 to hash the public values, matching the Groth16 wrap circuit's
+# `imm-wrap-vk` mode. See `zkm-recursion-core`'s `zkm_imm_wrap_vk_mode` for the full picture.
+imm-wrap-vk = ["dep:blake3"]
 
 # The production guest ELF is built from this crate BY PATH (reth-processor
 # patches `zkm-zkvm`/`zkm-lib` onto this tree), so its bytes -- and therefore
