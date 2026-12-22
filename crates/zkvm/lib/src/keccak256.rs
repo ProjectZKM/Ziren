@@ -85,7 +85,7 @@ pub fn keccak_sponge_words(data: &[u8]) -> Vec<u32> {
 /// compiler expands in line; a single 34-word copy becomes a `memcpy` call.
 fn fill_sponge_words(data: &[u8], words: &mut [MaybeUninit<u32>]) {
     const RUN: usize = 16;
-    let aligned = cfg!(target_endian = "little") && data.as_ptr() as usize % 4 == 0;
+    let aligned = cfg!(target_endian = "little") && (data.as_ptr() as usize).is_multiple_of(4);
     let mut full = data.chunks_exact(RATE);
     let mut base = 0;
     for block in &mut full {
