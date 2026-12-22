@@ -81,6 +81,7 @@ message CompactShrinkRequest {
 
 message CompactShrinkResponse {
     bytes result = 1;
-    // Like in CompressResponse
+    // How long the server itself spent proving this call, in milliseconds.
+    // Absent (0) from servers that predate the field.
     uint64 prove_ms = 2;
 }

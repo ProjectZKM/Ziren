@@ -400,6 +400,8 @@ impl Prover<DefaultProverComponents> for NetworkProver {
 
     /// One request for the compact shrink under `mode`, proven on the
     /// network: no shrink here. Only a shrink proof under `mode` is taken.
+    /// `opts.timeout` covers the whole job: the compressed proof and its
+    /// shrink.
     fn prove_shrink_impl<'a>(
         &'a self,
         pk: &ZKMProvingKey,
@@ -462,8 +464,9 @@ mod tests {
         let id = "keccak256-v1";
         let request =
             GenerateProofRequest { shrink_strategy: Some(id.to_string()), ..Default::default() };
-        // Key: field 17, wire type 2 (length-delimited), as a varint.
-        let mut expected = vec![(17 << 3 | 2) as u8 | 0x80, 0x01, id.len() as u8];
+        // Key: field 17, wire type 2 (length-delimited): 17 << 3 | 2 = 138,
+        // whose varint is 0x8A 0x01. Then the length and the bytes.
+        let mut expected = vec![0x8A, 0x01, id.len() as u8];
         expected.extend_from_slice(id.as_bytes());
         assert_eq!(request.encode_to_vec(), expected);
 
