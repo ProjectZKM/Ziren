@@ -2398,7 +2398,7 @@ fn write_module(
         writeln!(w)?;
     }
     const AUTOMATION_MAX_CONJUNCTS: usize = 600;
-    const AUTOMATION_MAX_VARS: usize = 400;
+    const AUTOMATION_MAX_VARS: usize = 560;
     fn has_case_split(c: &PicusConstraint) -> bool {
         match c {
             PicusConstraint::Iff(..) | PicusConstraint::Implies(..) => true,
