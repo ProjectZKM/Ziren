@@ -61,6 +61,95 @@ PASSES = [
 ]
 
 
+HINT = re.compile(r"PICUS_HINT (\S+) (\d+)")
+
+
+def split_first(chain):
+    """The top-level alternatives of `first | a | b | ...`; an unbracketed inner `first` takes
+    the rest of the chain into its alternative, as Lean parses it."""
+    alts, depth, quote, cur = [], 0, False, ""
+    i = 0
+    while i < len(chain):
+        ch = chain[i]
+        if ch == '"' and (i == 0 or chain[i - 1] != "\\"):
+            quote = not quote
+        elif not quote and ch in "([{⟨":
+            depth += 1
+        elif not quote and ch in ")]}⟩":
+            depth -= 1
+        if not quote and depth == 0 and chain.startswith("first | ", i):
+            alts.append(cur + chain[i:])
+            return alts
+        if not quote and depth == 0 and chain.startswith(" | ", i):
+            alts.append(cur)
+            cur = ""
+            i += 3
+            continue
+        cur += ch
+        i += 1
+    alts.append(cur)
+    return alts
+
+
+def outer_first(line):
+    """Index of the first `first | ` outside every bracket and string, or None."""
+    depth, quote, at = 0, False, None
+    for i, ch in enumerate(line):
+        if ch == '"' and (i == 0 or line[i - 1] != "\\"):
+            quote = not quote
+        elif not quote and ch in "([{⟨":
+            depth += 1
+        elif not quote and ch in ")]}⟩":
+            depth -= 1
+        elif not quote and depth == 0 and line.startswith("first | ", i):
+            return i
+    return at
+
+
+def apply_hints(path, hints):
+    """Rewrite every one-line `first | ...` proof of the module: with a hint for the theorem's
+    statement, try the recorded alternative first and keep the whole chain behind it; without
+    one, make each alternative report its index when it closes the goal.  Lean checks every
+    proof either way, so a hint only orders the search."""
+    lines = open(path, encoding="utf-8").read().split("\n")
+    ns, start, out = [], None, []
+    for i, line in enumerate(lines):
+        if line.startswith("namespace "):
+            ns.append(line.split()[1])
+        elif line.startswith("end ") and ns and line.split()[1] == ns[-1]:
+            ns.pop()
+        if line.startswith("theorem "):
+            start = i
+        if (start is not None and i > 0 and lines[i - 1].endswith(":= by")
+                and "first | " in line and line.startswith("  ")):
+            stmt = "\n".join(lines[start:i])
+            name = ".".join(ns + [stmt.split()[1]])
+            key = f"{name}:{hashlib.sha256(stmt.encode()).hexdigest()[:16]}"
+            at = outer_first(line)
+            if at is None:
+                out.append(line)
+                continue
+            prefix, alts = line[:at], split_first(line[at + len("first | "):])
+            k = hints.get(key)
+            if k is not None and k < len(alts) - 1:
+                line = f"{prefix}first | {alts[k]} | {' | '.join(alts)}"
+            else:
+                tagged = [f'({a}; trace "PICUS_HINT {key} {j}")' for j, a in enumerate(alts[:-1])]
+                line = f"{prefix}first | {' | '.join(tagged + alts[-1:])}"
+            start = None
+        out.append(line)
+    text = "\n".join(out)
+    if open(path, encoding="utf-8").read() != text:
+        open(path, "w", encoding="utf-8").write(text)
+
+
+def record_hints(root, hints):
+    for log in Path(root, "logs").glob("*.out"):
+        for key, k in HINT.findall(log.read_text(errors="replace")):
+            hints[key] = int(k)
+    Path(root, "hints.json").write_text(json.dumps(hints, indent=1, sort_keys=True) + "\n")
+
+
 def run(script, args):
     return subprocess.run([sys.executable, os.path.join(HERE, script)] + args).returncode
 
@@ -131,6 +220,7 @@ def main(argv):
         return 1
     if build:
         prepare_proof_cache(root, prefix, cache_identity)
+    before = {p: (Path(p).read_bytes(), os.stat(p)) for p in glob.glob(os.path.join(root, prefix, "C*.lean"))}
     if run("split.py", [file, root, prefix]):
         return 3
     for script in ("run_mod.sh", "check.py"):
@@ -151,8 +241,17 @@ def main(argv):
             mod = os.path.basename(path)[:-5]
             if run(p["script"], p["args"].format(root=root, prefix=prefix, mod=mod, thm=names[0], file=path).split()):
                 print(f"{p['script']}: {mod} kept as generated")
+    hints_file = Path(root, "hints.json")
+    hints = json.loads(hints_file.read_text()) if hints_file.exists() else {}
+    if os.environ.get("PICUS_HINTS", "1") != "0":
+        for path in sorted(glob.glob(os.path.join(root, prefix, "C*.lean"))):
+            apply_hints(path, hints)
+    for path, (data, st) in before.items():
+        if os.path.exists(path) and Path(path).read_bytes() == data:
+            os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns))
     if build:
         rc = subprocess.run(["make", "-C", root, "-k", f"-j{os.environ.get('JOBS', '12')}", "all"]).returncode
+        record_hints(root, hints)
         if rc:
             return rc
         inventory = json.loads(Path(root, "inventory.json").read_text())

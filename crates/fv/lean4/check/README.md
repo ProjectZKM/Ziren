@@ -27,6 +27,16 @@ crates/fv/lean4/check/check.py /scratch/regen/ZirenDet/Chips/MiscInstrs.lean /sc
 A chip is closed when `Check` prints only `propext`, `Classical.choice` and `Quot.sound` for every
 `deterministic`, and every `END` line in `progress.log` shows `rc=0 sorry=0`.
 
+Tactic hints.  Each step lemma ends in a one-line `first | a | b | …` chain.  `check.py` tags
+every alternative with `trace "PICUS_HINT <key> <i>"`, where the key is the theorem's
+namespaced name and a hash of its statement, and after `make` stores the index of the
+alternative that closed each goal in `OUTROOT/hints.json`.  On the next run a goal whose key is
+in that file gets `first | <recorded alternative> | a | b | …`: the recorded tactic is tried
+first and the full chain stays behind it.  A changed statement changes the key, and a recorded
+tactic that no longer closes falls through to the chain, so a hint only orders the search;
+Lean checks every proof as before.  `PICUS_HINTS=0` turns the rewrite off.  The rewrite marks
+every module changed, so `make` re-elaborates all of them on each run.
+
 These conditions are enforced: admitted obligations, missing theorem reports, and additional
 axioms fail the command. A successful `check.py` writes `OUTROOT/closure.json`, containing the
 SHA-256 of the original generated source and the complete list of determinism theorems. An old
