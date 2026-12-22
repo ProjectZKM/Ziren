@@ -2399,6 +2399,7 @@ fn write_module(
     }
     const AUTOMATION_MAX_CONJUNCTS: usize = 600;
     const AUTOMATION_MAX_VARS: usize = 560;
+    const CASES_MAX_CONJUNCTS: usize = 16;
     fn has_case_split(c: &PicusConstraint) -> bool {
         match c {
             PicusConstraint::Iff(..) | PicusConstraint::Implies(..) => true,
@@ -2451,6 +2452,9 @@ fn write_module(
         )
     } else if chunk_names.is_empty() {
         "picus_safe picus_det".to_string()
+    } else if conj.len() <= CASES_MAX_CONJUNCTS {
+        let chunks = chunk_names.join(", ");
+        format!("first\n  | picus_cases [{chunks}]\n  | picus_safe (picus_det [{chunks}])")
     } else {
         format!("picus_safe (picus_det [{}])", chunk_names.join(", "))
     };

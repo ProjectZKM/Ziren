@@ -1126,6 +1126,14 @@ syntax "picus_finish" : tactic
 macro_rules
   | `(tactic| picus_finish) => `(tactic| (picus_prep; picus_close))
 
+/-- Determinism of a small module by case analysis: after the structural opening, `grind`
+splits the product-equals-zero constraints (a guard on an input, such as an is-zero gadget on
+a public value, gets both of its cases). -/
+syntax "picus_cases" (" [" term,* "]")? : tactic
+macro_rules
+  | `(tactic| picus_cases) => `(tactic| (picus_open; grind))
+  | `(tactic| picus_cases [$ts,*]) => `(tactic| (picus_open [$ts,*]; grind))
+
 /-- Direct proof of a postconditions statement: every conjunct is a constraint or a selector
 sum below 2 (`picus_bool_sum`). -/
 syntax "picus_post" (" [" term,* "]")? : tactic
