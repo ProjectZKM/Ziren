@@ -922,6 +922,18 @@ where
             }
         }
     }
+    let public = builder.layout.public(0)..builder.layout.public(builder.layout.num_public);
+    let mut used = BTreeSet::new();
+    for c in &em.module.constraints {
+        crate::lean::collect_vars_constraint(c, &mut used);
+    }
+    for e in em.module.outputs.iter().chain(&em.module.assume_deterministic) {
+        crate::lean::collect_vars_expr(e, &mut used);
+    }
+    for v in used.into_iter().filter(|v| public.contains(v)) {
+        let i = v - builder.layout.public(0);
+        em.push_port_from(Port::Input, PicusExpr::Var(v), &format!("public_values[{i}]"));
+    }
 
     PORT_ORIGINS
         .lock()

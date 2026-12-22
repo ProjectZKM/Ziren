@@ -2185,7 +2185,7 @@ pub fn lean_ident(name: &str) -> String {
     }
 }
 
-fn collect_vars_expr(e: &PicusExpr, out: &mut BTreeSet<usize>) {
+pub(crate) fn collect_vars_expr(e: &PicusExpr, out: &mut BTreeSet<usize>) {
     match e {
         PicusExpr::Const(_) => {}
         PicusExpr::Var(v) => {
@@ -2202,7 +2202,7 @@ fn collect_vars_expr(e: &PicusExpr, out: &mut BTreeSet<usize>) {
     }
 }
 
-fn collect_vars_constraint(c: &PicusConstraint, out: &mut BTreeSet<usize>) {
+pub(crate) fn collect_vars_constraint(c: &PicusConstraint, out: &mut BTreeSet<usize>) {
     match c {
         PicusConstraint::Lt(a, b)
         | PicusConstraint::Leq(a, b)
