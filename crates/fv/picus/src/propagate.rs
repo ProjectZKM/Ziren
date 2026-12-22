@@ -571,6 +571,70 @@ pub(crate) fn to_poly(e: &PicusExpr) -> Option<Poly> {
     })
 }
 
+/// The widths a one-hot row selects.  `width` is `c₀ + Σ cᵢ·fᵢ` with constants of at most 16;
+/// when `constraints` hold a set `S` of bits that contains every `fᵢ` and sums to one, exactly
+/// one flag of `S` is set and the width is `c₀ + c_f` for it (`c_f = 0` for a flag `width` does
+/// not mention).  Returns `(f, c₀ + c_f)` for every `f` of `S`, or `None` when `width` has
+/// another shape or no such set is constrained.
+pub(crate) fn one_hot_widths(
+    width: &PicusExpr,
+    constraints: &[PicusConstraint],
+) -> Option<Vec<(usize, u64)>> {
+    const MAX_WIDTH: u64 = 16;
+    let mut base = 0u64;
+    let mut coef: BTreeMap<usize, u64> = BTreeMap::new();
+    for (m, c) in to_poly(width)?.terms() {
+        match m {
+            [] => base = c,
+            [(v, 1)] => {
+                coef.insert(*v, c);
+            }
+            _ => return None,
+        }
+    }
+    if coef.is_empty() || base > MAX_WIDTH || coef.values().any(|c| base + c > MAX_WIDTH) {
+        return None;
+    }
+    let polys: Vec<Poly> = constraints
+        .iter()
+        .filter_map(|c| match c {
+            PicusConstraint::Eq(e) => to_poly(e),
+            _ => None,
+        })
+        .collect();
+    let bits: BTreeSet<usize> = polys
+        .iter()
+        .filter_map(|p| {
+            let vars = p.vars();
+            let v = *vars.first().filter(|_| vars.len() == 1)?;
+            let bit = Poly::var(v).mul(&Poly::var(v))?.add(&Poly::var(v).scale(P - 1));
+            (*p == bit || *p == bit.scale(P - 1)).then_some(v)
+        })
+        .collect();
+    let set = polys.iter().find_map(|p| {
+        let one = p.0.get(&vec![]).copied()?;
+        let sign = if one == P - 1 {
+            1
+        } else if one == 1 {
+            P - 1
+        } else {
+            return None;
+        };
+        let mut set = BTreeSet::new();
+        for (m, c) in p.terms() {
+            match m {
+                [] => {}
+                [(v, 1)] if c == sign && bits.contains(v) => {
+                    set.insert(*v);
+                }
+                _ => return None,
+            }
+        }
+        coef.keys().all(|v| set.contains(v)).then_some(set)
+    })?;
+    Some(set.into_iter().map(|f| (f, base + coef.get(&f).copied().unwrap_or(0))).collect())
+}
+
 /// A normalized constraint the rules read.
 #[derive(Clone, Debug)]
 enum Fact {

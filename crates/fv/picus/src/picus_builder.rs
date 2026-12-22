@@ -332,6 +332,12 @@ impl<'a> Emitter<'a> {
     /// Byte-table lookups.  Every row of the table (`bytes::ByteChip::trace`) has operands
     /// `b, c ∈ [0, 255]` and, for AND/OR/XOR/NOR/SLL, a byte result, so a lookup implies those
     /// ranges on top of the opcode's relation.
+    ///
+    /// A `Range` lookup `(a, width)` says `a < 2^width`.  With a constant width that is a range
+    /// fact.  With a width the row selects by one-hot flags (`width = c₀ + Σ cᵢ·fᵢ`, the flags
+    /// constrained to bits that sum to one), it is one gated range fact per flag,
+    /// `a·f ≤ 2^(c₀ + c_f) − 1`: the fact of the set flag is the lookup's, and the others read
+    /// `0 ≤ …`.  Any other width stays an abstract call, which constrains nothing.
     fn handle_byte(&mut self, multiplicity: PicusExpr, values: &[PicusExpr]) {
         if matches!(multiplicity, PicusExpr::Const(0)) {
             return;
@@ -391,7 +397,14 @@ impl<'a> Emitter<'a> {
                     assert!(*bits < 32);
                     range(self, a1, (1u64 << bits) - 1);
                 }
-                _ => self.abstract_call("byte_range", &[a1.clone(), b.clone()], &[]),
+                _ => match crate::propagate::one_hot_widths(b, &self.module.constraints) {
+                    Some(widths) => {
+                        for (flag, bits) in widths {
+                            range(self, &(a1.clone() * PicusExpr::Var(flag)), (1u64 << bits) - 1);
+                        }
+                    }
+                    None => self.abstract_call("byte_range", &[a1.clone(), b.clone()], &[]),
+                },
             },
             x if x == ByteOpcode::MSB as u64 => {
                 if !matches!(b, PicusExpr::Const(_)) {
