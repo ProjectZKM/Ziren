@@ -57,15 +57,19 @@ impl Prover<DefaultProverComponents> for MockProver {
         Ok(strategy.mock())
     }
 
+    /// Executes the program and returns a placeholder proof. The proofs the
+    /// guest verifies are not checked, since a mock compressed proof is itself
+    /// a placeholder.
     fn prove_impl<'a>(
         &'a self,
         pk: &ZKMProvingKey,
         stdin: ZKMStdin,
         opts: ProofOpts,
-        context: ZKMContext<'a>,
+        mut context: ZKMContext<'a>,
         kind: ZKMProofKind,
         _elf_id: Option<String>,
     ) -> Result<(ZKMProofWithPublicValues, u64)> {
+        context.skip_deferred_proof_verification = true;
         match kind {
             ZKMProofKind::Core => {
                 let (public_values, _) = self.prover.execute(&pk.elf, &stdin, context)?;
@@ -188,5 +192,28 @@ impl Prover<DefaultProverComponents> for MockProver {
 impl Default for MockProver {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{HashableKey, ProverClient, ZKMProof, ZKMStdin};
+
+    #[test]
+    fn mock_proof_of_a_guest_that_verifies_a_mock_proof() {
+        let client = ProverClient::mock();
+        let (inner_pk, inner_vk) = client.setup(test_artifacts::FIBONACCI_ELF);
+        let mut inner_stdin = ZKMStdin::new();
+        inner_stdin.write(&10u32);
+        let inner = client.prove(&inner_pk, inner_stdin).compressed().run().unwrap();
+
+        let (outer_pk, _) = client.setup(test_artifacts::VERIFY_PROOF_ELF);
+        let mut stdin = ZKMStdin::new();
+        stdin.write(&inner_vk.hash_u32());
+        stdin.write(&vec![inner.public_values.to_vec()]);
+        let ZKMProof::Compressed(proof) = inner.proof else { panic!("not a compressed proof") };
+        stdin.write_proof(*proof, inner_vk.vk);
+
+        client.prove(&outer_pk, stdin).run().unwrap();
     }
 }
