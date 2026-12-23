@@ -1,4 +1,4 @@
-import ZirenDet.Safe
+import ZirenDet.Tactic.Safe
 
 /-!
 # Tactics for replayed derivations (hand-maintained)

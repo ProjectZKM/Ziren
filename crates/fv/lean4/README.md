@@ -16,6 +16,8 @@ The first is generated from the circuits by the sibling crate
 `crates/core/executor/tests/spec_vectors`. Nothing here is written by hand except the
 prelude, the tactic and the ISA model.
 
+[`CLAIMS.md`](CLAIMS.md) lists what is proved, what a reader has to trust and what is not covered.
+
 ## Why determinism is the right property
 
 Determinism is weaker than functional correctness and much easier to discharge, but it is
@@ -35,13 +37,15 @@ program fetch and a previous memory value are *sends* on the bus but *inputs* to
 
 | Path | Origin | What it is |
 |---|---|---|
-| `ZirenDet/Lib.lean` | hand-written | The field `F = ZMod (2^31 - 2^24 + 1)`, the lifting lemmas from `F` to bounded integers, and the `picus_det` tactic. |
-| `ZirenDet/Safe.lean` | hand-written | `picus_safe`, a wrapper that catches any runtime failure of the automation and admits the goal, so a generated file always elaborates. |
+| `ZirenDet/Spec/Field.lean` | hand-written, trusted | The field `F = ZMod (2^31 - 2^24 + 1)`. |
+| `ZirenDet/Tactic/` | hand-written | The lifting lemmas from `F` to bounded integers and the `picus_det` tactic (`Lib.lean`), the step replay (`Replay.lean`). |
+| `ZirenDet/Proof/` | hand-written | Lemmas the gadget proofs of `snippets/` rest on. |
+| `ZirenDet/Tactic/Safe.lean` | hand-written | `picus_safe`, a wrapper that catches any runtime failure of the automation and admits the goal, so a generated file always elaborates. |
 | `ZirenDet/Basic.lean` | generated | The prelude every generated chip file imports. |
-| `ZirenDet/Chips/*.lean` | generated, not committed (62 files, `check/regen_all.sh`) | One file per chip; inside, one *module* per opcode selector, each with its determinism theorem. |
+| `ZirenDet/Chips/*.lean` | generated, not committed (72 files, `check/regen_all.sh`) | One file per chip; inside, one *module* per opcode selector, each with its determinism theorem. |
 | `ZirenDet/Chips.lean` | generated, not committed | Imports every generated chip file and the bridges built on them. |
-| `ZirenDet/Isa.lean` | hand-written | Executable MIPS32r2 semantics: `decode`, `step`, `run`. Little-endian, delay slots, `$zero` sink, separate `HI`/`LO`. |
-| `ZirenDet/IsaVectors.lean` | generated, not committed | 770 specification vectors replayed through `Isa.run`, each `by native_decide`. |
+| `ZirenDet/Spec/Isa.lean` | hand-written, trusted | Executable MIPS32r2 semantics: `decode`, `step`, `run`. Little-endian, delay slots, `$zero` sink, separate `HI`/`LO`. |
+| `ZirenDet/IsaVectors.lean` | generated, not committed | 770 specification vectors replayed through `Isa.run`, each `by decide +kernel`. |
 | `ZirenDet/IsaDecode.lean` | generated, not committed | 2275 decodings of real instruction words checked against the emulator's decoder output. |
 | `ZirenDet/Bridge/*.lean` | hand-written | The *functional* direction: this chip computes *that* ISA function. One worked example (`AddSub`), still open; it builds against the generated chip files. |
 
@@ -101,7 +105,8 @@ lake build                      # ZirenDet: the library and the gadget proofs
 
 Point `ELAN_HOME` and `XDG_CACHE_HOME` at a disk with room when the home filesystem is small, and
 put `$ELAN_HOME/bin` on `PATH` in non-interactive shells, or `lake` cannot find or re-downloads
-the toolchain.
+the toolchain. Keep the project and Mathlib's compiled files on a local or in-memory disk: every
+module loads them, which takes about 3 s there and close to a minute from a network disk.
 
 The chip files are generated, not committed. `check/regen_all.sh OUT` writes all of them, with
 their gadget snippets, under `OUT`; `zkm-picus --chip NAME --format lean --derive --lean-out-dir

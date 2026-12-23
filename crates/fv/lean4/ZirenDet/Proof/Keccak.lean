@@ -1,4 +1,4 @@
-import ZirenDet.Replay
+import ZirenDet.Tactic.Replay
 
 /-!
 # Keccak round gadget

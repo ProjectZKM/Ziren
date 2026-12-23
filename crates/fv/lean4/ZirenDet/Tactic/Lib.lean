@@ -1,11 +1,10 @@
-import Mathlib
+import ZirenDet.Spec.Field
 
 /-!
 # Ziren determinism library (hand-maintained)
 
 `ZirenDet/Basic.lean` (generated) re-exports this file.  It holds
 
-* the KoalaBear field `F`,
 * the lifting lemmas that move a bounded field element to an integer,
 * `picus_det`, the closing tactic of every generated determinism / postcondition theorem.
 
@@ -32,17 +31,6 @@ obligation shows as a warning.
 -/
 
 namespace ZirenDet
-
-/-- The KoalaBear prime `2^31 - 2^24 + 1`. -/
-abbrev KB : ℕ := 2130706433
-
--- `KB` is prime; the `norm_num` certificate for a 31-bit prime needs a deeper kernel recursion
--- limit than the default (it checks in about 3 s).
-set_option maxRecDepth 100000 in
-instance : Fact (Nat.Prime KB) := ⟨by norm_num⟩
-
-/-- The base field of every Ziren AIR. -/
-abbrev F := ZMod KB
 
 /-! ### Lifting lemmas -/
 

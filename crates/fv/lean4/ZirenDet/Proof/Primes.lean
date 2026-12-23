@@ -1,4 +1,4 @@
-import ZirenDet.Pratt
+import ZirenDet.Proof.Pratt
 
 namespace ZirenDet.Primes
 

@@ -1,5 +1,5 @@
-import ZirenDet.Pratt
-import ZirenDet.Primes
+import ZirenDet.Proof.Pratt
+import ZirenDet.Proof.Primes
 
 /-!
 # Edwards addition denominators
