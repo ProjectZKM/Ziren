@@ -1,6 +1,9 @@
 //! Calls the guest's `memcpy` and `memset` with every length from 0 to 600 and every
 //! alignment of the pointers, and compares the destination, with the eight bytes on either
 //! side of the range, against what a byte loop leaves there.
+//!
+//! The routines are called through pointers the compiler cannot see through: it knows that
+//! both return their first argument, and would otherwise drop the check of the return value.
 #![no_std]
 #![no_main]
 zkm_zkvm::entrypoint!(main);
@@ -11,6 +14,9 @@ extern "C" {
     fn memcpy(dst: *mut u8, src: *const u8, n: usize) -> *mut u8;
     fn memset(dst: *mut u8, byte: i32, n: usize) -> *mut u8;
 }
+
+type Memcpy = unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8;
+type Memset = unsafe extern "C" fn(*mut u8, i32, usize) -> *mut u8;
 
 const MAX_LEN: usize = 600;
 const GUARD: usize = 8;
@@ -34,6 +40,8 @@ fn reset(dst: &mut Buffer, end: usize) {
 }
 
 pub fn main() {
+    let copy: Memcpy = black_box(memcpy);
+    let set: Memset = black_box(memset);
     let mut dst = Buffer([0; SIZE]);
     let mut src = Buffer([0; SIZE]);
     for (i, byte) in src.0.iter_mut().enumerate() {
@@ -47,7 +55,7 @@ pub fn main() {
                 reset(&mut dst, end);
                 let start = dst.0.as_mut_ptr().wrapping_add(at);
                 let out = unsafe {
-                    memcpy(black_box(start), black_box(src.0.as_ptr().add(from)), black_box(len))
+                    copy(black_box(start), black_box(src.0.as_ptr().add(from)), black_box(len))
                 };
                 assert!(out == start, "memcpy returns dst");
                 for (i, &byte) in dst.0[..end].iter().enumerate() {
@@ -59,7 +67,7 @@ pub fn main() {
             for fill in [0i32, 0xa5, 0x1ff, -128] {
                 reset(&mut dst, end);
                 let start = dst.0.as_mut_ptr().wrapping_add(at);
-                let out = unsafe { memset(black_box(start), black_box(fill), black_box(len)) };
+                let out = unsafe { set(black_box(start), black_box(fill), black_box(len)) };
                 assert!(out == start, "memset returns dst");
                 for (i, &byte) in dst.0[..end].iter().enumerate() {
                     let want = if i >= at && i < at + len { fill as u8 } else { before(i) };
