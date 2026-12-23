@@ -71,13 +71,41 @@ pub fn keccak_sponge_words(data: &[u8]) -> Vec<u32> {
 
 /// Writes the sponge layout of `data` into `words`, which must hold exactly
 /// `(⌊len/R⌋ + 1) · S` words; every one of them is written.
+///
+/// Sponge words are little-endian, the guest's byte order, so the bytes of
+/// `data` are the bytes of the words:
+///
+/// ```text
+///   full block, data word-aligned   ->  34 word loads and stores
+///   full block, otherwise           ->  34 unaligned word loads
+///   last block, ⌊rem/4⌋ whole words ->  one `memcpy`
+/// ```
+///
+/// The aligned copy is split into runs of at most 16 words, which the
+/// compiler expands in line; a single 34-word copy becomes a `memcpy` call.
 fn fill_sponge_words(data: &[u8], words: &mut [MaybeUninit<u32>]) {
+    const RUN: usize = 16;
+    let aligned = cfg!(target_endian = "little") && (data.as_ptr() as usize).is_multiple_of(4);
     let mut full = data.chunks_exact(RATE);
     let mut base = 0;
     for block in &mut full {
         let out = &mut words[base..base + STRIDE];
-        for (w, chunk) in block.chunks_exact(4).enumerate() {
-            out[w].write(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        if aligned {
+            let src = block.as_ptr().cast::<u32>();
+            let dst = out.as_mut_ptr().cast::<u32>();
+            unsafe {
+                core::ptr::copy_nonoverlapping(src, dst, RUN);
+                core::ptr::copy_nonoverlapping(src.add(RUN), dst.add(RUN), RUN);
+                core::ptr::copy_nonoverlapping(
+                    src.add(2 * RUN),
+                    dst.add(2 * RUN),
+                    RATE_WORDS - 2 * RUN,
+                );
+            }
+        } else {
+            for (w, chunk) in block.chunks_exact(4).enumerate() {
+                out[w].write(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+            }
         }
         out[RATE_WORDS].write(0);
         out[RATE_WORDS + 1].write(0);
@@ -86,14 +114,18 @@ fn fill_sponge_words(data: &[u8], words: &mut [MaybeUninit<u32>]) {
 
     let rem = full.remainder();
     let out = &mut words[base..base + STRIDE];
-    let mut tail = rem.chunks_exact(4);
-    let mut w = 0;
-    for chunk in &mut tail {
-        out[w].write(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-        w += 1;
+    let w = rem.len() / 4;
+    if cfg!(target_endian = "little") {
+        unsafe {
+            core::ptr::copy_nonoverlapping(rem.as_ptr(), out.as_mut_ptr().cast::<u8>(), 4 * w);
+        }
+    } else {
+        for (slot, chunk) in out.iter_mut().zip(rem.chunks_exact(4)) {
+            slot.write(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
+        }
     }
     let mut last = 0u32;
-    for (k, &byte) in tail.remainder().iter().enumerate() {
+    for (k, &byte) in rem[4 * w..].iter().enumerate() {
         last |= (byte as u32) << (8 * k);
     }
     last |= 1u32 << (8 * (rem.len() % 4));
@@ -152,8 +184,15 @@ mod tests {
                 state as u8
             })
             .collect();
-        for len in 0..=600 {
-            assert_eq!(keccak_sponge_words(&data[..len]), reference(&data[..len]), "len {len}");
+        for offset in 0..4 {
+            for len in 0..=600 {
+                let input = &data[offset..offset + len];
+                assert_eq!(
+                    keccak_sponge_words(input),
+                    reference(input),
+                    "offset {offset} len {len}"
+                );
+            }
         }
         assert_eq!(keccak_sponge_words(&data), reference(&data));
     }
