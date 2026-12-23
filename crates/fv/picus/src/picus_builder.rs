@@ -224,6 +224,14 @@ const CHOSEN_INPUTS: &[(&str, &str, usize, &str)] = &[
     ("KeccakSpongeControl", "is_final_block", 0, "column.is_final_block"),
 ];
 
+/// Columns the determinism statement takes as assumed-deterministic, as `(chip, field)`: values
+/// a bus fixes although no local constraint mentions them.
+///
+/// `ShaCompressControl` carries the hash state `initial_state` that the compress worker reads
+/// from memory at `h_ptr`; the row only forwards it on the `PrecompileChain` bus, where the
+/// worker's message matches it.  Determinism is stated given that state.
+const CHOSEN_ASSUMED: &[(&str, &str)] = &[("ShaCompressControl", "initial_state")];
+
 struct Emitter<'a> {
     cfg: ExtractionConfig,
     env: &'a BTreeMap<usize, u64>,
@@ -324,6 +332,12 @@ impl<'a> Emitter<'a> {
     /// Byte-table lookups.  Every row of the table (`bytes::ByteChip::trace`) has operands
     /// `b, c ∈ [0, 255]` and, for AND/OR/XOR/NOR/SLL, a byte result, so a lookup implies those
     /// ranges on top of the opcode's relation.
+    ///
+    /// A `Range` lookup `(a, width)` says `a < 2^width`.  With a constant width that is a range
+    /// fact.  With a width the row selects by one-hot flags (`width = c₀ + Σ cᵢ·fᵢ`, the flags
+    /// constrained to bits that sum to one), it is one gated range fact per flag,
+    /// `a·f ≤ 2^(c₀ + c_f) − 1`: the fact of the set flag is the lookup's, and the others read
+    /// `0 ≤ …`.  Any other width stays an abstract call, which constrains nothing.
     fn handle_byte(&mut self, multiplicity: PicusExpr, values: &[PicusExpr]) {
         if matches!(multiplicity, PicusExpr::Const(0)) {
             return;
@@ -383,7 +397,14 @@ impl<'a> Emitter<'a> {
                     assert!(*bits < 32);
                     range(self, a1, (1u64 << bits) - 1);
                 }
-                _ => self.abstract_call("byte_range", &[a1.clone(), b.clone()], &[]),
+                _ => match crate::propagate::one_hot_widths(b, &self.module.constraints) {
+                    Some(widths) => {
+                        for (flag, bits) in widths {
+                            range(self, &(a1.clone() * PicusExpr::Var(flag)), (1u64 << bits) - 1);
+                        }
+                    }
+                    None => self.abstract_call("byte_range", &[a1.clone(), b.clone()], &[]),
+                },
             },
             x if x == ByteOpcode::MSB as u64 => {
                 if !matches!(b, PicusExpr::Const(_)) {
@@ -853,6 +874,14 @@ where
             l.kind,
         )
     };
+    let prep_width = if chip.preprocessed_width() > 0 { builder.layout.prep_width } else { 0 };
+    for col in 0..prep_width {
+        em.push_port_from(
+            Port::Input,
+            PicusExpr::Var(builder.layout.preprocessed(0, col)),
+            &format!("preprocessed[{col}]"),
+        );
+    }
     for (l, scope) in sends {
         let l = specialize_lookup(&em, l);
         em.handle_lookup(&l, scope, true);
@@ -884,6 +913,13 @@ where
             }
         }
     }
+    for (_, field) in CHOSEN_ASSUMED.iter().filter(|(c, _)| *c == chip_name) {
+        if let Some((start, end)) = info.name_to_colrange.get(*field) {
+            for col in (*start..*end).filter(|c| *c < width && !env.contains_key(c)) {
+                em.module.assume_deterministic.push(PicusExpr::Var(col));
+            }
+        }
+    }
     for col in annotated(&info.output_ranges) {
         let name = info.col_to_name.get(&col).cloned().unwrap_or_default();
         em.push_port_from(Port::Output, PicusExpr::Var(col), &format!("column.{name}"));
@@ -898,6 +934,18 @@ where
                 em.push_port(Port::Output, v);
             }
         }
+    }
+    let public = builder.layout.public(0)..builder.layout.public(builder.layout.num_public);
+    let mut used = BTreeSet::new();
+    for c in &em.module.constraints {
+        crate::lean::collect_vars_constraint(c, &mut used);
+    }
+    for e in em.module.outputs.iter().chain(&em.module.assume_deterministic) {
+        crate::lean::collect_vars_expr(e, &mut used);
+    }
+    for v in used.into_iter().filter(|v| public.contains(v)) {
+        let i = v - builder.layout.public(0);
+        em.push_port_from(Port::Input, PicusExpr::Var(v), &format!("public_values[{i}]"));
     }
 
     PORT_ORIGINS

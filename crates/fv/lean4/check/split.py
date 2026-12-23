@@ -197,7 +197,7 @@ chk = [f"#print axioms {'.'.join([n for n in d['ns'] if n] + ['deterministic'])}
 write_if_changed(os.path.join(root, mp, "Check.lean"),
     "\n".join(imports + [f"import {mp}.{b['mod']}" for b in chunks] + [""] + chk + ['#print "PICUS_FILE_DONE"', ""])
 )
-alld = " ".join(f"{mp}/{b['mod']}.olean" for b in chunks)
+alld = " ".join([f"{mp}/P.olean"] + [f"{mp}/{b['mod']}.olean" for b in chunks])
 mk.append(f"check: {alld}\n\t$(LEANRUN) {mp} Check\n")
 open(os.path.join(root, "Makefile"), "w").write("\n".join(mk))
 

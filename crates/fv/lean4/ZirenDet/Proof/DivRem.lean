@@ -1,5 +1,5 @@
-import ZirenDet.Replay
-import ZirenDet.Gadgets
+import ZirenDet.Tactic.Replay
+import ZirenDet.Proof.Gadgets
 open ZirenDet
 set_option maxHeartbeats 0
 set_option linter.unusedVariables false

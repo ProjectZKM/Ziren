@@ -459,7 +459,7 @@ impl Poly {
         (Poly(a), Poly(b))
     }
     /// Substitutes constants for variables.
-    fn subst(&self, env: &BTreeMap<usize, u64>) -> Poly {
+    pub(crate) fn subst(&self, env: &BTreeMap<usize, u64>) -> Poly {
         let mut r: BTreeMap<Mono, u64> = BTreeMap::new();
         for (m, c) in &self.0 {
             let mut coef = *c;
@@ -569,6 +569,70 @@ pub(crate) fn to_poly(e: &PicusExpr) -> Option<Poly> {
             r
         }
     })
+}
+
+/// The widths a one-hot row selects.  `width` is `c₀ + Σ cᵢ·fᵢ` with constants of at most 16;
+/// when `constraints` hold a set `S` of bits that contains every `fᵢ` and sums to one, exactly
+/// one flag of `S` is set and the width is `c₀ + c_f` for it (`c_f = 0` for a flag `width` does
+/// not mention).  Returns `(f, c₀ + c_f)` for every `f` of `S`, or `None` when `width` has
+/// another shape or no such set is constrained.
+pub(crate) fn one_hot_widths(
+    width: &PicusExpr,
+    constraints: &[PicusConstraint],
+) -> Option<Vec<(usize, u64)>> {
+    const MAX_WIDTH: u64 = 16;
+    let mut base = 0u64;
+    let mut coef: BTreeMap<usize, u64> = BTreeMap::new();
+    for (m, c) in to_poly(width)?.terms() {
+        match m {
+            [] => base = c,
+            [(v, 1)] => {
+                coef.insert(*v, c);
+            }
+            _ => return None,
+        }
+    }
+    if coef.is_empty() || base > MAX_WIDTH || coef.values().any(|c| base + c > MAX_WIDTH) {
+        return None;
+    }
+    let polys: Vec<Poly> = constraints
+        .iter()
+        .filter_map(|c| match c {
+            PicusConstraint::Eq(e) => to_poly(e),
+            _ => None,
+        })
+        .collect();
+    let bits: BTreeSet<usize> = polys
+        .iter()
+        .filter_map(|p| {
+            let vars = p.vars();
+            let v = *vars.first().filter(|_| vars.len() == 1)?;
+            let bit = Poly::var(v).mul(&Poly::var(v))?.add(&Poly::var(v).scale(P - 1));
+            (*p == bit || *p == bit.scale(P - 1)).then_some(v)
+        })
+        .collect();
+    let set = polys.iter().find_map(|p| {
+        let one = p.0.get(&vec![]).copied()?;
+        let sign = if one == P - 1 {
+            1
+        } else if one == 1 {
+            P - 1
+        } else {
+            return None;
+        };
+        let mut set = BTreeSet::new();
+        for (m, c) in p.terms() {
+            match m {
+                [] => {}
+                [(v, 1)] if c == sign && bits.contains(v) => {
+                    set.insert(*v);
+                }
+                _ => return None,
+            }
+        }
+        coef.keys().all(|v| set.contains(v)).then_some(set)
+    })?;
+    Some(set.into_iter().map(|f| (f, base + coef.get(&f).copied().unwrap_or(0))).collect())
 }
 
 /// A normalized constraint the rules read.
@@ -2480,6 +2544,64 @@ impl Search {
         })
     }
 
+    /// The one-hot set to split on: `chosen`, unless its first feasible branch leaves an output
+    /// open and a smaller set a split could take determines every output in its first feasible
+    /// branch, by propagation alone.  Splitting on the smaller set first keeps the search from
+    /// multiplying the two (a shift's bit amount, which fixes the shifted bytes, before its
+    /// byte amount, which the result is then linear in).
+    fn closing_one_hot(&self, st: &State, chosen: Vec<usize>) -> Vec<usize> {
+        let closes = |bits: &[usize]| -> bool {
+            for &k in bits {
+                let mut s = st.clone();
+                for &b in bits {
+                    s.assign(b, u64::from(b == k));
+                }
+                let mut inner = Search {
+                    outputs: self.outputs.clone(),
+                    branches: 0,
+                    rules: BTreeMap::new(),
+                    lemmas: BTreeSet::new(),
+                    stuck: BTreeSet::new(),
+                    overflow: false,
+                    probing: false,
+                    deadline: self.deadline,
+                    phase_us: [0; 4],
+                };
+                inner.propagate(&mut s);
+                if !s.infeasible {
+                    return self.outputs.iter().all(|o| s.known.contains(o));
+                }
+            }
+            false
+        };
+        if closes(&chosen) {
+            return chosen;
+        }
+        let mut seen = vec![chosen.clone()];
+        for f in &st.facts {
+            let Fact::Zero(p) = f else { continue };
+            for m in p.0.keys() {
+                if !m.iter().any(|(v, _)| !st.known.contains(v)) {
+                    continue;
+                }
+                for (v, _) in m {
+                    if !st.known.contains(v) || st.ub.get(v) != Some(&1) {
+                        continue;
+                    }
+                    let Some(set) = self.one_hot_set_of(st, *v) else { continue };
+                    if set.len() >= chosen.len() || seen.contains(&set) {
+                        continue;
+                    }
+                    if closes(&set) {
+                        return set;
+                    }
+                    seen.push(set);
+                }
+            }
+        }
+        chosen
+    }
+
     /// A case split on a fact equal in both witnesses: a known bit multiplying an unknown, else
     /// a known polynomial that is the coefficient of a single unknown (zero or nonzero).
     fn pick_split(&self, st: &State, missing: &[usize]) -> Option<Split> {
@@ -2623,6 +2745,7 @@ impl Search {
             }
             match split {
                 Some(Split::OneHot(bits)) => {
+                    let bits = self.closing_one_hot(&st, bits);
                     let mut branches = vec![];
                     for &k in &bits {
                         let mut s = st.clone();

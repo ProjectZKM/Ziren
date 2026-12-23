@@ -1,4 +1,4 @@
-import ZirenDet.Lib
+import ZirenDet.Tactic.Lib
 
 /-!
 # `picus_safe`: never let a generated file fail to elaborate

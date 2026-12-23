@@ -24,6 +24,12 @@ forced by its constraints.
    fetches, memory reads, the received CPU / precompile state and syscall arguments are inputs;
    memory writes, the sent state, syscall calls and global sends are outputs.  Byte-table lookups
    become range / bit constraints or calls to abstract helper modules (`byte_and`, …).
+   More inputs: preprocessed columns are fixed by the verifying key, so every preprocessed
+   column is an input (`preprocessed[i]`); the verifier fixes the public values, so every
+   public value a module reads is an input (`public_values[i]`); and a column that a bus fixes but no
+   local constraint mentions is assumed deterministic (`CHOSEN_ASSUMED` in `picus_builder.rs`,
+   today ShaCompressControl's `initial_state`, which the compress worker reads from memory
+   and matches on the `PrecompileChain` bus).
 5. One module is emitted per `#[picus(selector)]` column, specialized with that selector at one,
    the others at zero and `is_real` at one (`Chip__is_xxx`); a chip without selectors gets one
    module.  A `top` module proves the selector shape (boolean, mutually exclusive, or a partition

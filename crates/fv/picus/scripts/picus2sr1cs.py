@@ -10,7 +10,8 @@ rank-1 constraints through auxiliary wires.  Two approximations, both reported:
   outputs are declared as extra *inputs*.  That is the same assumption the Lean theorem makes
   (`h_<helper>` : the helper relation is deterministic) when the helper's inputs are module
   inputs; when they are internal wires it over-approximates determinism (can hide a bug, never
-  invents one).
+  invents one).  An output that is an expression (a multiplicity-scaled lookup value
+  `x_a * x_b`) gets a fresh wire, declared an input and tied to the expression.
 * `(<=> ...)` (comparison summaries) has no R1CS form; modules containing one are skipped.
 
 usage: picus2sr1cs.py <picus-file>... [--out DIR] [--run] [--timeout MS] [--jobs N]
@@ -193,8 +194,13 @@ def convert_module(prime, name, forms):
             continue
         if head == "call":
             outs, helper, ins = fm[1], fm[2], fm[3]
-            for x in outs:
-                if x not in inputs:
+            for j, x in enumerate(outs):
+                if isinstance(x, list):
+                    t = f"x_{9000000 + calls * 64 + j}"
+                    inputs.append(t)
+                    f.var(t)
+                    f.eq0(["-", t, x])
+                elif x not in inputs:
                     inputs.append(x)
                     f.var(x)
             for i in ins:

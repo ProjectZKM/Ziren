@@ -1,5 +1,5 @@
 import ZirenDet.Chips.AddSub
-import ZirenDet.Isa
+import ZirenDet.Spec.Isa
 
 /-!
 # Bridge: the AddSub chip computes the ISA's `alu`

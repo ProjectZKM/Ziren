@@ -41,7 +41,9 @@ pub struct U256BitwiseChip;
 #[repr(C)]
 pub struct U256AddSubCols<T> {
     pub call: U256CallCols<T>,
+    #[picus(selector)]
     pub is_add: T,
+    #[picus(selector)]
     pub is_sub: T,
     /// The words of `x`: previous value (the operand) and timestamps.
     pub x: [MemoryStoreCols<T>; 8],

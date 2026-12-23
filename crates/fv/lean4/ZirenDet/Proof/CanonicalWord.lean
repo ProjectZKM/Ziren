@@ -1,4 +1,4 @@
-import ZirenDet.Replay
+import ZirenDet.Tactic.Replay
 open ZirenDet
 set_option maxHeartbeats 0
 set_option linter.unusedVariables false
@@ -87,14 +87,18 @@ theorem inj {a0 a1 a2 a3 za c0 c1 c2 c3 zc : F}
 
 end ZirenDet.CanonicalWord
 
-/-- A byte bound, read off the context or off two gated ranges. -/
+/-- A byte bound, read off the context or off two gated ranges.  The context is searched up to
+reducible unfolding only: a hypothesis of another shape is then rejected at once, where the
+default search unfolds field arithmetic on its literals and does not return. -/
 syntax "picus_cw_bound" : tactic
 macro_rules
   | `(tactic| picus_cw_bound) =>
     `(tactic| first
-        | assumption
-        | exact ZirenDet.CanonicalWord.gated_bound' (by assumption) (by assumption) (by assumption)
-        | exact ZirenDet.CanonicalWord.gated_bound (by assumption) (by assumption) (by assumption))
+        | with_reducible assumption
+        | exact ZirenDet.CanonicalWord.gated_bound' (by with_reducible assumption)
+            (by with_reducible assumption) (by with_reducible assumption)
+        | exact ZirenDet.CanonicalWord.gated_bound (by with_reducible assumption)
+            (by with_reducible assumption) (by with_reducible assumption))
 
 open Lean Elab Tactic Meta in
 /-- Closes `y = x` when both are the same byte (or the flag) of two range-checked words with
@@ -161,9 +165,11 @@ elab "picus_canonical_word" : tactic => withMainContext do
                 (a0 := $a0) (a1 := $a1) (a2 := $a2) (a3 := $a3) (za := $za)
                 (c0 := $c0) (c1 := $c1) (c2 := $c2) (c3 := $c3) (zc := $zc)
                 (by picus_cw_bound) (by picus_cw_bound) (by picus_cw_bound)
-                (by assumption) (by assumption) (by assumption) (by assumption)
+                (by with_reducible assumption) (by with_reducible assumption)
+                (by with_reducible assumption) (by with_reducible assumption)
                 (by picus_cw_bound) (by picus_cw_bound) (by picus_cw_bound)
-                (by assumption) (by assumption) (by assumption) (by assumption) hcw_w))
+                (by with_reducible assumption) (by with_reducible assumption)
+                (by with_reducible assumption) (by with_reducible assumption) hcw_w))
               evalTactic (← `(tactic| first
                 | exact hcw.1
                 | exact hcw.2.1

@@ -47,7 +47,9 @@ pub struct U256ShrChip;
 pub struct U256ShiftCols<T> {
     pub call: U256CallCols<T>,
     /// `SHL` in the `U256Shl` chip, `SHR` in the `U256Shr` chip.
+    #[picus(selector)]
     pub is_plain: T,
+    #[picus(selector)]
     pub is_sar: T,
     /// The words of `x`: previous value (the shifted word) and timestamps.
     pub x: [MemoryStoreCols<T>; 8],

@@ -444,12 +444,14 @@ impl Replay<'_> {
         }
     }
 
-    /// The is-zero pair `1 − inv·S − z = 0`, `α·z·S = 0` (`α = ±1`) over a known sum `S`:
-    /// returns `(a, inv, z, S, (b, α))` for the conjuncts `a` and `b` in `support`, `b` when present.
+    /// The is-zero pair `σ·(1 − inv·S − z) = 0` (`σ = ±1`), `α·z·S = 0` (`α = ±1`) over a known
+    /// sum `S`: returns `(a, σ, inv, z, S, (b, α))` for the conjuncts `a` and `b` in `support`,
+    /// `b` when present.
+    #[allow(clippy::type_complexity)]
     fn iszero_pair(
         &self,
         support: &BTreeSet<u32>,
-    ) -> Option<(u32, usize, usize, Poly, Option<(u32, u64)>)> {
+    ) -> Option<(u32, u64, usize, usize, Poly, Option<(u32, u64)>)> {
         let polys: Vec<(u32, Poly)> = support
             .iter()
             .filter_map(|&o| match self.m.constraints.get(o as usize)? {
@@ -459,10 +461,13 @@ impl Replay<'_> {
             .collect();
         let same = |u: usize| self.xn(u) == self.yn(u);
         for (a, p) in &polys {
+            let sigma = match p.terms().find(|(m, _)| m.is_empty()).map(|t| t.1) {
+                Some(1) => 1,
+                Some(k) if k == P - 1 => P - 1,
+                _ => continue,
+            };
+            let p = &p.scale(sigma);
             let terms: Vec<(&[(usize, u32)], u64)> = p.terms().collect();
-            if terms.iter().find(|(m, _)| m.is_empty()).map(|t| t.1) != Some(1) {
-                continue;
-            }
             let Some(z) = terms.iter().find_map(|(m, c)| match m {
                 [(z, 1)] if *c == P - 1 => Some(*z),
                 _ => None,
@@ -499,7 +504,7 @@ impl Replay<'_> {
                 }
                 [1, P - 1].into_iter().find(|&alpha| qz == s.scale(alpha)).map(|alpha| (*b, alpha))
             });
-            return Some((*a, inv, z, s, gate));
+            return Some((*a, sigma, inv, z, s, gate));
         }
         None
     }
@@ -507,19 +512,22 @@ impl Replay<'_> {
     /// The is-zero flag and its inverse witness as direct proofs: the flag by the split
     /// `S = 0 ∨ S ≠ 0`, the inverse (once the flag is known) by cancelling `S ≠ 0`.
     fn iszero_step(&self, v: usize, support: &BTreeSet<u32>) -> Option<String> {
-        let (a, inv, z, s, gate) = self.iszero_pair(support)?;
+        let (a, sigma, inv, z, s, gate) = self.iszero_pair(support)?;
         let st = self.poly_n(&s)?;
+        let diff =
+            if sigma == 1 { format!("c{a} - d{a}") } else { format!("(-1) * (c{a} - d{a})") };
+        let sg = if sigma == 1 { "" } else { "(-1) * " };
         let (x, y) = (self.xn(v), self.yn(v));
         if let (true, Some((b, alpha))) = (v == z, gate) {
             let sign = if alpha == 1 { "" } else { "-" };
             let (xi, yi) = (self.xn(inv), self.yn(inv));
             Some(format!(
-                "refine (eq_or_ne ({st}) 0).elim (fun hs => ?_) (fun hs => ?_); linear_combination c{a} - d{a} - ({yi} - {xi}) * hs; have hx : {x} = 0 := (mul_eq_zero.mp (show {x} * ({st}) = 0 by linear_combination {sign}c{b})).resolve_right hs; have hy : {y} = 0 := (mul_eq_zero.mp (show {y} * ({st}) = 0 by linear_combination {sign}d{b})).resolve_right hs; rw [hx, hy]"
+                "refine (eq_or_ne ({st}) 0).elim (fun hs => ?_) (fun hs => ?_); linear_combination {diff} - ({yi} - {xi}) * hs; have hx : {x} = 0 := (mul_eq_zero.mp (show {x} * ({st}) = 0 by linear_combination {sign}c{b})).resolve_right hs; have hy : {y} = 0 := (mul_eq_zero.mp (show {y} * ({st}) = 0 by linear_combination {sign}d{b})).resolve_right hs; rw [hx, hy]"
             ))
         } else if v == inv && self.xn(z) == self.yn(z) {
             let zx = self.xn(z);
             Some(format!(
-                "have hs : ({st}) ≠ 0 := fun h => absurd (show (1 : F) - {zx} = 0 by linear_combination c{a} + {x} * h) (by norm_num); exact mul_right_cancel₀ hs (by linear_combination c{a} - d{a})"
+                "have hs : ({st}) ≠ 0 := fun h => absurd (show (1 : F) - {zx} = 0 by linear_combination {sg}c{a} + {x} * h) (by norm_num); exact mul_right_cancel₀ hs (by linear_combination {diff})"
             ))
         } else {
             None
@@ -1075,12 +1083,28 @@ impl Replay<'_> {
         None
     }
 
+    /// The variables a case of the replay fixed to a constant in both witnesses, with the value.
+    fn fixed_values(&self) -> BTreeMap<usize, u64> {
+        self.xmap
+            .iter()
+            .filter(|(v, _)| self.xn(**v) == self.yn(**v))
+            .filter_map(|(v, name)| {
+                let value = name.strip_prefix('(')?.strip_suffix(" : F)")?.parse().ok()?;
+                Some((*v, value))
+            })
+            .collect()
+    }
+
     /// Every one-hot sum over bits among the conjuncts: `(o, members, bit conjuncts, negated)`
     /// for `Σ b − 1 = 0` (`negated` for `1 − Σ b = 0`), each member with a conjunct `b·(b − 1) = 0`.
-    fn onehot_groups(&self) -> Vec<(u32, Vec<usize>, Vec<u32>, bool)> {
+    /// A variable of `fixed` counts as its value, so `Σ b − s = 0` is a group where `s = 1`.
+    fn onehot_groups(
+        &self,
+        fixed: &BTreeMap<usize, u64>,
+    ) -> Vec<(u32, Vec<usize>, Vec<u32>, bool)> {
         let polys: Vec<(u32, Poly)> = (0..self.m.constraints.len() as u32)
             .filter_map(|o| match self.m.constraints.get(o as usize)? {
-                PicusConstraint::Eq(e) => Some((o, to_poly(e)?)),
+                PicusConstraint::Eq(e) => Some((o, to_poly(e)?.subst(fixed))),
                 _ => None,
             })
             .collect();
@@ -1133,12 +1157,29 @@ impl Replay<'_> {
     ///
     /// With `zero_weight` the conjunct may also leave `v` out (weight `c_v = 0`, the octet-0 flag
     /// of that position): distinct pair sums fix the whole group `b`, so `v` with it.
+    ///
+    /// The conjuncts are read as written first, and then with the variables the case fixed
+    /// replaced by their values (a sum `Σ b = s` and a weight `s·z_j` where `s = 1`).
     fn onehot2_positional(&self, v: usize, zero_weight: bool) -> Option<(Vec<String>, String)> {
+        let fixed = self.fixed_values();
+        self.onehot2_positional_under(v, zero_weight, &BTreeMap::new()).or_else(|| {
+            (!fixed.is_empty())
+                .then(|| self.onehot2_positional_under(v, zero_weight, &fixed))
+                .flatten()
+        })
+    }
+
+    fn onehot2_positional_under(
+        &self,
+        v: usize,
+        zero_weight: bool,
+        fixed: &BTreeMap<usize, u64>,
+    ) -> Option<(Vec<String>, String)> {
         let same = |u: usize| self.xn(u) == self.yn(u);
-        let groups = self.onehot_groups();
+        let groups = self.onehot_groups(fixed);
         for (ol, e) in self.m.constraints.iter().enumerate() {
             let PicusConstraint::Eq(e) = e else { continue };
-            let Some(q) = to_poly(e) else { continue };
+            let Some(q) = to_poly(e).map(|q| q.subst(fixed)) else { continue };
             let dv = q.degree_in(v);
             if dv > 1
                 || (dv == 0 && !zero_weight)
@@ -1251,7 +1292,7 @@ impl Replay<'_> {
         if gates.len() < 4 {
             return None;
         }
-        let groups = self.onehot_groups();
+        let groups = self.onehot_groups(&BTreeMap::new());
         let known: Vec<&(u32, Vec<usize>, Vec<u32>, bool)> =
             groups.iter().filter(|g| g.1.iter().all(|&u| same(u))).collect();
         for g1 in &known {
@@ -2185,7 +2226,7 @@ pub fn lean_ident(name: &str) -> String {
     }
 }
 
-fn collect_vars_expr(e: &PicusExpr, out: &mut BTreeSet<usize>) {
+pub(crate) fn collect_vars_expr(e: &PicusExpr, out: &mut BTreeSet<usize>) {
     match e {
         PicusExpr::Const(_) => {}
         PicusExpr::Var(v) => {
@@ -2202,7 +2243,7 @@ fn collect_vars_expr(e: &PicusExpr, out: &mut BTreeSet<usize>) {
     }
 }
 
-fn collect_vars_constraint(c: &PicusConstraint, out: &mut BTreeSet<usize>) {
+pub(crate) fn collect_vars_constraint(c: &PicusConstraint, out: &mut BTreeSet<usize>) {
     match c {
         PicusConstraint::Lt(a, b)
         | PicusConstraint::Leq(a, b)
@@ -2398,7 +2439,8 @@ fn write_module(
         writeln!(w)?;
     }
     const AUTOMATION_MAX_CONJUNCTS: usize = 600;
-    const AUTOMATION_MAX_VARS: usize = 400;
+    const AUTOMATION_MAX_VARS: usize = 560;
+    const CASES_MAX_CONJUNCTS: usize = 16;
     fn has_case_split(c: &PicusConstraint) -> bool {
         match c {
             PicusConstraint::Iff(..) | PicusConstraint::Implies(..) => true,
@@ -2451,6 +2493,9 @@ fn write_module(
         )
     } else if chunk_names.is_empty() {
         "picus_safe picus_det".to_string()
+    } else if conj.len() <= CASES_MAX_CONJUNCTS {
+        let chunks = chunk_names.join(", ");
+        format!("first\n  | picus_cases [{chunks}]\n  | picus_safe (picus_det [{chunks}])")
     } else {
         format!("picus_safe (picus_det [{}])", chunk_names.join(", "))
     };
@@ -2610,7 +2655,14 @@ fn write_module(
         write!(w, "{stmt}")?;
         match postconditions_snippet(&ident, &stmt) {
             Some(proof) => writeln!(w, "{proof}\n")?,
-            None => writeln!(w, "  {tactic}\n")?,
+            None => {
+                let post = if chunk_names.is_empty() {
+                    "picus_post".to_string()
+                } else {
+                    format!("picus_post [{}]", chunk_names.join(", "))
+                };
+                writeln!(w, "  first\n  | {post}\n  | {tactic}\n")?
+            }
         }
     }
 
@@ -2634,7 +2686,7 @@ pub fn write_chip(
         f,
         "/-\n  Generated by `cargo run -p zkm-picus -- --chip {chip} --format lean`.\n  \
          Do not edit: regenerate after any change to the chip's AIR.\n-/\n\
-         import ZirenDet.Basic\nimport ZirenDet.Replay\nimport ZirenDet.GadgetProofs\n\nset_option maxRecDepth 4000000\nset_option maxHeartbeats 0\nset_option picus.safeHeartbeats 400000000\nset_option linter.dupNamespace false\nset_option linter.unusedTactic false\nset_option linter.unreachableTactic false\nset_option linter.unusedSimpArgs false\nset_option linter.all false\n\nnamespace ZirenDet.Chips.{chip_ident}\n\nopen ZirenDet\n"
+         import ZirenDet.Basic\nimport ZirenDet.Tactic.Replay\nimport ZirenDet.Proof.GadgetProofs\n\nset_option maxRecDepth 4000000\nset_option maxHeartbeats 0\nset_option picus.safeHeartbeats 400000000\nset_option linter.dupNamespace false\nset_option linter.unusedTactic false\nset_option linter.unreachableTactic false\nset_option linter.unusedSimpArgs false\nset_option linter.all false\n\nnamespace ZirenDet.Chips.{chip_ident}\n\nopen ZirenDet\n"
     )?;
     let modules = program.modules();
     for m in modules.values().filter(|m| is_abstract(m)) {
@@ -2658,13 +2710,13 @@ pub fn write_project_files(out_dir: &Path) -> io::Result<()> {
         fs::create_dir_all(basic.parent().unwrap())?;
         fs::write(
             &basic,
-            r#"import ZirenDet.Lib
+            r#"import ZirenDet.Tactic.Lib
 
 /-!
 # Ziren determinism prelude
 
 Generated once; the field `F`, the lifting lemmas and the `picus_det` tactic live in the
-hand-maintained `ZirenDet/Lib.lean`.
+hand-maintained `ZirenDet/Tactic/Lib.lean`.
 -/
 "#,
         )?;
@@ -2688,25 +2740,23 @@ hand-maintained `ZirenDet/Lib.lean`.
         all_chips.push_str(&format!("import ZirenDet.Chips.{c}\n"));
     }
     for m in [
-        "Isa",
-        "IsaVectors",
-        "IsaDecode",
-        "Gadgets",
-        "Replay",
-        "LeadingOne",
-        "DivRem",
-        "CanonicalWord",
-        "CanonicalLimbs",
-        "FieldOp",
-        "Pratt",
-        "Primes",
-        "Edwards",
-        "Keccak",
-        "OneHot",
-        "GtBytes",
-        "GadgetProofs",
+        "Spec.Isa",
+        "Proof.Gadgets",
+        "Tactic.Replay",
+        "Proof.LeadingOne",
+        "Proof.DivRem",
+        "Proof.CanonicalWord",
+        "Proof.CanonicalLimbs",
+        "Proof.FieldOp",
+        "Proof.Pratt",
+        "Proof.Primes",
+        "Proof.Edwards",
+        "Proof.Keccak",
+        "Proof.OneHot",
+        "Proof.GtBytes",
+        "Proof.GadgetProofs",
     ] {
-        if out_dir.join("ZirenDet").join(format!("{m}.lean")).exists() {
+        if out_dir.join("ZirenDet").join(format!("{}.lean", m.replace('.', "/"))).exists() {
             root.push_str(&format!("import ZirenDet.{m}\n"));
         }
     }
