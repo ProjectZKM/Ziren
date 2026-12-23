@@ -2741,8 +2741,6 @@ hand-maintained `ZirenDet/Lib.lean`.
     }
     for m in [
         "Isa",
-        "IsaVectors",
-        "IsaDecode",
         "Gadgets",
         "Replay",
         "LeadingOne",

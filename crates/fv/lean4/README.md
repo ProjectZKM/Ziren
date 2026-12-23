@@ -41,8 +41,8 @@ program fetch and a previous memory value are *sends* on the bus but *inputs* to
 | `ZirenDet/Chips/*.lean` | generated, not committed (62 files, `check/regen_all.sh`) | One file per chip; inside, one *module* per opcode selector, each with its determinism theorem. |
 | `ZirenDet/Chips.lean` | generated, not committed | Imports every generated chip file and the bridges built on them. |
 | `ZirenDet/Isa.lean` | hand-written | Executable MIPS32r2 semantics: `decode`, `step`, `run`. Little-endian, delay slots, `$zero` sink, separate `HI`/`LO`. |
-| `ZirenDet/IsaVectors.lean` | generated | 770 specification vectors replayed through `Isa.run`, each `by native_decide`. |
-| `ZirenDet/IsaDecode.lean` | generated | 2275 decodings of real instruction words checked against the emulator's decoder output. |
+| `ZirenDet/IsaVectors.lean` | generated, not committed | 770 specification vectors replayed through `Isa.run`, each `by native_decide`. |
+| `ZirenDet/IsaDecode.lean` | generated, not committed | 2275 decodings of real instruction words checked against the emulator's decoder output. |
 | `ZirenDet/Bridge/*.lean` | hand-written | The *functional* direction: this chip computes *that* ISA function. One worked example (`AddSub`), still open; it builds against the generated chip files. |
 
 ## What a generated theorem looks like
@@ -153,14 +153,16 @@ SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratc
 LEAN_PROJECT=/path/to/lake/project crates/fv/lean4/check/check.py \
     /scratch/regen/ZirenDet/Chips/DivRem.lean /scratch/divrem SpDivRem
 
-# 2. ISA conformance vectors, after adding instructions or vectors
+# 2. ISA conformance checks, after changing the ISA model, the instructions or the vectors
 #    SPEC_LEAN_PER_INSTRUCTION defaults to 2; use 10 for the full 770-example set
 SPEC_LEAN_PER_INSTRUCTION=10 python3 crates/core/executor/tests/spec_vectors/gen_lean.py
 python3 crates/core/executor/tests/spec_vectors/gen_decode.py
+cd crates/fv/lean4 && lake build ZirenDet.IsaVectors ZirenDet.IsaDecode
 ```
 
-Both write into `ZirenDet/`, and both overwrite. Diff before committing: a silently truncated
-vector set looks exactly like a successful run.
+The two scripts write `ZirenDet/IsaVectors.lean` and `ZirenDet/IsaDecode.lean`, which are not
+committed and which `lake build` alone does not check. Look at the counts they print (770 and
+2275): a truncated vector set looks exactly like a successful run.
 
 ## After a constraint change
 

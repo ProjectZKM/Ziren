@@ -154,10 +154,14 @@ def run(script, args):
     return subprocess.run([sys.executable, os.path.join(HERE, script)] + args).returncode
 
 
+# Generated files a checkout may hold; the library does not import them.
+GENERATED = ("Chips.lean", "IsaVectors.lean", "IsaDecode.lean")
+
+
 def lean_project_inputs():
     reference = Path(HERE).parent
     paths = [p for p in reference.glob("ZirenDet/**/*.lean")
-             if "Chips" not in p.parts and p.name != "Chips.lean"]
+             if "Chips" not in p.parts and p.name not in GENERATED]
     return paths + [reference / name for name in
                     ("ZirenDet.lean", "lean-toolchain", "lake-manifest.json", "lakefile.toml")]
 

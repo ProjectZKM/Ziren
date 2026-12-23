@@ -1,7 +1,5 @@
 import ZirenDet.Basic
 import ZirenDet.Isa
-import ZirenDet.IsaVectors
-import ZirenDet.IsaDecode
 import ZirenDet.Gadgets
 import ZirenDet.Replay
 import ZirenDet.LeadingOne
