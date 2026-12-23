@@ -205,27 +205,20 @@ theorem they target, and the chip-specific snippet recipes live with the generat
 A closed theorem is only as strong as its statement, and the statement is generated. A
 regeneration, a generator or snippet edit, or an extractor change can weaken it (a value moved
 into `assumed`, an output dropped, an input added, a new helper hypothesis) while every chip
-still has the same number of theorems. `check/pin_statements.py snapshot` writes a manifest of
-what each statement says, for every module of every chip file. The manifest is about 1.6 MB, so
-the repository keeps only its digests, `statements.digest.json`: per module one hash of the
-pinned parts and one of the whole record, and one hash per chip file.
+still has the same number of theorems. `check/pin_statements.py` compares what each statement
+says, for every module of every chip file, between a regeneration of the base commit and one of
+the change. Neither the chip files nor their manifests are committed:
 
 ```bash
-SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratch/regen
-python3 crates/fv/lean4/check/pin_statements.py check \
-    crates/fv/lean4/statements.digest.json /scratch/regen/ZirenDet  # exit 1 on any difference
-```
-
-A hash shows that a module changed, not whether its statement became weaker. When `check`
-reports a difference, regenerate the chip files of the base commit as well and compare the two
-trees, then record the new digests:
-
-```bash
+# in a checkout of the base commit, then in one of the change
+SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratch/base
+SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratch/new
 python3 crates/fv/lean4/check/pin_statements.py compare \
-    /scratch/regen-base/ZirenDet /scratch/regen/ZirenDet            # exit 1 on a weakening
-python3 crates/fv/lean4/check/pin_statements.py digest \
-    /scratch/regen/ZirenDet > crates/fv/lean4/statements.digest.json
+    /scratch/base/ZirenDet /scratch/new/ZirenDet                    # exit 1 on a weakening
 ```
+
+`snapshot DIR` writes the manifest of one regeneration, which `compare` takes in place of a
+directory.
 
 For each module the manifest records the `deterministic` and `postconditions` statements (their
 binders, the `h_*` helper hypotheses and the conclusion, or the postcondition conjuncts), the
@@ -247,20 +240,7 @@ and adding an unused field do not change these receipts. This is an exact source
 **not** a proof that a flagged swap is semantically weakening or an equivalence check across
 different constraints. Constraint edits remain informational under the existing policy; source
 binding identities are not compared when the full normalized constraints differ. Fields absent
-from all constraints have no such identity. A format-1 baseline cannot establish these bindings
-from its lossy summaries alone: `compare` exits 2 until source-qualified receipts are supplied.
-Full regeneration with the matching generator and snippets remains the route to rechecking
-generated proofs. Where archived snippet generators are no longer compatible, a **source-only
-migration** can preserve the format-1 proof inventory and attach receipts from freshly generated,
-unchanged AIR only after independently confirming that the file and module sets, theorem
-statements, interfaces, constraints, and every other non-proof-inventory field match exactly.
-This qualifies source bindings, **not** the historical proof bodies. The isolated
-[format-2 qualification run](https://github.com/metalogiclabs/Ziren/actions/runs/42960264966)
-checked 62 chip files, 155 module records, 129 native source-binding receipts, conservation of
-every format-1 field, and zero reported weakenings. The source-only extractor's differences in
-104 proof-lemma inventories and 28 snippet-section inventories were explicitly excluded from
-the equality claim. Do not replace the baseline with an older archive merely because some
-module hashes match.
+from all constraints have no such identity.
 
 `compare` classifies each difference:
 
@@ -274,12 +254,10 @@ reads the reported difference against the AIR change that caused it: a dropped o
 longer be sent anywhere, a selector split must cover the module it replaces, and a port moved to
 another column must carry the same value on every satisfying row. Coordinated reordering of
 port labels and fields must also be reviewed: `rel` consumes positional `List F` values, and
-the origin labels are metadata rather than a replacement for list positions. The pull request
-that causes it states that review, with the `compare` report, and updates
-`statements.digest.json` itself; a weakening never lands through a later refresh of the digests.
-Any pull request that changes a chip's AIR, the extractor or a snippet also refreshes the
-digests; `snapshot` and `digest` of a regeneration are byte-identical for identical checkout and
-snippet inputs.
+the origin labels are metadata rather than a replacement for list positions. A pull
+request that changes a chip's AIR, the extractor or a snippet states the result of `compare`,
+with that review when it reports a weakening. `snapshot` of a regeneration is byte-identical for
+identical checkout and snippet inputs.
 
 ## Known limits
 

@@ -1,8 +1,6 @@
 #!/usr/bin/env python3
 """pin_statements.py: pin the determinism statements of the generated chip files.
 
-    pin_statements.py digest ZIRENDET_DIR|MANIFEST.json > statements.digest.json
-    pin_statements.py check statements.digest.json ZIRENDET_DIR|MANIFEST.json
     pin_statements.py snapshot ZIRENDET_DIR > MANIFEST.json
     pin_statements.py compare OLD NEW [--all-info]       (each a MANIFEST.json or a ZIRENDET_DIR)
 
@@ -19,12 +17,6 @@ conjunct lost, a port carried by another column or newly sharing a column with a
     relation redefined, an axiom declared)
 exits 1; everything else is reported as INFO and exits 0.  Bad arguments or an unreadable tree
 exit 2.
-
-The manifest is large, so the repository keeps its digests instead: `digest` writes, per
-module, one hash of the pinned parts and one of the whole record, and per chip file one hash.
-`check` exits 0 when a regeneration has exactly the committed digests and 1 on any difference,
-naming the modules.  A hash cannot say whether a difference weakens a statement: regenerate the
-chip files of the base commit as well and `compare` the two trees.
 
 Columns are named `base#k`: the column's field name from the generator's doc comment with its
 index suffix removed, numbered by order among the columns of that name (`derived` for the
@@ -44,9 +36,6 @@ from pathlib import Path
 
 FORMAT = "ziren-fv-statements/2"
 LEGACY_FORMAT = "ziren-fv-statements/1"
-DIGEST_FORMAT = "ziren-fv-statement-digests/1"
-PINNED_HASHES = ("statement", "hypotheses", "inputs", "outputs", "assumed", "aliases", "interface",
-                 "decl")
 PINNED_THEOREMS = ("deterministic", "postconditions")
 INTERFACE_DEFS = ("inputs", "outputs", "assumed", "rel", "constraints")
 PORT_DEFS = ("inputs", "outputs", "assumed")
@@ -742,60 +731,8 @@ def compare(old, new, all_info=False, out=None):
     return n_weak
 
 
-def digests(manifest):
-    """The digests of a manifest: per module its pinned parts and its whole record, per file one."""
-    modules = {}
-    for key, mod in manifest["modules"].items():
-        pinned = {"kind": mod["kind"], "theorems": mod.get("theorems"),
-                  "hashes": {name: mod["hashes"].get(name) for name in PINNED_HASHES},
-                  "bindings": mod.get("port_sources", {}).get("bindings")}
-        modules[key] = {"pinned": digest(pinned), "record": digest(mod)}
-    files = {chip: digest(rec) for chip, rec in manifest["files"].items()}
-    return {"format": DIGEST_FORMAT, "files": files, "modules": modules}
-
-
-def load_digests(path):
-    """The committed digests file."""
-    data = json.loads(Path(path).read_text())
-    if data.get("format") != DIGEST_FORMAT:
-        raise Usage(f"{path}: not a {DIGEST_FORMAT} file")
-    return data
-
-
-def check(old, new, out=None):
-    """Print every module and chip file whose digest differs; return the number of them."""
-    out = out or sys.stdout
-    lines = []
-    om, nm = old["modules"], new["modules"]
-    for key in sorted(set(om) | set(nm)):
-        if key not in nm:
-            lines.append(f"CHANGED    {key}: module removed")
-        elif key not in om:
-            lines.append(f"CHANGED    {key}: module added")
-        elif om[key]["pinned"] != nm[key]["pinned"]:
-            lines.append(f"CHANGED    {key}: statement, ports or interface")
-        elif om[key]["record"] != nm[key]["record"]:
-            lines.append(f"CHANGED    {key}: constraints, witness layout or proof lemmas")
-    for chip in sorted(set(old["files"]) | set(new["files"])):
-        if old["files"].get(chip) != new["files"].get(chip):
-            lines.append(f"CHANGED    {chip}: chip file header, axioms or module count")
-    for line in lines:
-        print(line, file=out)
-    print(f"{len(om)} -> {len(nm)} modules; {len(lines)} digest difference(s)", file=out)
-    if lines:
-        print("classify them: regenerate the chip files of the base commit and run "
-              "`compare BASE_DIR NEW_DIR`", file=out)
-    return len(lines)
-
-
 def main(argv):
     try:
-        if argv[:1] == ["digest"] and len(argv) == 2:
-            json.dump(digests(load(argv[1])), sys.stdout, indent=1, sort_keys=True)
-            sys.stdout.write("\n")
-            return 0
-        if argv[:1] == ["check"] and len(argv) == 3:
-            return 1 if check(load_digests(argv[1]), digests(load(argv[2]))) else 0
         if argv[:1] == ["snapshot"] and len(argv) == 2:
             manifest = snapshot(argv[1])
             json.dump(manifest, sys.stdout, indent=1, sort_keys=True, ensure_ascii=False)
