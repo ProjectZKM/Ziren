@@ -205,16 +205,26 @@ theorem they target, and the chip-specific snippet recipes live with the generat
 A closed theorem is only as strong as its statement, and the statement is generated. A
 regeneration, a generator or snippet edit, or an extractor change can weaken it (a value moved
 into `assumed`, an output dropped, an input added, a new helper hypothesis) while every chip
-still has the same number of theorems. `statements.json` pins what each statement says, for
-every module of every chip file of the current `main`, and `check/pin_statements.py` compares a
-regeneration against it:
+still has the same number of theorems. `check/pin_statements.py snapshot` writes a manifest of
+what each statement says, for every module of every chip file. The manifest is about 1.6 MB, so
+the repository keeps only its digests, `statements.digest.json`: per module one hash of the
+pinned parts and one of the whole record, and one hash per chip file.
 
 ```bash
 SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratch/regen
+python3 crates/fv/lean4/check/pin_statements.py check \
+    crates/fv/lean4/statements.digest.json /scratch/regen/ZirenDet  # exit 1 on any difference
+```
+
+A hash shows that a module changed, not whether its statement became weaker. When `check`
+reports a difference, regenerate the chip files of the base commit as well and compare the two
+trees, then record the new digests:
+
+```bash
 python3 crates/fv/lean4/check/pin_statements.py compare \
-    crates/fv/lean4/statements.json /scratch/regen/ZirenDet         # exit 1 on a weakening
-python3 crates/fv/lean4/check/pin_statements.py snapshot \
-    /scratch/regen/ZirenDet > crates/fv/lean4/statements.json        # record the new statements
+    /scratch/regen-base/ZirenDet /scratch/regen/ZirenDet            # exit 1 on a weakening
+python3 crates/fv/lean4/check/pin_statements.py digest \
+    /scratch/regen/ZirenDet > crates/fv/lean4/statements.digest.json
 ```
 
 For each module the manifest records the `deterministic` and `postconditions` statements (their
@@ -265,10 +275,11 @@ longer be sent anywhere, a selector split must cover the module it replaces, and
 another column must carry the same value on every satisfying row. Coordinated reordering of
 port labels and fields must also be reviewed: `rel` consumes positional `List F` values, and
 the origin labels are metadata rather than a replacement for list positions. The pull request
-that causes it states that review and updates `statements.json` itself; a weakening never lands through a
-later manifest refresh. Any pull request that changes a chip's AIR, the extractor or a snippet
-also refreshes the manifest, so that it always describes `main`; `snapshot` of a regeneration is
-byte-identical for identical checkout and snippet inputs.
+that causes it states that review, with the `compare` report, and updates
+`statements.digest.json` itself; a weakening never lands through a later refresh of the digests.
+Any pull request that changes a chip's AIR, the extractor or a snippet also refreshes the
+digests; `snapshot` and `digest` of a regeneration are byte-identical for identical checkout and
+snippet inputs.
 
 ## Known limits
 

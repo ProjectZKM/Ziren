@@ -433,6 +433,53 @@ class PinTest(unittest.TestCase):
     def test_axiom_is_weakening(self):
         self.assert_weak({"extra": "\naxiom cheat : False\n"}, "axiom declared: axiom cheat : False")
 
+    def run_check(self, new_kw):
+        """(number of digest differences, report) of a changed tree against the digests of the default one."""
+        old = pin.digests(pin.snapshot(self.tree("old", {"Toy": chip_file()})))
+        new = pin.digests(pin.snapshot(self.tree("new", {"Toy": chip_file(**new_kw)})))
+        out = io.StringIO()
+        return pin.check(old, new, out=out), out.getvalue()
+
+    def test_digests_of_an_unchanged_tree_match(self):
+        n, report = self.run_check({})
+        self.assertEqual(n, 0, report)
+
+    def test_digest_check_names_a_weakened_statement(self):
+        n, report = self.run_check({"assumed": [3]})
+        self.assertGreater(n, 0)
+        self.assertIn("CHANGED    Toy/Toy_is_op: statement, ports or interface", report)
+
+    def test_digest_check_fails_on_a_constraint_only_edit(self):
+        n, report = self.run_check({"constraints": ["(w.v4 - (w.v0 + (4 : F))) = 0", "(w.v3 - (w.v1 + w.v2)) = 0",
+                                                    "byte_and.rel [w.v1, w.v2] [w.v3]"]})
+        self.assertGreater(n, 0)
+        self.assertIn("CHANGED    Toy/Toy_is_op: constraints, witness layout or proof lemmas", report)
+        self.assertNotIn("statement, ports or interface", report)
+
+    def test_digest_check_fails_on_an_axiom(self):
+        n, report = self.run_check({"extra": "\naxiom cheat : False\n"})
+        self.assertGreater(n, 0)
+        self.assertIn("CHANGED    Toy: chip file header, axioms or module count", report)
+
+    def test_digest_cli_exit_codes(self):
+        old = self.tree("old", {"Toy": chip_file()})
+        weak = self.tree("weak", {"Toy": chip_file(assumed=[3])})
+        pinned = self.root / "old.digest.json"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            self.assertEqual(pin.main(["digest", old]), 0)
+        pinned.write_text(buf.getvalue())
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(pin.main(["check", str(pinned), old]), 0)
+            self.assertEqual(pin.main(["check", str(pinned), weak]), 1)
+        manifest = self.root / "old.json"
+        buf = io.StringIO()
+        with redirect_stdout(buf):
+            pin.main(["snapshot", old])
+        manifest.write_text(buf.getvalue())
+        with redirect_stderr(io.StringIO()):
+            self.assertEqual(pin.main(["check", str(manifest), old]), 2)
+
     def test_cli_exit_codes(self):
         old = self.tree("old", {"Toy": chip_file()})
         weak = self.tree("weak", {"Toy": chip_file(assumed=[3])})

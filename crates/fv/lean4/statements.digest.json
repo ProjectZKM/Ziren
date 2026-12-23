@@ -1,0 +1,689 @@
+{
+ "files": {
+  "AddSub": "321b1190bc824f0f",
+  "AddSubImm": "321b1190bc824f0f",
+  "Bitwise": "2c3c1dd06c881ff9",
+  "BitwiseImm": "21a9ed0e1d3b2a1a",
+  "Bls12381AddAssign": "f06bf64e5d2217bc",
+  "Bls12381Decompress": "f06bf64e5d2217bc",
+  "Bls12381DoubleAssign": "f06bf64e5d2217bc",
+  "Bls12381FpOpAssign": "321b1190bc824f0f",
+  "Bls12831Fp2AddSubAssign": "f06bf64e5d2217bc",
+  "Bls12831Fp2MulAssign": "f06bf64e5d2217bc",
+  "Bn254AddAssign": "f06bf64e5d2217bc",
+  "Bn254DoubleAssign": "f06bf64e5d2217bc",
+  "Bn254Fp2AddSubAssign": "f06bf64e5d2217bc",
+  "Bn254Fp2MulAssign": "f06bf64e5d2217bc",
+  "Bn254FpOpAssign": "321b1190bc824f0f",
+  "Branch": "21a9ed0e1d3b2a1a",
+  "Byte": "f06bf64e5d2217bc",
+  "CloClz": "b70a04cbb1bdf492",
+  "DivRem": "367aee76c0f464f8",
+  "EdAddAssign": "f06bf64e5d2217bc",
+  "EdDecompress": "f06bf64e5d2217bc",
+  "Global": "321b1190bc824f0f",
+  "Jump": "ea82d441c150cb3d",
+  "KeccakSponge": "f06bf64e5d2217bc",
+  "KeccakSpongeControl": "b70a04cbb1bdf492",
+  "LoadNarrow": "98466ab312a9ea5e",
+  "LoadWord": "ea82d441c150cb3d",
+  "Lt": "321b1190bc824f0f",
+  "LtImm": "321b1190bc824f0f",
+  "MemoryBump": "f06bf64e5d2217bc",
+  "MemoryGlobalFinalize": "f06bf64e5d2217bc",
+  "MemoryGlobalInit": "f06bf64e5d2217bc",
+  "MemoryLocal": "f06bf64e5d2217bc",
+  "MemoryUnaligned": "98466ab312a9ea5e",
+  "MiscInstrs": "7a631efa786a9d8e",
+  "MovCond": "ea82d441c150cb3d",
+  "Mul": "ea82d441c150cb3d",
+  "Poseidon2Permute": "f06bf64e5d2217bc",
+  "Program": "f06bf64e5d2217bc",
+  "Range": "f06bf64e5d2217bc",
+  "Secp256k1AddAssign": "f06bf64e5d2217bc",
+  "Secp256k1Decompress": "f06bf64e5d2217bc",
+  "Secp256k1DoubleAssign": "f06bf64e5d2217bc",
+  "Secp256r1AddAssign": "f06bf64e5d2217bc",
+  "Secp256r1Decompress": "f06bf64e5d2217bc",
+  "Secp256r1DoubleAssign": "f06bf64e5d2217bc",
+  "ShaCompress": "21a9ed0e1d3b2a1a",
+  "ShaCompressControl": "f06bf64e5d2217bc",
+  "ShaExtend": "321b1190bc824f0f",
+  "ShaExtendControl": "f06bf64e5d2217bc",
+  "ShiftLeft": "f06bf64e5d2217bc",
+  "ShiftLeftImm": "f06bf64e5d2217bc",
+  "ShiftRight": "367aee76c0f464f8",
+  "ShiftRightImm": "367aee76c0f464f8",
+  "StoreNarrow": "ea82d441c150cb3d",
+  "StoreWord": "ea82d441c150cb3d",
+  "SysLinux": "f06bf64e5d2217bc",
+  "SyscallCore": "f06bf64e5d2217bc",
+  "SyscallInstrs": "f06bf64e5d2217bc",
+  "SyscallPrecompile": "f06bf64e5d2217bc",
+  "U256XU2048Mul": "f06bf64e5d2217bc",
+  "Uint256MulMod": "f06bf64e5d2217bc"
+ },
+ "format": "ziren-fv-statement-digests/1",
+ "modules": {
+  "AddSub/AddSub_is_add": {
+   "pinned": "8c0f431a13f09a2f",
+   "record": "772a8aa11623e843"
+  },
+  "AddSub/AddSub_is_sub": {
+   "pinned": "5843a58ca2805012",
+   "record": "9bdb63cef6aa96e6"
+  },
+  "AddSub/top": {
+   "pinned": "3d6b6800e4f21d3f",
+   "record": "ac84199e215d1361"
+  },
+  "AddSubImm/AddSubImm_is_add": {
+   "pinned": "2f5c3cf5bdf24b9e",
+   "record": "15dea341c9824aed"
+  },
+  "AddSubImm/AddSubImm_is_sub": {
+   "pinned": "7f7f804629687e60",
+   "record": "6a1b6b1f627d986e"
+  },
+  "AddSubImm/top": {
+   "pinned": "3d6b6800e4f21d3f",
+   "record": "01988704810c82ed"
+  },
+  "Bitwise/Bitwise_is_and": {
+   "pinned": "e152af63901ff767",
+   "record": "676cafd746bf371f"
+  },
+  "Bitwise/Bitwise_is_nor": {
+   "pinned": "738dc965afb73477",
+   "record": "18ebeea19ca757c3"
+  },
+  "Bitwise/Bitwise_is_or": {
+   "pinned": "0789766907e7c24e",
+   "record": "3ca7bc30ffd1dd3c"
+  },
+  "Bitwise/Bitwise_is_xor": {
+   "pinned": "246bcf99144cb3e3",
+   "record": "53aad15c4e1af537"
+  },
+  "Bitwise/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "Bitwise/byte_nor": {
+   "pinned": "720caaa810c71703",
+   "record": "9e47db1e1c1c4f54"
+  },
+  "Bitwise/byte_or": {
+   "pinned": "720caaa810c71703",
+   "record": "c09e31dbc0a81bc9"
+  },
+  "Bitwise/byte_xor": {
+   "pinned": "720caaa810c71703",
+   "record": "64cd3ee374f83139"
+  },
+  "Bitwise/top": {
+   "pinned": "49c46b1940c87ed3",
+   "record": "c04b6cae5af8db9f"
+  },
+  "BitwiseImm/BitwiseImm_is_and": {
+   "pinned": "ff7fc955ae615dbd",
+   "record": "477f3969f92d8c30"
+  },
+  "BitwiseImm/BitwiseImm_is_or": {
+   "pinned": "6abb7eb76fde7c27",
+   "record": "51db095bb13f3015"
+  },
+  "BitwiseImm/BitwiseImm_is_xor": {
+   "pinned": "c6643afa9f4af98b",
+   "record": "d52cd0733f35e30b"
+  },
+  "BitwiseImm/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "BitwiseImm/byte_or": {
+   "pinned": "720caaa810c71703",
+   "record": "c09e31dbc0a81bc9"
+  },
+  "BitwiseImm/byte_xor": {
+   "pinned": "720caaa810c71703",
+   "record": "64cd3ee374f83139"
+  },
+  "BitwiseImm/top": {
+   "pinned": "10145ff6ba965bb7",
+   "record": "5e862701ce06088b"
+  },
+  "Bls12381AddAssign/Bls12381AddAssign": {
+   "pinned": "90fe37f5ac26e628",
+   "record": "06bafc104d203d4e"
+  },
+  "Bls12381Decompress/Bls12381Decompress": {
+   "pinned": "dc362ec9dc0e0bb6",
+   "record": "156949030ea20e2e"
+  },
+  "Bls12381DoubleAssign/Bls12381DoubleAssign": {
+   "pinned": "0e1c83d1936df44e",
+   "record": "355b6221ee3628e0"
+  },
+  "Bls12381FpOpAssign/Bls12381FpOpAssign_is_add": {
+   "pinned": "cb3d6d46c5e5cddc",
+   "record": "e2a6b0ef7933700f"
+  },
+  "Bls12381FpOpAssign/Bls12381FpOpAssign_is_mul": {
+   "pinned": "5c701240268ea2cc",
+   "record": "3a9ba8060c03654b"
+  },
+  "Bls12381FpOpAssign/top": {
+   "pinned": "ae861ce04d53dec7",
+   "record": "3d76ffdf7325f20f"
+  },
+  "Bls12831Fp2AddSubAssign/Bls12831Fp2AddSubAssign": {
+   "pinned": "3e6e4f032529db24",
+   "record": "61a067b331b05965"
+  },
+  "Bls12831Fp2MulAssign/Bls12831Fp2MulAssign": {
+   "pinned": "dabc0b4e184e0364",
+   "record": "5846a77b91a46c1d"
+  },
+  "Bn254AddAssign/Bn254AddAssign": {
+   "pinned": "6e3d5b182b901aed",
+   "record": "dc64010067e69e5e"
+  },
+  "Bn254DoubleAssign/Bn254DoubleAssign": {
+   "pinned": "9feb148daeb9fa82",
+   "record": "7af986d6203bc174"
+  },
+  "Bn254Fp2AddSubAssign/Bn254Fp2AddSubAssign": {
+   "pinned": "4238d0a2fd68d38b",
+   "record": "1b564b155db20175"
+  },
+  "Bn254Fp2MulAssign/Bn254Fp2MulAssign": {
+   "pinned": "c1bf669fe503f179",
+   "record": "98dc3c8987af1a8c"
+  },
+  "Bn254FpOpAssign/Bn254FpOpAssign_is_add": {
+   "pinned": "e6323befa0456bad",
+   "record": "9e7553d9201c770a"
+  },
+  "Bn254FpOpAssign/Bn254FpOpAssign_is_mul": {
+   "pinned": "d8bb8e87ac4328cb",
+   "record": "2b47918411171738"
+  },
+  "Bn254FpOpAssign/top": {
+   "pinned": "ae861ce04d53dec7",
+   "record": "e1d5577b33d17226"
+  },
+  "Branch/Branch_is_beq": {
+   "pinned": "2b91de14ac6c6b8a",
+   "record": "f28e57837b907f71"
+  },
+  "Branch/Branch_is_bgez": {
+   "pinned": "eaa9d2c70734993c",
+   "record": "ab25e754f4aff53c"
+  },
+  "Branch/Branch_is_bgtz": {
+   "pinned": "eaa9d2c70734993c",
+   "record": "09c174179e0217ae"
+  },
+  "Branch/Branch_is_blez": {
+   "pinned": "eaa9d2c70734993c",
+   "record": "d7c30f60e99923da"
+  },
+  "Branch/Branch_is_bltz": {
+   "pinned": "eaa9d2c70734993c",
+   "record": "a99896a6472ee4bd"
+  },
+  "Branch/Branch_is_bne": {
+   "pinned": "2b91de14ac6c6b8a",
+   "record": "1105ad46a683653e"
+  },
+  "Branch/top": {
+   "pinned": "c3fe1916c5543553",
+   "record": "15f06346b8d596a1"
+  },
+  "Byte/Byte": {
+   "pinned": "720caaa810c71703",
+   "record": "bcf2442fc671d2cd"
+  },
+  "CloClz/CloClz_is_clz": {
+   "pinned": "cccfe4fc528cc012",
+   "record": "c69be3a448052f87"
+  },
+  "CloClz/top": {
+   "pinned": "c3b56f3e186c2786",
+   "record": "c9b49cc7965301f5"
+  },
+  "DivRem/DivRem_is_div": {
+   "pinned": "661a44be83c8a977",
+   "record": "9037837a9f5253e0"
+  },
+  "DivRem/DivRem_is_divu": {
+   "pinned": "dc8f5317001b9ed1",
+   "record": "c0ffcf461ebe0ebb"
+  },
+  "DivRem/DivRem_is_mod": {
+   "pinned": "de992b20210d9b7f",
+   "record": "d4b1584c561d01a0"
+  },
+  "DivRem/DivRem_is_modu": {
+   "pinned": "eed99c0f5696e4fa",
+   "record": "670201618ec4d640"
+  },
+  "DivRem/top": {
+   "pinned": "6d38a1557d414687",
+   "record": "aa15c5e97301978b"
+  },
+  "EdAddAssign/EdAddAssign": {
+   "pinned": "6d2a43c928e0bc13",
+   "record": "12aaae7f2443f087"
+  },
+  "EdDecompress/EdDecompress": {
+   "pinned": "d72cb893a12c6330",
+   "record": "0420b3483706d2d3"
+  },
+  "Global/Global_is_receive": {
+   "pinned": "506d7d65fcd57006",
+   "record": "2208fb7e3c5e5f3a"
+  },
+  "Global/Global_is_send": {
+   "pinned": "506d7d65fcd57006",
+   "record": "e1004312b5dc16c1"
+  },
+  "Global/top": {
+   "pinned": "45af1248b4edcf53",
+   "record": "9cd99f185df112b8"
+  },
+  "Jump/Jump_is_jump": {
+   "pinned": "d42fa437b2e51833",
+   "record": "6b1f901f0fc72dda"
+  },
+  "Jump/Jump_is_jumpdirect": {
+   "pinned": "d42fa437b2e51833",
+   "record": "567e362459425b6a"
+  },
+  "Jump/Jump_is_jumpi": {
+   "pinned": "d42fa437b2e51833",
+   "record": "4e882294cc2f25bb"
+  },
+  "Jump/top": {
+   "pinned": "eb78ed41e6b36842",
+   "record": "a5aa35c2c3cdd6fc"
+  },
+  "KeccakSponge/KeccakSponge": {
+   "pinned": "7534a777b29e336f",
+   "record": "20f8a0f8b112fed9"
+  },
+  "KeccakSpongeControl/KeccakSpongeControl": {
+   "pinned": "462db79f4c98bde4",
+   "record": "80945dcbf9597904"
+  },
+  "KeccakSpongeControl/byte_xor": {
+   "pinned": "720caaa810c71703",
+   "record": "64cd3ee374f83139"
+  },
+  "LoadNarrow/LoadNarrow_is_lb": {
+   "pinned": "5544c36d8af6b585",
+   "record": "3470313874eece52"
+  },
+  "LoadNarrow/LoadNarrow_is_lbu": {
+   "pinned": "c2807eb16444380e",
+   "record": "443f86f8fc933ff6"
+  },
+  "LoadNarrow/LoadNarrow_is_lh": {
+   "pinned": "d724298250ba8991",
+   "record": "2cd6385b864dd63c"
+  },
+  "LoadNarrow/LoadNarrow_is_lhu": {
+   "pinned": "3e1ab029eae1a723",
+   "record": "b7fabd28c11e7993"
+  },
+  "LoadNarrow/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "LoadNarrow/top": {
+   "pinned": "7d3cb9968f1d5180",
+   "record": "cbb5f0ec9f56b697"
+  },
+  "LoadWord/LoadWord_is_ll": {
+   "pinned": "c8248e3efe5f245c",
+   "record": "99079c907fd19bee"
+  },
+  "LoadWord/LoadWord_is_lw": {
+   "pinned": "c8248e3efe5f245c",
+   "record": "9ce358c452259182"
+  },
+  "LoadWord/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "LoadWord/top": {
+   "pinned": "278a9eb863151fd2",
+   "record": "6f3dff0f8c19d37a"
+  },
+  "Lt/Lt_is_slt": {
+   "pinned": "e89810a772bbccff",
+   "record": "bf821facc7784131"
+  },
+  "Lt/Lt_is_sltu": {
+   "pinned": "0d9db1f78e26027c",
+   "record": "83efe2b52d7bbb4b"
+  },
+  "Lt/top": {
+   "pinned": "2ecc46ff58a3f331",
+   "record": "2746d9b30309558c"
+  },
+  "LtImm/LtImm_is_slt": {
+   "pinned": "7d918e8d17c51f69",
+   "record": "91a2d4d82bb882ef"
+  },
+  "LtImm/LtImm_is_sltu": {
+   "pinned": "5e158d913f7fafb4",
+   "record": "82949e07f60bdc6a"
+  },
+  "LtImm/top": {
+   "pinned": "2ecc46ff58a3f331",
+   "record": "255a932410acb2fe"
+  },
+  "MemoryBump/MemoryBump": {
+   "pinned": "0c456c7dfea42ced",
+   "record": "71edec721643e9aa"
+  },
+  "MemoryGlobalFinalize/MemoryGlobalFinalize": {
+   "pinned": "25d7f4e7362a9f38",
+   "record": "8c0af9021562af71"
+  },
+  "MemoryGlobalInit/MemoryGlobalInit": {
+   "pinned": "795c70733d041433",
+   "record": "b2772fd9ad7c8c52"
+  },
+  "MemoryLocal/MemoryLocal": {
+   "pinned": "d14b014606b7bcc2",
+   "record": "e91258ae9fa489a7"
+  },
+  "MemoryUnaligned/MemoryUnaligned_is_lwl": {
+   "pinned": "fdef4b70972cc88d",
+   "record": "8bb2ada87ab4bedf"
+  },
+  "MemoryUnaligned/MemoryUnaligned_is_lwr": {
+   "pinned": "89a0e91b4be73cef",
+   "record": "667da39e904ce5b1"
+  },
+  "MemoryUnaligned/MemoryUnaligned_is_swl": {
+   "pinned": "1310b11ea430c54a",
+   "record": "50afab6d61937429"
+  },
+  "MemoryUnaligned/MemoryUnaligned_is_swr": {
+   "pinned": "81f054471f88ba04",
+   "record": "e73061290d48d7f1"
+  },
+  "MemoryUnaligned/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "MemoryUnaligned/top": {
+   "pinned": "7c07ff9a0e224b8f",
+   "record": "a6ac7ba39a92902c"
+  },
+  "MiscInstrs/MiscInstrs_is_ext": {
+   "pinned": "58e9d153b4121e38",
+   "record": "3ed6e1b247fce429"
+  },
+  "MiscInstrs/MiscInstrs_is_ins": {
+   "pinned": "2c9b731a9c235416",
+   "record": "fa3eea7ed7c0c20d"
+  },
+  "MiscInstrs/MiscInstrs_is_madd": {
+   "pinned": "576ca256dbd9dd65",
+   "record": "251611a0cb58a68c"
+  },
+  "MiscInstrs/MiscInstrs_is_maddu": {
+   "pinned": "576ca256dbd9dd65",
+   "record": "716277ceeb41cc45"
+  },
+  "MiscInstrs/MiscInstrs_is_msub": {
+   "pinned": "b4f03733a8786a08",
+   "record": "0bac6d8d58a9cd97"
+  },
+  "MiscInstrs/MiscInstrs_is_msubu": {
+   "pinned": "b4f03733a8786a08",
+   "record": "9563e0ffff4a3004"
+  },
+  "MiscInstrs/MiscInstrs_is_sext": {
+   "pinned": "57c141e34bcf182c",
+   "record": "0adc330a3c4a2038"
+  },
+  "MiscInstrs/MiscInstrs_is_teq": {
+   "pinned": "b0875cd95fc152ed",
+   "record": "52f945f6edc67cf5"
+  },
+  "MiscInstrs/byte_shr_carry": {
+   "pinned": "720caaa810c71703",
+   "record": "db09499c2eb17236"
+  },
+  "MiscInstrs/top": {
+   "pinned": "9ecec26e96e1a68e",
+   "record": "c7eb852f39847410"
+  },
+  "MovCond/MovCond_is_meq": {
+   "pinned": "5851a6eeb474b9ab",
+   "record": "4cc8b53de2bd60aa"
+  },
+  "MovCond/MovCond_is_mne": {
+   "pinned": "5851a6eeb474b9ab",
+   "record": "60ca638989721bdb"
+  },
+  "MovCond/MovCond_is_wsbh": {
+   "pinned": "3301ca5d729f748a",
+   "record": "e127a34a2f0746a6"
+  },
+  "MovCond/top": {
+   "pinned": "9ebfab29c52a416d",
+   "record": "6784ed0a8da2def4"
+  },
+  "Mul/Mul_is_mul": {
+   "pinned": "ab421596e500c08a",
+   "record": "16c4a1e4c687ee92"
+  },
+  "Mul/Mul_is_mult": {
+   "pinned": "622e2eea26e563db",
+   "record": "0c8f3305b599525e"
+  },
+  "Mul/Mul_is_multu": {
+   "pinned": "b97f46b777c569a9",
+   "record": "09c59d4e81c804cc"
+  },
+  "Mul/top": {
+   "pinned": "e79f71bae8987f3e",
+   "record": "0cd7bb9cf429c244"
+  },
+  "Poseidon2Permute/Poseidon2Permute": {
+   "pinned": "c58f3d0902d81884",
+   "record": "a824861655a0939b"
+  },
+  "Program/Program": {
+   "pinned": "720caaa810c71703",
+   "record": "807c8e61d5e2c6e6"
+  },
+  "Range/Range": {
+   "pinned": "720caaa810c71703",
+   "record": "c5eb1ec40dcde52f"
+  },
+  "Secp256k1AddAssign/Secp256k1AddAssign": {
+   "pinned": "6e3d5b182b901aed",
+   "record": "596001cea8bd9ccc"
+  },
+  "Secp256k1Decompress/Secp256k1Decompress": {
+   "pinned": "c04ce581ae61db3b",
+   "record": "272d09df4bd99b78"
+  },
+  "Secp256k1DoubleAssign/Secp256k1DoubleAssign": {
+   "pinned": "9feb148daeb9fa82",
+   "record": "c12babd2295b5c2f"
+  },
+  "Secp256r1AddAssign/Secp256r1AddAssign": {
+   "pinned": "8a7d9a686b886d7a",
+   "record": "6fd0dcd1bbc45303"
+  },
+  "Secp256r1Decompress/Secp256r1Decompress": {
+   "pinned": "ae7280da4fed7fb5",
+   "record": "4d9e3442bd3ff3e3"
+  },
+  "Secp256r1DoubleAssign/Secp256r1DoubleAssign": {
+   "pinned": "6f41b82314b2ff00",
+   "record": "bfee17a8eeae9d4a"
+  },
+  "ShaCompress/ShaCompress_is_compression": {
+   "pinned": "f5b11bbcccda80e4",
+   "record": "fcc0f42d4e0074d6"
+  },
+  "ShaCompress/ShaCompress_is_finalize": {
+   "pinned": "60e5ea43598702ea",
+   "record": "90a43168dab32ffb"
+  },
+  "ShaCompress/ShaCompress_is_initialize": {
+   "pinned": "64b37695934d3bd4",
+   "record": "3f7f9518236a6542"
+  },
+  "ShaCompress/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "ShaCompress/byte_shr_carry": {
+   "pinned": "720caaa810c71703",
+   "record": "db09499c2eb17236"
+  },
+  "ShaCompress/byte_xor": {
+   "pinned": "720caaa810c71703",
+   "record": "64cd3ee374f83139"
+  },
+  "ShaCompress/top": {
+   "pinned": "bb40da5cb0ce5a0d",
+   "record": "6823b8216bd21c33"
+  },
+  "ShaCompressControl/ShaCompressControl": {
+   "pinned": "720caaa810c71703",
+   "record": "98abc5e8875da969"
+  },
+  "ShaExtend/ShaExtend": {
+   "pinned": "50af5eb4ce22546a",
+   "record": "a97bc9a65f3c0031"
+  },
+  "ShaExtend/byte_shr_carry": {
+   "pinned": "720caaa810c71703",
+   "record": "db09499c2eb17236"
+  },
+  "ShaExtend/byte_xor": {
+   "pinned": "720caaa810c71703",
+   "record": "64cd3ee374f83139"
+  },
+  "ShaExtendControl/ShaExtendControl": {
+   "pinned": "720caaa810c71703",
+   "record": "6d8193476921aa2c"
+  },
+  "ShiftLeft/ShiftLeft": {
+   "pinned": "a0989cbbeb39992e",
+   "record": "14e3fc783e405873"
+  },
+  "ShiftLeftImm/ShiftLeftImm": {
+   "pinned": "db7a0fe71e62f144",
+   "record": "1c9e6330c7c48ceb"
+  },
+  "ShiftRight/ShiftRight_is_ror": {
+   "pinned": "bd4f95efd934be62",
+   "record": "027ea1bb1a3a4401"
+  },
+  "ShiftRight/ShiftRight_is_sra": {
+   "pinned": "bd4f95efd934be62",
+   "record": "403d454401bb29b9"
+  },
+  "ShiftRight/ShiftRight_is_srl": {
+   "pinned": "bd4f95efd934be62",
+   "record": "16358e9031fadb3c"
+  },
+  "ShiftRight/byte_shr_carry": {
+   "pinned": "720caaa810c71703",
+   "record": "db09499c2eb17236"
+  },
+  "ShiftRight/top": {
+   "pinned": "3c613a8ba973618f",
+   "record": "eb3547e75e4445f0"
+  },
+  "ShiftRightImm/ShiftRightImm_is_ror": {
+   "pinned": "4f560724dababacc",
+   "record": "b5f5b4c7c9701117"
+  },
+  "ShiftRightImm/ShiftRightImm_is_sra": {
+   "pinned": "4f560724dababacc",
+   "record": "2f969e634ec3492f"
+  },
+  "ShiftRightImm/ShiftRightImm_is_srl": {
+   "pinned": "4f560724dababacc",
+   "record": "889c613f72af090b"
+  },
+  "ShiftRightImm/byte_shr_carry": {
+   "pinned": "720caaa810c71703",
+   "record": "db09499c2eb17236"
+  },
+  "ShiftRightImm/top": {
+   "pinned": "3c613a8ba973618f",
+   "record": "82e359e4f8468437"
+  },
+  "StoreNarrow/StoreNarrow_is_sb": {
+   "pinned": "27cbdab9d67e8724",
+   "record": "223bfb61e4ac6339"
+  },
+  "StoreNarrow/StoreNarrow_is_sh": {
+   "pinned": "2a09ba63bd4dfa22",
+   "record": "d2e3810d3086e172"
+  },
+  "StoreNarrow/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "StoreNarrow/top": {
+   "pinned": "7c8a9709d56e5a27",
+   "record": "a8c714f6e04039a0"
+  },
+  "StoreWord/StoreWord_is_sc": {
+   "pinned": "a5e813af6bfba4a3",
+   "record": "1ed4b788b4321987"
+  },
+  "StoreWord/StoreWord_is_sw": {
+   "pinned": "7f72e0528afd4358",
+   "record": "584f4c4d9f9c0866"
+  },
+  "StoreWord/byte_and": {
+   "pinned": "720caaa810c71703",
+   "record": "aba6716ab54c46fa"
+  },
+  "StoreWord/top": {
+   "pinned": "b07756172d2f0470",
+   "record": "e1988cd69f6373da"
+  },
+  "SysLinux/SysLinux": {
+   "pinned": "25c94a2f93a5b4e0",
+   "record": "a0b68cc3c9fabe2d"
+  },
+  "SyscallCore/SyscallCore": {
+   "pinned": "0ee8c78ed6cbf19f",
+   "record": "db701506ec86cfe7"
+  },
+  "SyscallInstrs/SyscallInstrs": {
+   "pinned": "6fe12ad82b7f94e4",
+   "record": "4c7313ea9967ffea"
+  },
+  "SyscallPrecompile/SyscallPrecompile": {
+   "pinned": "70653dbc9c2e2ccf",
+   "record": "db6b887b27c40c1c"
+  },
+  "U256XU2048Mul/U256XU2048Mul": {
+   "pinned": "7627d54e0241dc75",
+   "record": "f8e5748e75d3f215"
+  },
+  "Uint256MulMod/Uint256MulMod": {
+   "pinned": "07864eeedd345ae6",
+   "record": "122d82b77b1d9bc3"
+  }
+ }
+}
