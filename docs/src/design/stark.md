@@ -30,6 +30,12 @@ The verifier observes the verifying key (the preprocessed commitment, the start 
 
 The first sub-argument proves that every bus balances. The prover grinds a proof of work, then runs LogUp-GKR over all interactions of all chips (see [Lookup Arguments](./lookup-arguments.md)). It ends with claimed evaluations of the columns that appear in interactions, at a random point.
 
+## Keccak rounds
+
+The `KeccakSponge` chip commits the state of a Keccak permutation only every four rounds: six rows, each with the 1,600 state bits before its rounds and the state after them as 16-bit limbs. Its constraints check that the bits are boolean, and a bus hands the state from row to row. The rounds between two committed states are proved by twelve sumchecks over the chip's rows, right after the lookup argument: three per round, for \\( \chi \\) with \\( \iota \\), for \\( \theta \\)'s XOR and for \\( \theta \\)'s column parities (\\( \rho \\) and \\( \pi \\) only reorder bits). The first starts from the lookup argument's claims on the output limbs; each one reduces a claim on its layer's outputs to claims on its inputs at a new point; the last leaves claims on the committed state bits. These join the zerocheck as one more term, \\( \sum_x \mathrm{eq}(r_K, x) \sum_j \gamma^j\, \mathrm{col}_j(x) \\), so the shard's polynomial opening covers them as well.
+
+The sumchecks run over \\( 2^{18} \\) rows, so a shard proves at most 43,685 permutations and the verifier rejects a taller chip. A single `KECCAK_SPONGE` call cannot be split between shards, and the executor refuses one with more blocks.
+
 ## Zerocheck
 
 The zerocheck proves that every constraint vanishes on every real row. Constraints are batched within a chip with powers of a challenge \\( \alpha \\), giving \\( C(x) = \sum_j \alpha^j C_j(x) \\), and across chips with powers of a challenge \\( \lambda \\). The GKR's column claims are folded into the same sum with a third challenge. The prover then runs one sumcheck for

@@ -32,7 +32,7 @@ The system calls and precompiles, from [`crates/core/executor/src/syscalls/code.
 | `SYSVERIFY` | `0x00_00_00_F2` | Verifies a Ziren proof (same handler as `VERIFY_ZKM_PROOF`). |
 | `SHA_EXTEND` | `0x30_01_00_05` | SHA-256 message schedule extension. |
 | `SHA_COMPRESS` | `0x01_01_00_06` | SHA-256 compression. |
-| `KECCAK_SPONGE` | `0x01_01_00_09` | Keccak-256 sponge over a padded input. |
+| `KECCAK_SPONGE` | `0x01_01_00_09` | Keccak-256 sponge over a padded input of at most 43,685 blocks of 136 bytes. |
 | `POSEIDON2_PERMUTE` | `0x00_01_00_30` | Poseidon2 permutation over KoalaBear. |
 | `ED_ADD` | `0x01_01_00_07` | Ed25519 point addition. |
 | `ED_DECOMPRESS` | `0x00_01_00_08` | Ed25519 point decompression. |

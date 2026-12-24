@@ -46,7 +46,7 @@ The executor (`crates/core/executor`) interprets the MIPS32r2 program and record
 - the estimated trace area of the shard, against a budget of \\( 4.6 \cdot 10^8 \\) cells (`ELEMENT_THRESHOLD`) that the first eight shards of an execution lower to \\( 1/16 \\), \\( 1/8 \\), \\( 1/4 \\) and then \\( 1/2 \\) so that proving starts sooner;
 - the height of the tallest chip, which must stay below \\( 2^{22} \\) rows, the core machine's row cube.
 
-A shard is never closed in front of a delay slot. Precompile events are moved into separate precompile shards, and the memory initialization and finalization events of the whole execution are placed in the last shards. Each shard records its public values: start and end `pc`, shard and execution-shard numbers, the memory address ranges it initialized and finalized, the committed-value and deferred-proof digests and the exit code.
+A shard is never closed in front of a delay slot. Precompile events are moved into separate precompile shards (a Keccak shard takes 28,600 permutations unless `KECCAK_SPLIT_THRESHOLD` says otherwise), and the memory initialization and finalization events of the whole execution are placed in the last shards. Each shard records its public values: start and end `pc`, shard and execution-shard numbers, the memory address ranges it initialized and finalized, the committed-value and deferred-proof digests and the exit code.
 
 ## Shard proofs
 
