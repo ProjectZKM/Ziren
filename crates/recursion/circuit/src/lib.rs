@@ -31,6 +31,7 @@ pub mod jagged_circuit;
 pub mod jagged_eval;
 pub mod jagged_eval_primitives;
 pub mod jagged_witness;
+pub mod keccak_layers;
 pub mod logup_gkr;
 pub mod logup_proof;
 pub mod machine;

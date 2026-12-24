@@ -14,6 +14,7 @@ use super::constraint_folder::{
 use super::shard_proof::JaggedShardProof;
 use super::types::{LogupGkrProof, PartialSumcheckProof};
 use crate::air::MachineAir;
+use crate::keccak_layers::{self, KeccakClaims, KeccakLayersProof, ZerocheckBinding};
 use crate::lookup::LookupKind;
 use crate::types::ShardOpenedValues;
 use crate::{Challenge, Chip, StarkGenericConfig, StarkVerifyingKey, Val};
@@ -83,6 +84,8 @@ pub enum JaggedShardVerifyError {
     /// Zerocheck verification failed (constraint identity or
     /// sumcheck-point dimension).
     Zerocheck(String),
+    /// The Keccak-f layer sumchecks of the shard were rejected.
+    KeccakLayers(String),
     /// Jagged-PCS opening verification failed.
     JaggedPcs(String),
     /// A challenge of a zk shard under which a mask degenerates: a zero mask
@@ -115,6 +118,7 @@ impl core::fmt::Display for JaggedShardVerifyError {
             }
             Self::LogupGkr(msg) => write!(f, "LogUp-GKR: {msg}"),
             Self::Zerocheck(msg) => write!(f, "zerocheck: {msg}"),
+            Self::KeccakLayers(msg) => write!(f, "Keccak layers: {msg}"),
             Self::JaggedPcs(msg) => write!(f, "jagged-PCS: {msg}"),
             Self::DegenerateChallenge(msg) => write!(f, "degenerate challenge: {msg}"),
             Self::Unimplemented(phase) => {
@@ -344,6 +348,7 @@ impl JaggedShardVerifier {
                      height {h}"
                 )));
             }
+            check_keccak_layers_shape(&name, h, &opening.keccak_layers, zk_real_heights.is_some())?;
         }
 
         let max_arity = chips
@@ -406,6 +411,12 @@ impl JaggedShardVerifier {
         };
 
         drop(gkr_span);
+        let keccak = verify_keccak_layers::<SC, A>(
+            chips,
+            &proof.opened_values,
+            &proof.logup_gkr_proof.logup_evaluations,
+            challenger,
+        )?;
         let zerocheck_span = tracing::info_span!("verify_zerocheck").entered();
         let zerocheck_mask = verify_zerocheck_host::<SC, A>(
             chips,
@@ -416,6 +427,7 @@ impl JaggedShardVerifier {
             challenger,
             &proof.opened_values,
             zk_real_heights.as_deref(),
+            keccak.as_ref(),
         )?;
         drop(zerocheck_span);
         if let (Some((rho, residue)), Some(layout)) = (zerocheck_mask, zk_layout.as_ref()) {
@@ -1569,7 +1581,7 @@ fn degree_stub_host<EF: Field + Copy>(max_log_row_count: usize) -> Vec<EF> {
 /// residue `point_and_eval.1 − rlc_eval` (which must equal `ρ·g(z*)`) is
 /// returned with `ρ` for the WHIR opening to check against the committed
 /// mask.  `None` on a plain shard, whose identity is checked here.
-fn verify_zerocheck_host<SC, A>(
+pub(crate) fn verify_zerocheck_host<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
     zerocheck_proof: &PartialSumcheckProof<Challenge<SC>>,
     gkr_evaluations: &super::types::LogUpEvaluations<Challenge<SC>>,
@@ -1578,6 +1590,7 @@ fn verify_zerocheck_host<SC, A>(
     challenger: &mut SC::Challenger,
     opened_values: &ShardOpenedValues<Challenge<SC>>,
     zk_real_heights: Option<&[usize]>,
+    keccak: Option<&(usize, KeccakClaims<Challenge<SC>>)>,
 ) -> Result<Option<(Challenge<SC>, Challenge<SC>)>, JaggedShardVerifyError>
 where
     SC: StarkGenericConfig,
@@ -1591,6 +1604,8 @@ where
     let lambda: Challenge<SC> = challenger.sample_algebra_element::<Challenge<SC>>();
     let rho: Option<Challenge<SC>> =
         zk_real_heights.is_some().then(|| challenger.sample_algebra_element::<Challenge<SC>>());
+    let binding =
+        keccak.map(|(k, claims)| (*k, ZerocheckBinding::new::<Val<SC>, _>(claims, challenger)));
     if rho == Some(Challenge::<SC>::ZERO) {
         return Err(JaggedShardVerifyError::DegenerateChallenge(
             "the zerocheck mask challenge is zero".to_string(),
@@ -1646,7 +1661,7 @@ where
         )));
     }
 
-    let rlc_eval = recompute_zerocheck_rlc_eval_host::<SC, A>(
+    let mut rlc_eval = recompute_zerocheck_rlc_eval_host::<SC, A>(
         chips,
         zerocheck_proof,
         gkr_evaluations,
@@ -1657,6 +1672,13 @@ where
         opened_values,
         zk_real_heights,
     );
+    if let Some((k, b)) = binding.as_ref() {
+        rlc_eval = rlc_eval * lambda
+            + b.final_value::<Val<SC>>(
+                &zerocheck_proof.point_and_eval.0,
+                &opened_values.chips[*k].main.local,
+            );
+    }
     let mask_residue = match rho {
         Some(rho) => Some((rho, zerocheck_proof.point_and_eval.1 - rlc_eval)),
         None => {
@@ -1703,6 +1725,10 @@ where
                     .fold(Challenge::<SC>::ZERO, |a, (o, p)| a + o * p)
             })
             .fold(Challenge::<SC>::ZERO, |acc, m| acc * lambda + m);
+        let zerocheck_sum_mod = match binding.as_ref() {
+            Some((_, b)) => zerocheck_sum_mod * lambda + b.claim,
+            None => zerocheck_sum_mod,
+        };
         if zerocheck_proof.claimed_sum != zerocheck_sum_mod {
             return Err(JaggedShardVerifyError::Zerocheck(
                 "GKR sum-modification identity failed (claimed_sum != lambda-RLC(GKR openings))"
@@ -1736,6 +1762,68 @@ where
     );
 
     Ok(mask_residue)
+}
+
+/// Reject a chip whose Keccak sub-proof is not the one its height and name call for:
+/// a whole sub-proof on the worker chip, none on any other.
+///
+/// The worker chip must have fewer than `2^NUM_VARS` rows: the layers see no row above.
+fn check_keccak_layers_shape<EF>(
+    name: &str,
+    height: usize,
+    layers: &KeccakLayersProof<EF>,
+    zk: bool,
+) -> Result<(), JaggedShardVerifyError> {
+    let reject = |what: String| Err(JaggedShardVerifyError::KeccakLayers(what));
+    if !keccak_layers::is_layered_chip(name) {
+        if !layers.is_empty() {
+            return reject(format!("chip '{name}' carries a Keccak sub-proof"));
+        }
+        return Ok(());
+    }
+    if zk {
+        return reject(format!(
+            "a zero-knowledge shard holds chip '{name}', whose layer sumchecks are not masked"
+        ));
+    }
+    if height >= 1 << keccak_layers::NUM_VARS {
+        return reject(format!(
+            "chip '{name}': its height {height} is not below 2^{}",
+            keccak_layers::NUM_VARS
+        ));
+    }
+    if !layers.is_well_formed() {
+        return reject(format!("chip '{name}': a sub-proof of the wrong length"));
+    }
+    Ok(())
+}
+
+/// Verify the Keccak layers of a shard that holds the worker chip: its position in the
+/// opened values, and the claims the zerocheck must bind.
+pub(crate) fn verify_keccak_layers<SC, A>(
+    chips: &[&Chip<Val<SC>, A>],
+    opened_values: &ShardOpenedValues<Challenge<SC>>,
+    evaluations: &super::types::LogUpEvaluations<Challenge<SC>>,
+    challenger: &mut SC::Challenger,
+) -> Result<Option<(usize, KeccakClaims<Challenge<SC>>)>, JaggedShardVerifyError>
+where
+    SC: StarkGenericConfig,
+    A: MachineAir<Val<SC>>,
+{
+    let reject = |what: String| JaggedShardVerifyError::KeccakLayers(what);
+    let Some(k) = chips.iter().position(|c| keccak_layers::is_layered_chip(&c.name())) else {
+        return Ok(None);
+    };
+    let out = crate::shard_level::prover::keccak_out_at_zeta(evaluations)
+        .ok_or_else(|| reject("no LogUp openings of the output limbs".to_string()))?;
+    let claims = keccak_layers::verify::<Val<SC>, Challenge<SC>, _>(
+        &opened_values.chips[k].keccak_layers,
+        &evaluations.point,
+        out,
+        challenger,
+    )
+    .map_err(|e| reject(e.to_string()))?;
+    Ok(Some((k, claims)))
 }
 
 /// Host recompute of the in-circuit zerocheck `rlc_eval`.

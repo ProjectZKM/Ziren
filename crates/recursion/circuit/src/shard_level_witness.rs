@@ -462,6 +462,7 @@ fn opened_values_from_host(
             main: crate::chip_opened_values::JaggedAirOpenedValues { local: c.main.local.clone() },
             degree: c.quotient.first().cloned().unwrap_or_else(|| vec![InnerChallenge::ZERO]),
             local_cumulative_sum: c.local_cumulative_sum,
+            keccak_layers: c.keccak_layers.clone(),
         })
         .collect();
     crate::chip_opened_values::JaggedShardOpenedValues { chips }

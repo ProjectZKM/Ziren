@@ -20,6 +20,7 @@ pub mod jagged_long;
 pub mod jagged_pcs;
 pub mod jagged_sumcheck;
 mod kb31_poseidon2;
+pub mod keccak_layers;
 pub mod logup_gkr;
 mod lookup;
 mod machine;

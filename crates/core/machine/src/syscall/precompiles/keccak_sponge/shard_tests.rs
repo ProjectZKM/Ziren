@@ -150,7 +150,7 @@ fn calls_of_different_shards_at_one_clock_cannot_swap_digests() {
     control(&mut control_rows[b]).clk = clk_a;
     for row in worker_rows.iter_mut() {
         let cols = worker(row);
-        if cols.is_real == F::ONE && cols.clk == clk_b {
+        if cols.flags.contains(&F::ONE) && cols.clk == clk_b {
             cols.shard = shard;
             cols.clk = clk_a;
         }

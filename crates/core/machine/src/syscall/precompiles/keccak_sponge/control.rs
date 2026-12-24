@@ -2,7 +2,7 @@
 //! bus endpoints, one row per sponge block.
 //!
 //! The [`super::KeccakSpongeChip`] worker only evaluates the bare keccak-f
-//! permutation (one round/row, round-chained on bus P). The multi-block sponge
+//! permutation (four rounds a row, chained on bus P). The multi-block sponge
 //! (memory reads of each input block, the rate absorb XOR, the block-to-block
 //! state hand-off, the output squeeze + write, the syscall receive) lives
 //! here, with the block-to-block state carried on bus B and no `next.*`
@@ -33,7 +33,7 @@
 //!
 //! All sponge state is held in byte (`Word`) form for the absorb/memory; the
 //! byte→limb conversion (`limb = b0 + b1·256`, lane = `5·y + x`) happens only
-//! when building the bus tuples, matching the worker's `p3_keccak` limb layout.
+//! when building the bus tuples, matching the worker's limb layout.
 
 use core::borrow::{Borrow, BorrowMut};
 use std::mem::size_of;
@@ -42,7 +42,6 @@ use zkm_pcs::PicusInfo;
 
 use p3_air::{Air, AirBuilder, BaseAir, WindowAccess};
 use p3_field::{PrimeCharacteristicRing, PrimeField32};
-use p3_keccak_air::U64_LIMBS;
 use p3_matrix::dense::RowMajorMatrix;
 use zkm_core_executor::{
     events::{ByteLookupEvent, ByteRecord, PrecompileEvent},
@@ -52,6 +51,7 @@ use zkm_core_executor::{
 use zkm_derive::AlignedBorrow;
 use zkm_pcs::{
     air::{AirLookup, LookupScope, MachineAir},
+    keccak_layers::OUT_LIMBS,
     LookupKind, Word, ZKMAirBuilder,
 };
 
@@ -397,13 +397,13 @@ where
 
 impl KeccakSpongeControlChip {
     /// Convert a 50-word state (given by a word→bytes accessor) into the
-    /// 100-element 16-bit-limb bus payload, in `p3_keccak` `(y, x, limb)` order
+    /// 100-element 16-bit-limb bus payload, in `(y, x, limb)` order
     /// (lane = `5·y + x`; each `u64` lane = words `2·lane` / `2·lane+1`).
     fn state_limbs<AB: ZKMAirBuilder>(
         word_bytes: impl Fn(usize) -> [AB::Expr; 4],
     ) -> Vec<AB::Expr> {
         let shift = AB::Expr::from_u32(256);
-        let mut limbs = Vec::with_capacity(5 * 5 * U64_LIMBS);
+        let mut limbs = Vec::with_capacity(OUT_LIMBS);
         for y in 0..5 {
             for x in 0..5 {
                 let lane = 5 * y + x;

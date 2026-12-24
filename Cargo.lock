@@ -3139,20 +3139,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "p3-keccak-air"
-version = "0.8.0"
-source = "git+https://github.com/ProjectZKM/Plonky3#5ccd557f5f1a21f5a4c4b0bad83da8729ba2f091"
-dependencies = [
- "p3-air",
- "p3-field",
- "p3-matrix",
- "p3-maybe-rayon",
- "p3-util",
- "rand 0.10.1",
- "tracing",
-]
-
-[[package]]
 name = "p3-koala-bear"
 version = "0.8.0"
 source = "git+https://github.com/ProjectZKM/Plonky3#5ccd557f5f1a21f5a4c4b0bad83da8729ba2f091"
@@ -6097,7 +6083,6 @@ dependencies = [
  "p3-challenger",
  "p3-commit",
  "p3-field",
- "p3-keccak-air",
  "p3-koala-bear",
  "p3-matrix",
  "p3-maybe-rayon",

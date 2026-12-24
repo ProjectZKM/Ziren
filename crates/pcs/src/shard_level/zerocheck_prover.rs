@@ -22,8 +22,13 @@
 
 use std::collections::BTreeMap;
 
+use super::sumcheck_poly::append_to_rlc;
 use super::types::PartialSumcheckProof;
 use crate::air::MachineAir;
+use crate::keccak_layers::{
+    combined_rows, skip_sums, BindingRounds, HostBindingTable, KeccakClaims, ZerocheckBinding,
+};
+use crate::multilinear::PaddedMle;
 use crate::{Challenge, Chip, StarkGenericConfig, Val};
 use p3_challenger::FieldChallenger;
 use p3_field::{BasedVectorSpace, Field};
@@ -98,8 +103,17 @@ where
         shared_trace_mles,
         false,
         None,
+        None,
     );
     (proof, trace_at_z)
+}
+
+/// What the zerocheck binds for the Keccak layers.
+pub struct KeccakSlot<'a, F: Field, EF> {
+    /// The layers' claims on the worker chip's columns.
+    pub claims: &'a KeccakClaims<EF>,
+    /// The worker chip's committed trace.
+    pub trace: &'a PaddedMle<F>,
 }
 
 /// [`prove_shard_zerocheck`] over a shard that carries the zk random rows
@@ -112,6 +126,9 @@ where
 /// committed in the main round; its challenge `ρ` is drawn right after `λ`,
 /// the skip message carries `ρ·2^m·g_0(Z)` and the rounds the rest; `ρ` is
 /// returned.  `None` on a plain shard.
+///
+/// `keccak`: the slot of a shard with the Keccak worker chip.  Its challenge is drawn
+/// after `λ` (and `ρ`), and it is the last entry of the λ-RLC.
 #[allow(clippy::too_many_arguments)]
 pub fn prove_shard_zerocheck_with_rows<SC, A>(
     chips: &[&Chip<Val<SC>, A>],
@@ -125,6 +142,7 @@ pub fn prove_shard_zerocheck_with_rows<SC, A>(
     shared_trace_mles: &[crate::multilinear::PaddedMle<Val<SC>>],
     zk_rows: bool,
     mask: Option<&crate::zk_mask::ZerocheckMask<Challenge<SC>>>,
+    keccak: Option<KeccakSlot<'_, Val<SC>, Challenge<SC>>>,
 ) -> (
     PartialSumcheckProof<Challenge<SC>>,
     std::collections::BTreeMap<String, Vec<Challenge<SC>>>,
@@ -140,6 +158,12 @@ where
     let lambda: Challenge<SC> = challenger.sample_algebra_element::<Challenge<SC>>();
     let rho: Option<Challenge<SC>> =
         mask.map(|_| challenger.sample_algebra_element::<Challenge<SC>>());
+    let binding = keccak.map(|KeccakSlot { claims, trace }| {
+        let binding = ZerocheckBinding::new::<Val<SC>, _>(claims, challenger);
+        let cells = trace.inner().as_ref().map_or(&[][..], |m| m.guts().as_slice());
+        let rows = combined_rows::<Val<SC>, Challenge<SC>>(cells, binding.gamma);
+        (binding, rows)
+    });
 
     let zeta: Vec<Challenge<SC>> = logup_evaluations.point.clone();
     let num_variables = max_log_row_count as u32;
@@ -288,6 +312,10 @@ where
             *acc = *acc * lambda + *c;
         }
     }
+    if let Some((b, rows)) = binding.as_ref() {
+        let sums = skip_sums(&b.block_eq(rows.len()), rows);
+        append_to_rlc(&mut skip_msg, &b.skip_message::<Val<SC>>(&sums), lambda);
+    }
     if let Some((g, rho)) = mask.zip(rho) {
         let masking = g.skip_message(num_variables as usize - SKIP_BITS);
         if skip_msg.len() < masking.len() {
@@ -366,6 +394,9 @@ where
         })
         .collect();
 
+    let mut binding_rounds = binding
+        .as_ref()
+        .map(|(b, rows)| BindingRounds::new(b, &weights, HostBindingTable::new(b, rows, &weights)));
     let (mut sumcheck_proof, component_poly_evals) =
         crate::shard_level::sumcheck_poly::reduce_sumcheck_to_evaluation_masked::<
             Val<SC>,
@@ -379,12 +410,16 @@ where
             1,
             lambda,
             mask.zip(rho).map(|(g, rho)| (g.rounds(), rho, g.skip_at(r0))),
+            binding_rounds.as_mut(),
         );
     sumcheck_proof
         .univariate_polys
         .insert(0, crate::shard_level::types::UnivariatePolynomial { coefficients: skip_msg });
     sumcheck_proof.claimed_sum =
         chip_sumcheck_claims.iter().fold(Challenge::<SC>::ZERO, |acc, &c| acc * lambda + c);
+    if let Some((b, _)) = binding.as_ref() {
+        sumcheck_proof.claimed_sum = sumcheck_proof.claimed_sum * lambda + b.claim;
+    }
     sumcheck_proof.point_and_eval.0.extend(core::iter::repeat_n(r0, SKIP_BITS));
     let mut trace_at_z: std::collections::BTreeMap<String, Vec<Challenge<SC>>> =
         std::collections::BTreeMap::new();

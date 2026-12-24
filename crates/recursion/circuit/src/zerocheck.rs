@@ -26,6 +26,7 @@ use zkm_recursion_compiler::ir::{Builder, Ext, Felt, IrIter, SymbolicExt, Symbol
 use crate::challenger::FieldChallengerVariable;
 use crate::chip_opened_values::JaggedShardOpenedValuesVariable;
 use crate::constraint_folder::ShardConstraintFolder;
+use crate::keccak_layers::KeccakClaimsVariable;
 use crate::logup_proof::LogUpEvaluations;
 use crate::partial_sumcheck::PartialSumcheckProof;
 use crate::{CircuitConfig, KoalaBearFriParametersVariable};
@@ -286,6 +287,7 @@ where
         pcs_max_log_row_count: usize,
         public_values: &'a [Felt<C::F>],
         challenger: &mut FC,
+        keccak: Option<&(usize, KeccakClaimsVariable<C>)>,
     ) where
         FC: FieldChallengerVariable<C, C::Bit>,
     {
@@ -299,6 +301,7 @@ where
             public_values,
             challenger,
             None,
+            keccak,
         );
         assert!(mask.is_none(), "a plain zerocheck leaves no mask residue");
     }
@@ -311,6 +314,9 @@ where
     /// its real and held heights, and the final value is not asserted.
     /// Returns `(ρ, residue)`, the claim the mask region must meet.  The real
     /// heights are constants of the program: the child's shape is fixed.
+    ///
+    /// `keccak`: the position of a plain shard's Keccak worker chip and its layers'
+    /// claims, bound by one more entry of the λ-RLC.
     #[allow(clippy::too_many_arguments)]
     #[allow(clippy::type_complexity)]
     pub fn verify_zerocheck_masked<'a, FC>(
@@ -323,6 +329,7 @@ where
         public_values: &'a [Felt<C::F>],
         challenger: &mut FC,
         zk_real_heights: Option<&[usize]>,
+        keccak: Option<&(usize, KeccakClaimsVariable<C>)>,
     ) -> Option<(Ext<C::F, C::EF>, Ext<C::F, C::EF>)>
     where
         FC: FieldChallengerVariable<C, C::Bit>,
@@ -375,6 +382,20 @@ where
             crate::univariate_skip::eq_sharp::<C>(&gkr_point[..SKIP_BITS], &skip_weights)
                 * eq_eval::<C>(&gkr_hi_anchor, z_hi),
         );
+        assert!(
+            zk_real_heights.is_none() || keccak.is_none(),
+            "a zero-knowledge shard cannot hold the Keccak worker chip: its layer sumchecks are \
+             not masked"
+        );
+        let binding = keccak.map(|(k, claims)| {
+            claims.binding_terms(
+                builder,
+                challenger,
+                &skip_weights,
+                z_hi,
+                &opened_values.chips[*k].main.local,
+            )
+        });
 
         if let (Some(rho), Some(heights)) = (rho, zk_real_heights) {
             use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
@@ -547,6 +568,11 @@ where
             let lambda_sym: SymbolicExt<C::F, C::EF> = lambda.into();
             rlc_eval = builder.eval(rlc_sym * lambda_sym + contribution);
         }
+        if let Some((_, value)) = binding {
+            let rlc_sym: SymbolicExt<C::F, C::EF> = rlc_eval.into();
+            let lambda_sym: SymbolicExt<C::F, C::EF> = lambda.into();
+            rlc_eval = builder.eval(rlc_sym * lambda_sym + value);
+        }
 
         let mask = match rho {
             Some(rho) => {
@@ -590,6 +616,10 @@ where
             zerocheck_sum_modifications_from_gkr
                 .iter()
                 .fold(zero_sym, |acc, modification| lambda_sym * acc + *modification);
+        let zerocheck_sum_modification = match binding {
+            Some((claim, _)) => zerocheck_sum_modification * lambda_sym + claim,
+            None => zerocheck_sum_modification,
+        };
 
         builder.assert_ext_eq(zerocheck_proof.claimed_sum, zerocheck_sum_modification);
 

@@ -1,20 +1,25 @@
-use std::borrow::{Borrow, BorrowMut};
-use zkm_pcs::PicusInfo;
+use core::borrow::BorrowMut;
 
 use p3_field::PrimeField32;
-use p3_keccak_air::{generate_trace_rows, KeccakCols, NUM_ROUNDS};
 use p3_matrix::dense::RowMajorMatrix;
-use p3_matrix::Matrix;
-use zkm_core_executor::events::PrecompileEvent;
+use zkm_core_executor::events::{KeccakSpongeEvent, PrecompileEvent};
 use zkm_core_executor::syscalls::SyscallCode;
 use zkm_core_executor::{ExecutionRecord, Program};
-use zkm_pcs::MachineAir;
-
-use crate::syscall::precompiles::keccak_sponge::columns::{
-    KeccakSpongeCols, NUM_KECCAK_SPONGE_COLS,
+use zkm_pcs::keccak_layers::{
+    keccak_rounds, CHIP_NAME, MAX_PERMS_PER_SHARD, NUM_VARS, ROUNDS_PER_ROW, ROWS_PER_PERM,
 };
-use crate::syscall::precompiles::keccak_sponge::KeccakSpongeChip;
+use zkm_pcs::{MachineAir, PicusInfo};
+
+use super::columns::{KeccakSpongeCols, NUM_KECCAK_SPONGE_COLS};
+use super::{KeccakSpongeChip, BITS_PER_LIMB};
 use crate::{utils::next_multiple_of_32, CoreChipError};
+
+fn sponge_events(record: &ExecutionRecord) -> impl Iterator<Item = &KeccakSpongeEvent> {
+    record.get_precompile_events(SyscallCode::KECCAK_SPONGE).iter().map(|(_, event)| match event {
+        PrecompileEvent::KeccakSponge(event) => event,
+        _ => unreachable!(),
+    })
+}
 
 impl<F: PrimeField32> MachineAir<F> for KeccakSpongeChip {
     type Record = ExecutionRecord;
@@ -22,39 +27,15 @@ impl<F: PrimeField32> MachineAir<F> for KeccakSpongeChip {
     type Error = CoreChipError;
 
     fn name(&self) -> String {
-        "KeccakSponge".to_string()
+        CHIP_NAME.to_string()
     }
 
     fn picus_info(&self) -> PicusInfo {
         KeccakSpongeCols::<u8>::picus_info()
     }
 
-    /// This chip has NO dependencies, so `generate_dependencies` must do
-    /// nothing.
-    ///
-    /// The `MachineAir` default (`crates/pcs/src/air/machine.rs`) is
-    /// `self.generate_trace(input, output)?` — it materialises the whole trace
-    /// purely so a chip whose `generate_trace` records byte lookups into
-    /// `output` gets them registered.  `generate_trace` below takes `_: &mut
-    /// Self::Record` and never writes to it, and the AIR
-    /// (`keccak_sponge/air.rs`) issues no byte lookups at all, so the default
-    /// builds a full KeccakSponge trace — a `p3_keccak::generate_trace_rows`
-    /// permutation per sponge block, 24 rounds each — and drops it on the
-    /// floor.
-    ///
-    /// That is not free: `generate_dependencies` runs inside the trace-gen
-    /// workers' turn-taking critical section (`record_gen_sync.wait_for_turn`
-    /// .. `advance_turn` in `crate::utils::prove`), so it is SERIAL host time
-    /// on the prover's critical path.  Measured on reth (281 shards): 104.0 ms
-    /// wall / 65.8 ms thread-CPU per shard, the single largest entry in the
-    /// whole `generate_dependencies` pass.  Keccak-heavy guests (reth) pay it;
-    /// keccak-free ones (tendermint) never see it.
-    ///
-    /// The override should compute ONLY what the pass actually needs; this
-    /// chip's required dependency work is empty, so the override is empty.
-    ///
-    /// Byte-neutral: the removed call's only effect was allocating and
-    /// dropping a matrix.
+    /// Nothing to add: the AIR looks up no bytes.  The default would build the whole
+    /// trace and drop it.
     fn generate_dependencies(
         &self,
         _input: &Self::Record,
@@ -64,17 +45,8 @@ impl<F: PrimeField32> MachineAir<F> for KeccakSpongeChip {
     }
 
     fn num_rows(&self, input: &Self::Record) -> Option<usize> {
-        let nb_real: usize = input
-            .get_precompile_events(SyscallCode::KECCAK_SPONGE)
-            .iter()
-            .map(|(_, e)| match e {
-                PrecompileEvent::KeccakSponge(ev) => ev.num_blocks() * NUM_ROUNDS,
-                _ => unreachable!(),
-            })
-            .sum();
-        let nb_rows =
-            next_multiple_of_32(nb_real, None, <Self as MachineAir<F>>::name(self).as_str());
-        Some(nb_rows)
+        let blocks: usize = sponge_events(input).map(KeccakSpongeEvent::num_blocks).sum();
+        Some(next_multiple_of_32(ROWS_PER_PERM * blocks, None, CHIP_NAME))
     }
 
     fn generate_trace(
@@ -82,58 +54,36 @@ impl<F: PrimeField32> MachineAir<F> for KeccakSpongeChip {
         input: &Self::Record,
         _: &mut Self::Record,
     ) -> Result<RowMajorMatrix<F>, Self::Error> {
-        let mut rows: Vec<[F; NUM_KECCAK_SPONGE_COLS]> = Vec::new();
-
-        for (_, event) in input.get_precompile_events(SyscallCode::KECCAK_SPONGE) {
-            let event = if let PrecompileEvent::KeccakSponge(event) = event {
-                event
-            } else {
-                unreachable!()
-            };
-
-            let block_num = event.num_blocks();
-            for i in 0..block_num {
-                let p3_keccak_trace = generate_trace_rows::<F>(vec![event.xored_state_list[i]], 0);
-                for round in 0..NUM_ROUNDS {
-                    let mut row = [F::ZERO; NUM_KECCAK_SPONGE_COLS];
-                    let p3_keccak_row = p3_keccak_trace.row_slice(round).unwrap();
-                    let p3_cols: &KeccakCols<F> = (*p3_keccak_row).borrow();
-
-                    let cols: &mut KeccakSpongeCols<F> = row.as_mut_slice().borrow_mut();
-                    cols.keccak.copy_from(p3_cols);
+        let height = <Self as MachineAir<F>>::num_rows(self, input).unwrap();
+        assert!(
+            height < 1 << NUM_VARS,
+            "a Keccak shard holds at most {MAX_PERMS_PER_SHARD} permutations, this one has \
+             {height} rows"
+        );
+        let mut values = F::zero_vec(height * NUM_KECCAK_SPONGE_COLS);
+        let mut rows = values.chunks_mut(NUM_KECCAK_SPONGE_COLS);
+        for event in sponge_events(input) {
+            for (block, state) in event.xored_state_list.iter().enumerate() {
+                let mut state = *state;
+                for (i, row) in rows.by_ref().take(ROWS_PER_PERM).enumerate() {
+                    let cols: &mut KeccakSpongeCols<F> = row.borrow_mut();
+                    for (bits, lane) in cols.state.as_chunks_mut::<64>().0.iter_mut().zip(state) {
+                        *bits = core::array::from_fn(|z| F::from_bool((lane >> z) & 1 == 1));
+                    }
+                    cols.flags[i] = F::ONE;
+                    keccak_rounds(&mut state, ROUNDS_PER_ROW * i, ROUNDS_PER_ROW);
+                    for (limbs, lane) in cols.out.as_chunks_mut::<4>().0.iter_mut().zip(state) {
+                        *limbs = core::array::from_fn(|l| {
+                            F::from_u16((lane >> (l * BITS_PER_LIMB)) as u16)
+                        });
+                    }
                     cols.shard = F::from_u32(event.shard);
                     cols.clk = F::from_u32(event.clk);
-                    cols.block = F::from_u32(i as u32);
-                    cols.index = F::from_u32(round as u32);
-                    cols.is_real = F::ONE;
-                    rows.push(row);
+                    cols.block = F::from_u32(block as u32);
                 }
             }
         }
-
-        let num_real_rows = rows.len();
-
-        let dummy_keccak_rows = generate_trace_rows::<F>(vec![[0u64; 25]], 0);
-        let mut dummy_chunk: Vec<[F; NUM_KECCAK_SPONGE_COLS]> = Vec::new();
-        for round in 0..NUM_ROUNDS {
-            let dummy_row = dummy_keccak_rows.row_slice(round).unwrap();
-            let mut row = [F::ZERO; NUM_KECCAK_SPONGE_COLS];
-            let p3_cols: &KeccakCols<F> = (*dummy_row).borrow();
-            let cols: &mut KeccakSpongeCols<F> = row.as_mut_slice().borrow_mut();
-            cols.keccak.copy_from(p3_cols);
-            cols.index = F::from_u32(round as u32);
-            dummy_chunk.push(row);
-        }
-
-        let num_padded_rows = <Self as MachineAir<F>>::num_rows(self, input).unwrap();
-        for i in num_real_rows..num_padded_rows {
-            rows.push(dummy_chunk[i % NUM_ROUNDS]);
-        }
-
-        Ok(RowMajorMatrix::new(
-            rows.into_iter().flatten().collect::<Vec<_>>(),
-            NUM_KECCAK_SPONGE_COLS,
-        ))
+        Ok(RowMajorMatrix::new(values, NUM_KECCAK_SPONGE_COLS))
     }
 
     fn included(&self, shard: &Self::Record) -> bool {

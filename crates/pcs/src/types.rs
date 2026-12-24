@@ -50,7 +50,10 @@ pub struct AirOpenedValues<T> {
 pub struct ChipOpenedValues<EF> {
     pub preprocessed: AirOpenedValues<EF>,
     pub main: AirOpenedValues<EF>,
-    pub permutation: AirOpenedValues<EF>,
+    /// The chip's Keccak-f layer sumchecks: empty for every chip but the Keccak worker.
+    pub keccak_layers: crate::keccak_layers::KeccakLayersProof<EF>,
+    /// The big-endian bits of the chip's height; in a zero-knowledge shard, those of its
+    /// real height follow.
     pub quotient: Vec<Vec<EF>>,
     pub local_cumulative_sum: EF,
     pub log_degree: usize,
