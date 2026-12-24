@@ -348,6 +348,13 @@ impl JaggedShardVerifier {
                      height {h}"
                 )));
             }
+            let slots = 1 + usize::from(zk_real_heights.is_some());
+            if opening.quotient.len() != slots {
+                return Err(JaggedShardVerifyError::LogupGkr(format!(
+                    "chip '{name}': {} sets of degree bits, expected {slots}",
+                    opening.quotient.len()
+                )));
+            }
             check_keccak_layers_shape(&name, h, &opening.keccak_layers, zk_real_heights.is_some())?;
         }
 
