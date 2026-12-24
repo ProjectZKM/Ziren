@@ -86,6 +86,8 @@ pub fn hash_shard_proof_structure<H: Hasher>(
         chip.preprocessed.local.len().hash(h);
         chip.main.local.len().hash(h);
         chip.quotient.first().map(|q| q.len()).unwrap_or(0).hash(h);
+        chip.keccak_layers.messages.len().hash(h);
+        chip.keccak_layers.values.len().hash(h);
     }
 }
 
@@ -119,6 +121,8 @@ pub fn describe_shard_proof_structure(
             let q = chip.quotient.first().map(|q| q.len()).unwrap_or(0);
             q.hash(&mut h);
             qsum += q;
+            chip.keccak_layers.messages.len().hash(&mut h);
+            chip.keccak_layers.values.len().hash(&mut h);
         }
         v.push(("chips_widths_hash".into(), (h.finish() & 0xffff_ffff) as usize));
         v.push(("chips_quotient_sum".into(), qsum));
