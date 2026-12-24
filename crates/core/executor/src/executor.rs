@@ -567,6 +567,11 @@ pub enum ExecutionError {
     #[error("invalid buffer length: expected {0}, got {1}")]
     InvalidBufferLength(usize, usize),
 
+    /// The execution failed because one Keccak sponge call absorbs more blocks than a shard
+    /// can prove.
+    #[error("a Keccak sponge call absorbs {0} blocks, one shard proves at most {1}")]
+    KeccakInputTooLong(usize, usize),
+
     /// The execution failed because a buffer length was smaller than the minimum required.
     #[error("buffer length {1} must be greater than or equal to {0}")]
     BufferLengthTooSmall(usize, usize),
