@@ -41,9 +41,9 @@ pub fn keccak256(data: &[u8]) -> [u8; 32] {
 /// ```ignore
 /// let mut words = [MaybeUninit::<u32>::uninit(); Keccak256Writer::words_for(532)];
 /// let mut writer = Keccak256Writer::new(&mut words);
-/// writer.write(head);
-/// writer.write(tail);
-/// let digest = writer.finish();
+/// writer.update(head);
+/// writer.update(tail);
+/// let digest = writer.finalize();
 /// ```
 pub struct Keccak256Writer<'a> {
     words: &'a mut [MaybeUninit<u32>],
@@ -88,9 +88,9 @@ impl<'a> Keccak256Writer<'a> {
     ///
     /// # Panics
     /// Panics if the input becomes longer than `words` takes. An input that fills the last
-    /// block, one byte too long, is noticed by [`Self::finish`] only.
+    /// block, one byte too long, is noticed by [`Self::finalize`] only.
     #[inline]
-    pub fn write(&mut self, mut bytes: &[u8]) {
+    pub fn update(&mut self, mut bytes: &[u8]) {
         while !bytes.is_empty() {
             if self.room == 0 {
                 self.next_block();
@@ -135,7 +135,7 @@ impl<'a> Keccak256Writer<'a> {
     /// # Panics
     /// Panics if the input leaves no room for the padding in `words`.
     #[inline]
-    pub fn finish(mut self) -> [u8; 32] {
+    pub fn finalize(mut self) -> [u8; 32] {
         let len = self.pad();
         sponge(self.words.as_ptr().cast(), len)
     }
@@ -305,9 +305,9 @@ mod tests {
             let mut words =
                 [MaybeUninit::<u32>::new(0xdead_beef); Keccak256Writer::words_for(CAPACITY)];
             let mut writer = Keccak256Writer::new(&mut words);
-            writer.write(&input[..a]);
-            writer.write(&input[a..b]);
-            writer.write(&input[b..]);
+            writer.update(&input[..a]);
+            writer.update(&input[a..b]);
+            writer.update(&input[b..]);
             let filled = writer.pad();
             let got: Vec<u32> =
                 words[..filled].iter().map(|w| unsafe { w.assume_init() }).collect();
@@ -322,7 +322,7 @@ mod tests {
         use core::mem::MaybeUninit;
         let mut words = [MaybeUninit::<u32>::uninit(); Keccak256Writer::words_for(135)];
         let mut writer = Keccak256Writer::new(&mut words);
-        writer.write(&[0u8; 136]);
+        writer.update(&[0u8; 136]);
         writer.pad();
     }
 
