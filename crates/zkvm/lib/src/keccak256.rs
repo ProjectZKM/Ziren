@@ -87,7 +87,8 @@ impl<'a> Keccak256Writer<'a> {
     /// Appends `bytes` to the input.
     ///
     /// # Panics
-    /// Panics if the input becomes longer than `words` takes.
+    /// Panics if the input becomes longer than `words` takes. An input that fills the last
+    /// block, one byte too long, is noticed by [`Self::finish`] only.
     #[inline]
     pub fn write(&mut self, mut bytes: &[u8]) {
         while !bytes.is_empty() {
@@ -130,6 +131,9 @@ impl<'a> Keccak256Writer<'a> {
     }
 
     /// The digest of the input.
+    ///
+    /// # Panics
+    /// Panics if the input leaves no room for the padding in `words`.
     #[inline]
     pub fn finish(mut self) -> [u8; 32] {
         let len = self.pad();
