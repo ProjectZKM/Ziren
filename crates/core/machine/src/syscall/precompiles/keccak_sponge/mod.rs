@@ -2,6 +2,8 @@ mod air;
 mod columns;
 mod control;
 #[cfg(test)]
+mod layer_tests;
+#[cfg(test)]
 mod shard_tests;
 mod trace;
 mod utils;
