@@ -6,7 +6,8 @@
 # required), LEAN_THREADS (default 2), MIN_FREE (GB of MemAvailable a module waits for, default
 # 60), MOD_TIMEOUT (seconds, default 1800), CPUS (taskset list, default all).  Two makes may run on
 # one root: a module lock serialises elaboration of the same module. Starts are
-# serialised 2 s apart so a burst of ready modules cannot all pass the memory check at once.
+# serialised START_GAP seconds apart (default 2) so a burst of ready modules cannot all pass the
+# memory check at once.
 R=$(cd "$(dirname "$0")" && pwd); p=$1; m=$2
 : "${LEAN_PROJECT:?set LEAN_PROJECT to the lake project directory}"
 export LEAN_NUM_THREADS=${LEAN_THREADS:-2}
@@ -23,7 +24,7 @@ cd "$LEAN_PROJECT"
 pin=(); [ -n "${CPUS:-}" ] && pin=(taskset -c "$CPUS")
 "${pin[@]}" nice -n 10 timeout ${MOD_TIMEOUT:-1800} lake env bash -c "LEAN_PATH=$R:\$LEAN_PATH exec lean --tstack=4000000 -R $R $o $R/$p/$m.lean" > $out 2>&1 9>&- 8>&- &
 pid=$!
-sleep 2; flock -u 9; exec 9>&-
+sleep "${START_GAP:-2}"; flock -u 9; exec 9>&-
 wait $pid; rc=$?
 if [ "$rc" -eq 0 ]; then
   if [ "$m" = Check ]; then

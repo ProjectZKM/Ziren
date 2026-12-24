@@ -55,6 +55,6 @@ fn every_chip_extracts() {
         let env: BTreeMap<usize, u64> = build_selector_env(&info, selector, true);
         let (m, _) = extract_module(chip, chip.name(), &env, cfg());
         let table = matches!(chip.name().as_str(), "Byte" | "Program" | "Range");
-        assert_eq!(m.constraints.is_empty() && m.inputs.is_empty(), table, "chip {}", chip.name());
+        assert_eq!(m.constraints.is_empty(), table, "chip {}", chip.name());
     }
 }

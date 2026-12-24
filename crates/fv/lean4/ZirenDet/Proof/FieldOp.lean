@@ -1,4 +1,4 @@
-import ZirenDet.DivRem
+import ZirenDet.Proof.DivRem
 open ZirenDet
 set_option maxHeartbeats 0
 set_option linter.unusedVariables false

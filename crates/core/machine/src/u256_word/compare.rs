@@ -40,11 +40,17 @@ pub struct U256CompareChip;
 #[repr(C)]
 pub struct U256CompareCols<T> {
     pub call: U256CallCols<T>,
+    #[picus(selector)]
     pub is_lt: T,
+    #[picus(selector)]
     pub is_gt: T,
+    #[picus(selector)]
     pub is_slt: T,
+    #[picus(selector)]
     pub is_sgt: T,
+    #[picus(selector)]
     pub is_eq: T,
+    #[picus(selector)]
     pub is_iszero: T,
     /// The words of `x`: previous value (the operand) and timestamps.
     pub x: [MemoryStoreCols<T>; 8],

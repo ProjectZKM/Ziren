@@ -16,6 +16,8 @@ The first is generated from the circuits by the sibling crate
 `crates/core/executor/tests/spec_vectors`. Nothing here is written by hand except the
 prelude, the tactic and the ISA model.
 
+[`CLAIMS.md`](CLAIMS.md) lists what is proved, what a reader has to trust and what is not covered.
+
 ## Why determinism is the right property
 
 Determinism is weaker than functional correctness and much easier to discharge, but it is
@@ -35,14 +37,16 @@ program fetch and a previous memory value are *sends* on the bus but *inputs* to
 
 | Path | Origin | What it is |
 |---|---|---|
-| `ZirenDet/Lib.lean` | hand-written | The field `F = ZMod (2^31 - 2^24 + 1)`, the lifting lemmas from `F` to bounded integers, and the `picus_det` tactic. |
-| `ZirenDet/Safe.lean` | hand-written | `picus_safe`, a wrapper that catches any runtime failure of the automation and admits the goal, so a generated file always elaborates. |
+| `ZirenDet/Spec/Field.lean` | hand-written, trusted | The field `F = ZMod (2^31 - 2^24 + 1)`. |
+| `ZirenDet/Tactic/` | hand-written | The lifting lemmas from `F` to bounded integers and the `picus_det` tactic (`Lib.lean`), the step replay (`Replay.lean`). |
+| `ZirenDet/Proof/` | hand-written | Lemmas the gadget proofs of `snippets/` rest on. |
+| `ZirenDet/Tactic/Safe.lean` | hand-written | `picus_safe`, a wrapper that catches any runtime failure of the automation and admits the goal, so a generated file always elaborates. |
 | `ZirenDet/Basic.lean` | generated | The prelude every generated chip file imports. |
-| `ZirenDet/Chips/*.lean` | generated, not committed (62 files, `check/regen_all.sh`) | One file per chip; inside, one *module* per opcode selector, each with its determinism theorem. |
+| `ZirenDet/Chips/*.lean` | generated, not committed (72 files, `check/regen_all.sh`) | One file per chip; inside, one *module* per opcode selector, each with its determinism theorem. |
 | `ZirenDet/Chips.lean` | generated, not committed | Imports every generated chip file and the bridges built on them. |
-| `ZirenDet/Isa.lean` | hand-written | Executable MIPS32r2 semantics: `decode`, `step`, `run`. Little-endian, delay slots, `$zero` sink, separate `HI`/`LO`. |
-| `ZirenDet/IsaVectors.lean` | generated | 770 specification vectors replayed through `Isa.run`, each `by native_decide`. |
-| `ZirenDet/IsaDecode.lean` | generated | 2275 decodings of real instruction words checked against the emulator's decoder output. |
+| `ZirenDet/Spec/Isa.lean` | hand-written, trusted | Executable MIPS32r2 semantics: `decode`, `step`, `run`. Little-endian, delay slots, `$zero` sink, separate `HI`/`LO`. |
+| `ZirenDet/IsaVectors.lean` | generated, not committed | 770 specification vectors replayed through `Isa.run`, each `by decide +kernel`. |
+| `ZirenDet/IsaDecode.lean` | generated, not committed | 2275 decodings of real instruction words checked against the emulator's decoder output. |
 | `ZirenDet/Bridge/*.lean` | hand-written | The *functional* direction: this chip computes *that* ISA function. One worked example (`AddSub`), still open; it builds against the generated chip files. |
 
 ## What a generated theorem looks like
@@ -101,7 +105,8 @@ lake build                      # ZirenDet: the library and the gadget proofs
 
 Point `ELAN_HOME` and `XDG_CACHE_HOME` at a disk with room when the home filesystem is small, and
 put `$ELAN_HOME/bin` on `PATH` in non-interactive shells, or `lake` cannot find or re-downloads
-the toolchain.
+the toolchain. Keep the project and Mathlib's compiled files on a local or in-memory disk: every
+module loads them, which takes about 3 s there and close to a minute from a network disk.
 
 The chip files are generated, not committed. `check/regen_all.sh OUT` writes all of them, with
 their gadget snippets, under `OUT`; `zkm-picus --chip NAME --format lean --derive --lean-out-dir
@@ -153,14 +158,16 @@ SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratc
 LEAN_PROJECT=/path/to/lake/project crates/fv/lean4/check/check.py \
     /scratch/regen/ZirenDet/Chips/DivRem.lean /scratch/divrem SpDivRem
 
-# 2. ISA conformance vectors, after adding instructions or vectors
+# 2. ISA conformance checks, after changing the ISA model, the instructions or the vectors
 #    SPEC_LEAN_PER_INSTRUCTION defaults to 2; use 10 for the full 770-example set
 SPEC_LEAN_PER_INSTRUCTION=10 python3 crates/core/executor/tests/spec_vectors/gen_lean.py
 python3 crates/core/executor/tests/spec_vectors/gen_decode.py
+cd crates/fv/lean4 && lake build ZirenDet.IsaVectors ZirenDet.IsaDecode
 ```
 
-Both write into `ZirenDet/`, and both overwrite. Diff before committing: a silently truncated
-vector set looks exactly like a successful run.
+The two scripts write `ZirenDet/IsaVectors.lean` and `ZirenDet/IsaDecode.lean`, which are not
+committed and which `lake build` alone does not check. Look at the counts they print (770 and
+2275): a truncated vector set looks exactly like a successful run.
 
 ## After a constraint change
 
@@ -199,6 +206,65 @@ Maintaining coverage and improving the extraction:
 `check/` stays independent of any chip: `check.py` applies a table of rewrites selected by the
 theorem they target, and the chip-specific snippet recipes live with the generators
 (`recipes.tsv`).
+
+### Pinning the statements
+
+A closed theorem is only as strong as its statement, and the statement is generated. A
+regeneration, a generator or snippet edit, or an extractor change can weaken it (a value moved
+into `assumed`, an output dropped, an input added, a new helper hypothesis) while every chip
+still has the same number of theorems. `check/pin_statements.py` compares what each statement
+says, for every module of every chip file, between a regeneration of the base commit and one of
+the change. Neither the chip files nor their manifests are committed:
+
+```bash
+# in a checkout of the base commit, then in one of the change
+SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratch/base
+SNIPPET_TOOLS=/path/to/snippets/tools crates/fv/lean4/check/regen_all.sh /scratch/new
+python3 crates/fv/lean4/check/pin_statements.py compare \
+    /scratch/base/ZirenDet /scratch/new/ZirenDet                    # exit 1 on a weakening
+```
+
+`snapshot DIR` writes the manifest of one regeneration, which `compare` takes in place of a
+directory.
+
+For each module the manifest records the `deterministic` and `postconditions` statements (their
+binders, the `h_*` helper hypotheses and the conclusion, or the postcondition conjuncts), the
+`inputs`, `outputs` and `assumed` ports, which ports share one column, the `rel` and interface
+definitions, and the declaration of each opaque helper relation, each with a hash. A port is
+written `provenance <- column`: the lookup it comes from and the name of the column that carries
+it (`derived` for an expression the extractor names), so renumbering or inserting columns changes
+nothing that is pinned. Constraint bodies, the witness layout and the proof lemmas change with
+every AIR edit; their hashes and counts are recorded for information only. The constraints are
+the AIR itself and every proof is re-checked against them: dropping a constraint weakens the
+theorem's hypotheses, which makes the claim harder to prove, not weaker.
+
+**Source-binding receipt (manifest format 2).** For each labeled port, the snapshot also records
+the field's first-occurrence identity in the *entire* generated constraint expression, plus a
+SHA-256 of that expression after consistently renumbering its variables on first use. When the
+full normalized expressions agree, a port moved to a different source-constrained field now
+requires review even if both fields have the same base name. Mere generated field renumbering
+and adding an unused field do not change these receipts. This is an exact source-binding check,
+**not** a proof that a flagged swap is semantically weakening or an equivalence check across
+different constraints. Constraint edits remain informational under the existing policy; source
+binding identities are not compared when the full normalized constraints differ. Fields absent
+from all constraints have no such identity.
+
+`compare` classifies each difference:
+
+| Class | Differences |
+|---|---|
+| WEAKENING (exit 1) | a module or a pinned theorem removed; `inputs` or `assumed` gained a port; `outputs` lost a port; a port now carried by a different column, source-constrained field under unchanged normalized constraints, or now sharing a column with another port; a positional `inputs`, `outputs`, or `assumed` list reordered; a helper hypothesis added; binders, conclusion or interface definitions changed; a postcondition conjunct lost; a helper relation redefined; an `axiom` declared |
+| INFO (exit 0) | a module, theorem or helper added, a helper removed; the opposite port, sharing and hypothesis changes, which strengthen the statement; constraint bodies, range facts and helper calls; witness columns added, removed or renamed one to one; proof lemmas and snippet sections |
+
+A weakening is not necessarily wrong, but it changes what is proved, so it needs a reviewer who
+reads the reported difference against the AIR change that caused it: a dropped output must no
+longer be sent anywhere, a selector split must cover the module it replaces, and a port moved to
+another column must carry the same value on every satisfying row. Coordinated reordering of
+port labels and fields must also be reviewed: `rel` consumes positional `List F` values, and
+the origin labels are metadata rather than a replacement for list positions. A pull
+request that changes a chip's AIR, the extractor or a snippet states the result of `compare`,
+with that review when it reports a weakening. `snapshot` of a regeneration is byte-identical for
+identical checkout and snippet inputs.
 
 ## Known limits
 

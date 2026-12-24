@@ -39,10 +39,10 @@ PY
 This recreates the reference from the archived constraints; no generated tools or snippets need to
 be committed.
 
-- `CloClz_is_clz.lean` rests on `ZirenDet/LeadingOne.lean` and needs
+- `CloClz_is_clz.lean` rests on `ZirenDet/Proof/LeadingOne.lean` and needs
   `--shrcarry-summary precise` (the default `abstract` summary has fewer conjuncts, so its
   `row_spec` names conjuncts that do not exist).
-- `DivRem_is_*.lean` rest on `ZirenDet/DivRem.lean` and are produced by
+- `DivRem_is_*.lean` rest on `ZirenDet/Proof/DivRem.lean` and are produced by
   `tools/gen_divrem.py <split chip file> <1 signed | 0 unsigned> <out>`; `tools/mktest.py`
   builds a file that checks one snippet without the replayed derivation.
 
@@ -52,7 +52,7 @@ chip files by `tools/gen_field.py`, `tools/gen_fpop.py`, `tools/gen_u256.py`,
 `tools/gen_decompress.py`, `tools/gen_decompress_lex.py` and `tools/gen_eddecompress.py`.  At
 0.5-9 MB each they are not kept here: `../check/regen_all.sh` generates every one from its chip's
 module, its table naming the generator, module and arguments of each, and then the chip files.
-- `EdDecompress.lean` rests on `ZirenDet/Edwards.lean` and `ZirenDet/FieldOp.lean`; produce it with
+- `EdDecompress.lean` rests on `ZirenDet/Proof/Edwards.lean` and `ZirenDet/Proof/FieldOp.lean`; produce it with
   `tools/gen_eddecompress.py <chip module file> <out>`.  Its `gadget_det` also determines the square
   root and its negation (the analyser takes those columns from the gadget), and the chip file needs
   `PICUS_BUDGET_S` above the 60 s default on a loaded machine (the analysis takes ~70 s).

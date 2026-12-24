@@ -1,12 +1,16 @@
 // memcpy for the MIPS32 little-endian zkVM guest.
 //
-//   $4 = dst, $5 = src, $6 = n; returns dst in $2.  Clobbers $1, $3, $7.
+//   $4 = dst, $5 = src, $6 = n; returns dst in $2.  Clobbers $1, $3, $7 to $10.
 //
 // Every instruction is a proved cycle, delay slots included, so the common
 // case (both pointers word-aligned) runs 19 instructions per 32 bytes and
-// the delay slots carry work.  A source that is not word-aligned is read
-// with lwl/lwr straight into word stores once the destination is aligned.
-// Bytes are copied in ascending address order.
+// the delay slots carry work.  With a pointer that is not word-aligned, a
+// copy below 16 bytes is two or four unaligned words that may overlap, all
+// loaded before the first store; a longer one stores up to the first word
+// boundary of the destination with one swr, reads the source with lwl/lwr
+// into word stores, and ends with one swl.  No byte outside the two ranges
+// is written, and no word that holds no byte of them is read.  Stores go in
+// ascending address order from 16 bytes.
 	.text
 	.globl	memcpy
 	.p2align	2
@@ -105,28 +109,26 @@ memcpy:
 	jr	$ra
 	nop
 .Lmemcpy_unaligned:
+	sltiu	$1, $6, 16
+	bnez	$1, .Lmemcpy_small
 	andi	$1, $4, 3
 	beqz	$1, .Lmemcpy_dst_aligned
-	nop
-.Lmemcpy_head:
-	# byte copies until dst is word-aligned
-	beqz	$6, .Lmemcpy_ret
-	nop
-	lbu	$1, 0($5)
-	addiu	$5, $5, 1
-	addiu	$6, $6, -1
-	sb	$1, 0($4)
-	addiu	$4, $4, 1
-	andi	$1, $4, 3
-	bnez	$1, .Lmemcpy_head
-	nop
+	addiu	$3, $zero, 4
+	# the bytes up to the first word boundary of dst, out of the first source word
+	lwl	$7, 3($5)
+	lwr	$7, 0($5)
+	subu	$3, $3, $1
+	swr	$7, 0($4)
+	addu	$5, $5, $3
+	subu	$6, $6, $3
+	addu	$4, $4, $3
 .Lmemcpy_dst_aligned:
 	andi	$1, $5, 3
 	beqz	$1, .Lmemcpy_aligned
 	nop
-	# dst word-aligned, src not
+	# dst word-aligned, src not, $6 bytes left, 13 or more
 	sltiu	$1, $6, 16
-	bnez	$1, .Lmemcpy_u4
+	bnez	$1, .Lmemcpy_u8
 	andi	$7, $6, 15
 	subu	$3, $6, $7
 	addu	$3, $5, $3
@@ -146,33 +148,76 @@ memcpy:
 	sw	$1, 12($4)
 	bne	$5, $3, .Lmemcpy_u16
 	addiu	$4, $4, 16
-.Lmemcpy_u4:
+.Lmemcpy_u8:
 	# $7 bytes left, below 16
-	sltiu	$1, $7, 4
-	bnez	$1, .Lmemcpy_tail
-	nop
-.Lmemcpy_u4_loop:
+	andi	$1, $7, 8
+	beqz	$1, .Lmemcpy_u4
+	andi	$3, $7, 4
 	lwl	$1, 3($5)
 	lwr	$1, 0($5)
-	addiu	$5, $5, 4
-	addiu	$7, $7, -4
 	sw	$1, 0($4)
-	sltiu	$1, $7, 4
-	beqz	$1, .Lmemcpy_u4_loop
+	lwl	$1, 7($5)
+	lwr	$1, 4($5)
+	sw	$1, 4($4)
+	addiu	$5, $5, 8
+	addiu	$4, $4, 8
+.Lmemcpy_u4:
+	beqz	$3, .Lmemcpy_tail
+	andi	$7, $7, 3
+	lwl	$1, 3($5)
+	lwr	$1, 0($5)
+	sw	$1, 0($4)
+	addiu	$5, $5, 4
 	addiu	$4, $4, 4
 .Lmemcpy_tail:
-	# $7 bytes left, below 4
+	# $7 bytes left, below 4: the top bytes of the last source word
 	beqz	$7, .Lmemcpy_ret
-	nop
-.Lmemcpy_tail_loop:
-	lbu	$1, 0($5)
-	addiu	$5, $5, 1
-	addiu	$7, $7, -1
-	sb	$1, 0($4)
-	bnez	$7, .Lmemcpy_tail_loop
-	addiu	$4, $4, 1
+	addu	$5, $5, $7
+	addu	$4, $4, $7
+	lwl	$1, -1($5)
+	lwr	$1, -4($5)
 	jr	$ra
-	nop
+	swl	$1, -1($4)
+.Lmemcpy_small:
+	# below 16 bytes
+	sltiu	$1, $6, 4
+	bnez	$1, .Lmemcpy_bytes
+	addu	$3, $5, $6
+	sltiu	$1, $6, 9
+	lwl	$8, 3($5)
+	lwr	$8, 0($5)
+	lwl	$9, -1($3)
+	lwr	$9, -4($3)
+	bnez	$1, .Lmemcpy_small_store
+	addu	$7, $4, $6
+	# 9 to 15 bytes: the second word and the one before the last as well
+	lwl	$1, 7($5)
+	lwr	$1, 4($5)
+	lwl	$10, -5($3)
+	lwr	$10, -8($3)
+	swl	$1, 7($4)
+	swr	$1, 4($4)
+	swl	$10, -5($7)
+	swr	$10, -8($7)
+.Lmemcpy_small_store:
+	swl	$8, 3($4)
+	swr	$8, 0($4)
+	swl	$9, -1($7)
+	jr	$ra
+	swr	$9, -4($7)
+.Lmemcpy_bytes:
+	# below 4 bytes, $3 = the end of src
+	beqz	$6, .Lmemcpy_ret
+	addiu	$1, $6, -1
+	lbu	$8, 0($5)
+	beqz	$1, .Lmemcpy_ret
+	sb	$8, 0($4)
+	lbu	$8, 1($5)
+	lbu	$9, -1($3)
+	addu	$7, $4, $6
+	sb	$8, 1($4)
+	jr	$ra
+	sb	$9, -1($7)
 	.set	at
 	.set	macro
 	.set	reorder
