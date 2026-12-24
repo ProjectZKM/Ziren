@@ -4,6 +4,7 @@ members = [
     "sha2",
     "sha-extend",
     "keccak-sponge",
+    "keccak-writer",
     "panic",
     "sha-compress",
     "fibonacci",
