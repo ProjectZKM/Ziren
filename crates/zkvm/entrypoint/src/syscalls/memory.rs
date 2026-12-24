@@ -40,6 +40,7 @@ pub const INPUT_REGION_SIZE: usize = 0x1000_0000 - STACK_GUARD_SIZE;
 pub const INPUT_FLOOR: usize = STACK_GUARD_FLOOR - INPUT_REGION_SIZE;
 
 /// The live stack pointer, `$sp`.
+#[cfg(not(feature = "embedded"))]
 #[inline(always)]
 fn stack_pointer() -> usize {
     #[cfg(target_os = "zkvm")]
@@ -60,6 +61,15 @@ fn stack_pointer() -> usize {
 ///
 /// `align` must be a power of two, and calls must not run concurrently: the
 /// heap cursor `HEAP_POS` is unsynchronized (the guest is single-threaded).
+///
+/// The function does not exist with the `embedded` allocator, whose heap is
+/// the same range above `_end`: memory handed out here would lie inside that
+/// heap, and both owners would write it. A guest that calls it under that
+/// feature does not link. That includes calls from std, whose `System`
+/// allocator is this function: std allocates its thread handles there, so
+/// `std::thread::current()`, `std::thread::scope` and a blocking `recv()` of
+/// `std::sync::mpsc` do not link either.
+#[cfg(not(feature = "embedded"))]
 #[allow(clippy::missing_safety_doc)]
 #[no_mangle]
 pub unsafe extern "C" fn sys_alloc_aligned(bytes: usize, align: usize) -> *mut u8 {

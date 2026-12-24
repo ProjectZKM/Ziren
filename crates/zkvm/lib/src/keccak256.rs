@@ -31,6 +31,116 @@ pub fn keccak256(data: &[u8]) -> [u8; 32] {
     }
 }
 
+/// Keccak-256 of an input that arrives in pieces.
+///
+/// Every piece is copied once, to its place in the sponge words the caller
+/// provides.  A caller that assembles its input (a trie node from the
+/// references of its children) would otherwise write it to a buffer that
+/// [`keccak256`] then copies into the sponge layout.
+///
+/// ```ignore
+/// let mut words = [MaybeUninit::<u32>::uninit(); Keccak256Writer::words_for(532)];
+/// let mut writer = Keccak256Writer::new(&mut words);
+/// writer.update(head);
+/// writer.update(tail);
+/// let digest = writer.finalize();
+/// ```
+pub struct Keccak256Writer<'a> {
+    words: &'a mut [MaybeUninit<u32>],
+    /// Byte offset in `words` of the next input byte.
+    pos: usize,
+    /// Input bytes the current block still takes.
+    room: usize,
+}
+
+impl<'a> Keccak256Writer<'a> {
+    /// Sponge words an input of up to `len` bytes needs.
+    pub const fn words_for(len: usize) -> usize {
+        (len / RATE + 1) * STRIDE
+    }
+
+    /// A writer over `words`, which takes `136 * (words.len() / 36) - 1`
+    /// input bytes: the last block keeps one byte for the padding.
+    ///
+    /// # Panics
+    /// Panics if `words` is shorter than one block of 36 words.
+    #[inline]
+    pub fn new(words: &'a mut [MaybeUninit<u32>]) -> Self {
+        assert!(words.len() >= STRIDE, "keccak writer capacity");
+        Self { words, pos: 0, room: RATE }
+    }
+
+    /// Opens the next block: the two zero words of the stride, then the rate.
+    ///
+    /// # Panics
+    /// Panics if `words` has no room for another block.
+    #[inline]
+    fn next_block(&mut self) {
+        let word = self.pos / 4;
+        assert!(word + 2 + STRIDE <= self.words.len(), "keccak writer capacity");
+        self.words[word].write(0);
+        self.words[word + 1].write(0);
+        self.pos += 8;
+        self.room = RATE;
+    }
+
+    /// Appends `bytes` to the input.
+    ///
+    /// # Panics
+    /// Panics if the input becomes longer than `words` takes. An input that fills the last
+    /// block, one byte too long, is noticed by [`Self::finalize`] only.
+    #[inline]
+    pub fn update(&mut self, mut bytes: &[u8]) {
+        while !bytes.is_empty() {
+            if self.room == 0 {
+                self.next_block();
+            }
+            let n = bytes.len().min(self.room);
+            let (head, rest) = bytes.split_at(n);
+            let base = self.words.as_mut_ptr().cast::<u8>();
+            unsafe { core::ptr::copy_nonoverlapping(head.as_ptr(), base.add(self.pos), n) };
+            self.pos += n;
+            self.room -= n;
+            bytes = rest;
+        }
+    }
+
+    /// Pads the last block and returns how many sponge words the input fills.
+    /// All of them are written: the input, the stride words of every block,
+    /// and here the padding and the zeros after it.
+    fn pad(&mut self) -> usize {
+        if self.room == 0 {
+            self.next_block();
+        }
+        let rate_end = self.pos + self.room;
+        let base = self.words.as_mut_ptr().cast::<u8>();
+        unsafe {
+            base.add(self.pos).write(1);
+            let mut at = self.pos + 1;
+            while !at.is_multiple_of(4) {
+                base.add(at).write(0);
+                at += 1;
+            }
+            while at < rate_end + 8 {
+                base.add(at).cast::<u32>().write(0);
+                at += 4;
+            }
+            *base.add(rate_end - 1) |= 0x80;
+        }
+        (rate_end + 8) / 4
+    }
+
+    /// The digest of the input.
+    ///
+    /// # Panics
+    /// Panics if the input leaves no room for the padding in `words`.
+    #[inline]
+    pub fn finalize(mut self) -> [u8; 32] {
+        let len = self.pad();
+        sponge(self.words.as_ptr().cast(), len)
+    }
+}
+
 /// The keccak-256 digest of the `len` sponge words at `input`.  The
 /// precompile reads only word 16 of the result buffer (the input length) and
 /// writes words 0..16, so the rest starts uninitialized.
@@ -171,6 +281,49 @@ mod tests {
             }
         }
         u32_array
+    }
+
+    /// The writer lays out an input given in pieces as `keccak_sponge_words`
+    /// lays out the whole: every length up to the capacity, cut at two points.
+    #[test]
+    fn writer_words_match_the_whole_input_layout() {
+        use super::Keccak256Writer;
+        use core::mem::MaybeUninit;
+        const CAPACITY: usize = 4 * 136 - 1;
+        let mut state = 0x2545f491u32;
+        let mut next = || {
+            state ^= state << 13;
+            state ^= state >> 17;
+            state ^= state << 5;
+            state
+        };
+        let data: Vec<u8> = (0..CAPACITY).map(|_| next() as u8).collect();
+        for len in 0..=CAPACITY {
+            let input = &data[..len];
+            let a = next() as usize % (len + 1);
+            let b = a + next() as usize % (len - a + 1);
+            let mut words =
+                [MaybeUninit::<u32>::new(0xdead_beef); Keccak256Writer::words_for(CAPACITY)];
+            let mut writer = Keccak256Writer::new(&mut words);
+            writer.update(&input[..a]);
+            writer.update(&input[a..b]);
+            writer.update(&input[b..]);
+            let filled = writer.pad();
+            let got: Vec<u32> =
+                words[..filled].iter().map(|w| unsafe { w.assume_init() }).collect();
+            assert_eq!(got, keccak_sponge_words(input), "len {len} cut at {a} and {b}");
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "keccak writer capacity")]
+    fn writer_rejects_an_input_past_its_capacity() {
+        use super::Keccak256Writer;
+        use core::mem::MaybeUninit;
+        let mut words = [MaybeUninit::<u32>::uninit(); Keccak256Writer::words_for(135)];
+        let mut writer = Keccak256Writer::new(&mut words);
+        writer.update(&[0u8; 136]);
+        writer.pad();
     }
 
     #[test]
