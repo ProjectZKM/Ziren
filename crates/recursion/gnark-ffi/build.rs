@@ -7,6 +7,10 @@ use std::{env, path::PathBuf, process::Command};
 use bindgen::CargoCallbacks;
 
 /// Build the go library, generate Rust bindings for the exposed functions, and link the library.
+///
+/// The bindings cover what the generated header declares itself, not the C library headers it
+/// includes. Those come from the host; the newlib headers of the Ziren toolchain are searched
+/// last, for hosts where clang finds no `stdlib.h`.
 fn main() {
     cfg_if! {
         if #[cfg(feature = "native")] {
@@ -56,7 +60,10 @@ fn main() {
                         .to_str()
                         .expect("header path not valid utf8"),
                 )
-                .clang_arg(format!("-I{include}"))
+                .clang_arg("-idirafter")
+                .clang_arg(include)
+                .allowlist_file(".*zkmgnark\\.h")
+                .allowlist_type("C_.*")
                 .generate()
                 .expect("Unable to generate bindings");
 
