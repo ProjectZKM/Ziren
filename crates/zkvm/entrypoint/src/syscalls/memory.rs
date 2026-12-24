@@ -65,7 +65,10 @@ fn stack_pointer() -> usize {
 /// The function does not exist with the `embedded` allocator, whose heap is
 /// the same range above `_end`: memory handed out here would lie inside that
 /// heap, and both owners would write it. A guest that calls it under that
-/// feature does not link.
+/// feature does not link. That includes calls from std, whose `System`
+/// allocator is this function: std allocates its thread handles there, so
+/// `std::thread::current()`, `std::thread::scope` and a blocking `recv()` of
+/// `std::sync::mpsc` do not link either.
 #[cfg(not(feature = "embedded"))]
 #[allow(clippy::missing_safety_doc)]
 #[no_mangle]
