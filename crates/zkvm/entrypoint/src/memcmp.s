@@ -9,6 +9,11 @@
 // bytes per iteration (24 instructions): no byte outside the two ranges is
 // read.  A word mismatch is settled by the byte loop, which then stops within
 // four bytes.
+//
+// The word loop for such pointers costs the ranges it does not help: one
+// below 16 bytes takes 2 instructions more than the byte loop alone, and a
+// longer one that differs in its first word up to 8 more (16 bytes that
+// differ in the first: 20 instructions against 12).
 	.text
 	.globl	memcmp
 	.globl	bcmp
