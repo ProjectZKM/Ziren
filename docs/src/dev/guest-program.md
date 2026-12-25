@@ -85,6 +85,18 @@ A Go guest is compiled with the standard Go toolchain for `GOOS=linux GOARCH=mip
 
 The overlay replaces the runtime's `sys_linux_mipsx.s`, so that `exit` commits the public values and the clock calls never reach the zkVM. It must name the runtime file of the Go installation that actually builds the guest: pass `generate_go_overlay_for` the guest's module directory and the same environment as the `go build` command, so a `toolchain` line in `go.mod` or a `GOTOOLCHAIN` value resolves to the same installation. That version of Go (1.25.4 for the examples) must be installed, with its `go` first on `PATH`. A toolchain that `go` downloads by itself lives in the module cache, where `go build` refuses an overlay, and the build stops with an error that says so. A guest built without the overlay still runs, but its committed digest is zero and no proof of it verifies.
 
+Go 1.26 moved `futex` and `timer_settime` into Go wrappers. The bundled overlay
+also maps two assembly files with complementary Go release constraints. The guest
+compiler selects the legacy entry points before Go 1.26 or the split time32/time64
+entry points from Go 1.26. Use the generated overlay, not just the common file.
+A custom, self-contained single-file overlay still works; if supplying the split
+files, provide both. This addresses cross-linking, not support for additional
+Linux syscalls. The examples still select Go 1.25.4.
+
+To check the unmodified Simple-Go guest with an installed Go toolchain, put its
+`bin` directory first on `PATH` and run `cargo test -p zkm-build --lib cross_link_simple_go -- --ignored`
+from the repository root. This test compiles and links but does not run the guest.
+
 ### C/C++ Example: [Fibonacci_C](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci_c_lib/guest/src/main.rs)
 
 For other languages, compile the code to a static library and link it into a Rust guest through FFI. The example compiles [`add.cpp`](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci_c_lib/guest/src/c_lib/add.cpp) and [`modulus.c`](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci_c_lib/guest/src/c_lib/modulus.c) with the `cc` crate in the guest's `build.rs`:
