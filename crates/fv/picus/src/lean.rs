@@ -1949,37 +1949,125 @@ fn postconditions_snippet(ident: &str, stmt: &str) -> Option<String> {
     )
 }
 
+/// The projection of conjunct `n` out of `h : constraints w`, whose chunks have the sizes
+/// `chunks`; `None` past the last conjunct.
+fn conjunct_proj(h: &str, n: usize, chunks: &[usize]) -> Option<String> {
+    let mut k = 0;
+    let mut j = n;
+    while k < chunks.len() && j >= chunks[k] {
+        j -= chunks[k];
+        k += 1;
+    }
+    if k == chunks.len() {
+        return None;
+    }
+    let mut t = h.to_string();
+    for _ in 0..k {
+        t = format!("And.right ({t})");
+    }
+    if k + 1 < chunks.len() {
+        t = format!("And.left ({t})");
+    }
+    for _ in 0..j {
+        t = format!("And.right ({t})");
+    }
+    if j + 1 < chunks[k] {
+        t = format!("And.left ({t})");
+    }
+    Some(t)
+}
+
+/// The determinism proof of a module that assumes `Keccak.layerRel flags state out`: each input
+/// limb is defined as 16 boolean state bits (`Keccak.limb16_inj` gives the bits), the relation
+/// then gives `out`, and every output is an input or a column of `out`.  `None` when the module
+/// does not have that shape.
+fn keccak_layers_proof(
+    m: &PicusModule,
+    conj: &[String],
+    chunks: &[usize],
+    relations: &[crate::picus_builder::ChosenRelation],
+) -> Option<String> {
+    let r = relations.iter().find(|r| r.relation == "Keccak.layerRel")?;
+    let var = |e: &PicusExpr| match e {
+        PicusExpr::Var(v) => Some(*v),
+        _ => None,
+    };
+    let state: Vec<usize> = r.args.get(1)?.iter().map(var).collect::<Option<_>>()?;
+    let out: Vec<usize> = r.args.get(2)?.iter().map(var).collect::<Option<_>>()?;
+    if !state.len().is_multiple_of(16) {
+        return None;
+    }
+    let inputs: Vec<Option<usize>> = m.inputs.iter().map(var).collect();
+    let input_at = |v: usize| inputs.iter().position(|i| *i == Some(v));
+    let conj_at = |c: &str| conj.iter().position(|x| x == c);
+    let bit_at = |v: usize| conj_at(&format!("(w.v{v} * (w.v{v} - (1 : F))) = 0"));
+    let mut text = String::new();
+    for (p, i) in inputs.iter().enumerate() {
+        let v = (*i)?;
+        text.push_str(&format!(
+            "  have i{p} : w.v{v} = w'.v{v} := congrArg (fun l => List.getD l {p} 0) hin\n"
+        ));
+    }
+    for bits in state.chunks(16) {
+        let mut sum = format!("w.v{}", bits[0]);
+        for (b, v) in bits.iter().enumerate().skip(1) {
+            sum = format!("({sum} + (w.v{v} * ({} : F)))", 1u32 << b);
+        }
+        let tail = format!(" - {sum}) = 0");
+        let (n, limb) = conj.iter().enumerate().find_map(|(n, c)| {
+            let l: usize = c.strip_prefix("(w.v")?.strip_suffix(tail.as_str())?.parse().ok()?;
+            Some((n, l))
+        })?;
+        let p = input_at(limb)?;
+        let mut args = vec![conjunct_proj("hw", n, chunks)?, conjunct_proj("hw'", n, chunks)?];
+        args.push(format!("i{p}"));
+        for h in ["hw", "hw'"] {
+            for v in bits {
+                args.push(conjunct_proj(h, bit_at(*v)?, chunks)?);
+            }
+        }
+        let names: Vec<String> = bits.iter().map(|v| format!("e{v}")).collect();
+        text.push_str(&format!(
+            "  obtain ⟨{}⟩ := Keccak.limb16_inj\n    {}\n",
+            names.join(", "),
+            args.iter().map(|a| format!("({a})")).collect::<Vec<_>>().join("\n    ")
+        ));
+    }
+    let name = relation_def_name(r.relation);
+    let es: Vec<String> = state.iter().map(|v| format!("e{v}")).collect();
+    text.push_str(&format!(
+        "  unfold {name} Keccak.layerRel at h_{name} h_{name}'\n\
+         \x20 simp only [{}] at h_{name}\n\
+         \x20 have ho := h_{name}.trans h_{name}'.symm\n",
+        es.join(", ")
+    ));
+    for (q, v) in out.iter().enumerate() {
+        text.push_str(&format!(
+            "  have o{q} : w.v{v} = w'.v{v} := congrArg (fun l => List.getD l {q} 0) ho\n"
+        ));
+    }
+    let mut rewrites = Vec::new();
+    for e in &m.outputs {
+        let v = var(e)?;
+        match (input_at(v), out.iter().position(|o| *o == v)) {
+            (Some(p), _) => rewrites.push(format!("i{p}")),
+            (None, Some(q)) => rewrites.push(format!("o{q}")),
+            _ => return None,
+        }
+    }
+    rewrites.sort();
+    rewrites.dedup();
+    text.push_str(&format!("  simp only [outputs, {}]", rewrites.join(", ")));
+    Some(text.trim_start().to_string())
+}
+
 /// Replaces `%PROJ_Cn%` (`%PROJ_Dn%`) in a snippet by the projection of conjunct `n` out of
 /// `hw : constraints w` (`hw'`).  `constraints` is the conjunction of the chunk definitions
 /// `constraints_k`, each the conjunction of `chunks[k]` conjuncts, so conjunct `n` is reached
 /// through its chunk; a snippet that passes `hw` to lemmas projects each conjunct where it is used,
 /// in that lemma's own small context.
 fn fill_projections(text: &str, chunks: &[usize]) -> String {
-    let proj = |h: &str, n: usize| -> Option<String> {
-        let mut k = 0;
-        let mut j = n;
-        while k < chunks.len() && j >= chunks[k] {
-            j -= chunks[k];
-            k += 1;
-        }
-        if k == chunks.len() {
-            return None;
-        }
-        let mut t = h.to_string();
-        for _ in 0..k {
-            t = format!("And.right ({t})");
-        }
-        if k + 1 < chunks.len() {
-            t = format!("And.left ({t})");
-        }
-        for _ in 0..j {
-            t = format!("And.right ({t})");
-        }
-        if j + 1 < chunks[k] {
-            t = format!("And.left ({t})");
-        }
-        Some(t)
-    };
+    let proj = |h: &str, n: usize| conjunct_proj(h, n, chunks);
     let mut out = String::with_capacity(text.len());
     let mut rest = text;
     while let Some(at) = rest.find("%PROJ_") {
@@ -2356,6 +2444,11 @@ fn render_call_n(call: &PicusCall, name: &dyn Fn(usize) -> String) -> String {
     )
 }
 
+/// The name of the definition stating a chosen relation: its last path component.
+fn relation_def_name(relation: &str) -> &str {
+    relation.rsplit('.').next().unwrap_or(relation)
+}
+
 /// A module with no constraints and no calls is an abstract summary (a byte-table operation or
 /// an unexpanded helper): its relation is opaque and its determinism is assumed by callers.
 fn is_abstract(m: &PicusModule) -> bool {
@@ -2380,6 +2473,15 @@ fn write_module(
         for e in call.inputs.iter().chain(&call.outputs) {
             collect_vars_expr(e, &mut vars);
         }
+    }
+    let relations = crate::picus_builder::CHOSEN_RELATION_HYPS
+        .lock()
+        .unwrap()
+        .get(&m.name)
+        .cloned()
+        .unwrap_or_default();
+    for e in relations.iter().flat_map(|r| r.args.iter().flatten()) {
+        collect_vars_expr(e, &mut vars);
     }
 
     writeln!(w, "/-! ### Module `{}` -/", m.name)?;
@@ -2483,7 +2585,10 @@ fn write_module(
             }
         })
     };
-    let tactic = if case_splits {
+    let layers_proof = keccak_layers_proof(m, &conj, &chunk_sizes, &relations);
+    let tactic = if let Some(proof) = &layers_proof {
+        proof.clone()
+    } else if case_splits {
         "sorry -- comparison case-splits (Iff/Implies): automation skipped, left open".to_string()
     } else if !automate {
         format!(
@@ -2567,6 +2672,19 @@ fn write_module(
     list_def(w, "outputs", &m.outputs)?;
     list_def(w, "assumed", &m.assume_deterministic)?;
     writeln!(w)?;
+    let mut relation_hyps = Vec::new();
+    for r in &relations {
+        let name = relation_def_name(r.relation);
+        let args: Vec<String> = r.args.iter().map(|a| render_list(a)).collect();
+        writeln!(
+            w,
+            "/-- Assumed on both rows: a relation a proof outside the AIR establishes (CLAIMS.md). -/\n\
+             def {name} (w : W) : Prop :=\n  {} {}\n",
+            r.relation,
+            args.join(" ")
+        )?;
+        relation_hyps.push(format!("    (h_{name} : {name} w) (h_{name}' : {name} w')"));
+    }
     writeln!(
         w,
         "/-- The module as a relation between its input and output lists. -/\n\
@@ -2634,13 +2752,16 @@ fn write_module(
         for h in &hyps {
             writeln!(w, "{h}")?;
         }
+        writeln!(w, "    (w w' : W) (hw : constraints w) (hw' : constraints w')")?;
+        for h in &relation_hyps {
+            writeln!(w, "{h}")?;
+        }
         writeln!(
             w,
-            "    (w w' : W) (hw : constraints w) (hw' : constraints w')\n\
-             \x20   (hin : inputs w = inputs w') (hassume : assumed w = assumed w') :\n\
+            "    (hin : inputs w = inputs w') (hassume : assumed w = assumed w') :\n\
              \x20   outputs w = outputs w' := by\n\
              \x20 {}\n",
-            replay.as_deref().unwrap_or(&tactic)
+            if layers_proof.is_some() { &tactic } else { replay.as_deref().unwrap_or(&tactic) }
         )?;
     }
 
@@ -2752,6 +2873,7 @@ hand-maintained `ZirenDet/Tactic/Lib.lean`.
         "Proof.Primes",
         "Proof.Edwards",
         "Proof.Keccak",
+        "Proof.KeccakVectors",
         "Proof.OneHot",
         "Proof.GtBytes",
         "Proof.GadgetProofs",

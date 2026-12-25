@@ -15,8 +15,8 @@ use zkm_picus::{
         PicusExpr, PicusModule, PicusProgram,
     },
     picus_builder::{
-        build_selector_env, extract_module, ColumnOutputMode, ExtractionConfig, PicusBuilder,
-        ShrCarrySummaryMode, SubmoduleMode,
+        build_selector_env, extract_module, with_chosen_selectors, ColumnOutputMode,
+        ExtractionConfig, PicusBuilder, ShrCarrySummaryMode, SubmoduleMode,
     },
     propagate::{analyze, Analysis},
 };
@@ -178,7 +178,7 @@ fn extract_chip<A>(chip: &Chip<Felt, A>, args: &Args) -> (PicusProgram, HashMap<
 where
     A: MachineAir<Felt> + BaseAir<Felt> + Air<PicusBuilder>,
 {
-    let picus_info = chip.picus_info();
+    let picus_info = with_chosen_selectors(&chip.name(), chip.picus_info());
     let layout = VarLayout {
         main_width: chip.air.width(),
         prep_width: chip.preprocessed_width().max(1),
