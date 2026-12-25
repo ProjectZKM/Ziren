@@ -208,4 +208,10 @@ pub mod tests {
         ];
         Program::new(instructions, 0, 0)
     }
+
+    /// The program of [`test_artifacts::zero_tail_elf`].
+    #[must_use]
+    pub fn zero_tail_program(tail_words: u32) -> Program {
+        Program::from(&test_artifacts::zero_tail_elf(tail_words)).unwrap()
+    }
 }
