@@ -602,9 +602,9 @@ impl ZKMProofShape {
         let max_log_rows = zkm_pcs::stacked_shapes::consts::CORE_MAX_LOG_ROW_COUNT;
         let chip_sets = zkm_core_machine::cluster::ShardClusters::<KoalaBear>::new()
             .committed_chip_sets(machine);
-        // The executor's area budget counts unpadded events. Trace padding,
-        // especially Keccak's power-of-two rows, can exceed that budget.
-        // Enumerate through the jagged verifier's round-area ceiling.
+        // The executor's area budget counts unpadded events, so a padded
+        // trace can exceed it. Enumerate through the jagged verifier's
+        // round-area ceiling.
         let max_area = 1usize << zkm_pcs::jagged::MAX_ROUND_LOG_AREA;
         let buckets = main_buckets(max_area.div_ceil(block));
         let classes = zkm_pcs::jagged::global_round_classes(LOG_STACK);
@@ -1559,20 +1559,18 @@ mod normalize_enumeration_tests {
         });
     }
 
-    /// A precompile shard of a mainnet block, as the prover commits it:
+    /// A shard of the default number of Keccak permutations, as the prover commits it:
     /// `SyscallCore` is a chip of its cluster and has no rows.
     #[test]
-    fn normalize_enumeration_covers_padded_keccak_shard() {
+    fn normalize_enumeration_covers_a_full_keccak_shard() {
         let prover = ZKMProver::<DefaultProverComponents>::new();
         let machine = prover.core_prover.machine();
-        // Block 26,181,835: Keccak padding pushes the main round well past the
-        // former executor-budget-based enumeration limit.
         let rows: Vec<(String, usize)> = [
             ("Byte", 65_536),
             ("MemoryProgram", 1_048_576),
-            ("KeccakSponge", 262_144),
-            ("KeccakSpongeControl", 8_192),
-            ("MemoryLocal", 55_136),
+            ("KeccakSponge", 171_616),
+            ("KeccakSpongeControl", 28_608),
+            ("MemoryLocal", 192_544),
             ("Program", 1_048_576),
             ("Range", 2_048),
             ("SyscallCore", 0),
@@ -1582,7 +1580,6 @@ mod normalize_enumeration_tests {
         .map(|(name, height)| (name.to_owned(), height))
         .collect();
         let class = ZKMProofShape::normalize_class(machine, &rows);
-        assert!(class.3 > 300, "the padded Keccak main round lands at {} blocks", class.3);
         assert!(ZKMProofShape::generate_normalize(machine)
             .iter()
             .any(|shape| ZKMProofShape::normalize_class(machine, &shape_rows(shape)) == class));
@@ -1592,7 +1589,7 @@ mod normalize_enumeration_tests {
         let (_, vk) = prover.compress_prover.setup(&program);
         assert!(
             prover.recursion_vk_map.contains_key(&vk.hash_koalabear()),
-            "vk_map.bin must cover the padded Keccak shard"
+            "vk_map.bin must cover a full Keccak shard"
         );
     }
 

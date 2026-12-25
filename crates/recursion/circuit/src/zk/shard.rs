@@ -214,6 +214,10 @@ pub fn verify_zk_shard<C, SC, A, FC, HV, EVPV, JE>(
         &shape.layout,
     );
 
+    assert!(
+        !shard_chips.iter().any(|chip| zkm_pcs::keccak_layers::is_layered_chip(&chip.name())),
+        "a zero-knowledge shard cannot hold the Keccak worker chip"
+    );
     let (rho, residue) = ShardZerocheckVerifier::<C, SC, A>::verify_zerocheck_masked::<FC>(
         builder,
         shard_chips,
@@ -224,6 +228,7 @@ pub fn verify_zk_shard<C, SC, A, FC, HV, EVPV, JE>(
         public_values,
         challenger,
         Some(&shape.real_heights),
+        None,
     )
     .expect("a masked zerocheck leaves its residue");
     claims.push(ZkCellClaimVariable {

@@ -232,6 +232,50 @@ const CHOSEN_INPUTS: &[(&str, &str, usize, &str)] = &[
 /// worker's message matches it.  Determinism is stated given that state.
 const CHOSEN_ASSUMED: &[(&str, &str)] = &[("ShaCompressControl", "initial_state")];
 
+/// Columns the extraction specialises on as selectors although the chip does not mark them, as
+/// `(chip, field)`: one module per column of the field set to one, the others to zero, named
+/// `<field>_<i>`, and the `top` module states that at most one is set.
+///
+/// `KeccakSponge` has no `is_real` column: a row is real when one of its `flags` is set, and
+/// the flag fixes the row's rounds and its multiplicity on the chain bus.  A padding row, with
+/// every flag zero, sends and receives nothing.
+pub const CHOSEN_SELECTORS: &[(&str, &str)] = &[("KeccakSponge", "flags")];
+
+/// `info` with the [`CHOSEN_SELECTORS`] of the chip `chip` added.
+#[must_use]
+pub fn with_chosen_selectors(chip: &str, mut info: PicusInfo) -> PicusInfo {
+    for (_, field) in CHOSEN_SELECTORS.iter().filter(|(c, _)| *c == chip) {
+        if let Some(&(start, end)) = info.name_to_colrange.get(*field) {
+            for (i, col) in (start..end).enumerate() {
+                info.selector_indices.push((col, format!("{field}_{i}")));
+            }
+        }
+    }
+    info
+}
+
+/// Relations the determinism statement of a chip takes as a hypothesis on both rows, as
+/// `(chip, relation, fields)`: a fact about the row that a proof outside the AIR establishes.
+/// The Lean backend states it as `<relation> [field values]…` on the named fields, in order.
+///
+/// `KeccakSponge`: `out` is four Keccak-f rounds of `state` with the round constants the
+/// `flags` select.  The shard's Keccak layer sumchecks and their zerocheck binding slot prove it
+/// for every row of the chip (`zkm_pcs::keccak_layers`).
+pub const CHOSEN_RELATIONS: &[(&str, &str, &[&str])] =
+    &[("KeccakSponge", "Keccak.layerRel", &["flags", "state", "out"])];
+
+/// A hypothesis of [`CHOSEN_RELATIONS`] of one module: the relation and its arguments, each
+/// the field's columns after specialisation.
+#[derive(Clone, Debug)]
+pub struct ChosenRelation {
+    pub relation: &'static str,
+    pub args: Vec<Vec<PicusExpr>>,
+}
+
+/// The [`ChosenRelation`]s of every module extracted in this process, by module name.
+pub static CHOSEN_RELATION_HYPS: std::sync::Mutex<BTreeMap<String, Vec<ChosenRelation>>> =
+    std::sync::Mutex::new(BTreeMap::new());
+
 struct Emitter<'a> {
     cfg: ExtractionConfig,
     env: &'a BTreeMap<usize, u64>,
@@ -977,6 +1021,21 @@ where
         })
         .collect();
     GADGET_MARKS.lock().unwrap().insert(em.module.name.clone(), marks);
+    let relations = CHOSEN_RELATIONS
+        .iter()
+        .filter(|(c, ..)| *c == chip_name && em.cfg.submodule_mode == SubmoduleMode::Inline)
+        .filter_map(|(_, relation, fields)| {
+            let args = fields
+                .iter()
+                .map(|f| {
+                    let (start, end) = *info.name_to_colrange.get(*f)?;
+                    Some((start..end).map(|c| em.specialize(PicusExpr::Var(c))).collect())
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(ChosenRelation { relation, args })
+        })
+        .collect();
+    CHOSEN_RELATION_HYPS.lock().unwrap().insert(em.module.name.clone(), relations);
     (em.module, em.aux_modules)
 }
 

@@ -40,6 +40,7 @@ use crate::univariate::UnivariatePolynomial;
 use crate::witness::WitnessWriter;
 use crate::witness::Witnessable;
 use crate::CircuitConfig;
+use zkm_pcs::keccak_layers::KeccakLayersProof;
 use zkm_pcs::{InnerChallenge, InnerVal};
 
 // Univariate + sumcheck types
@@ -218,6 +219,25 @@ where
     }
 }
 
+impl<C> Witnessable<C> for KeccakLayersProof<InnerChallenge>
+where
+    C: CircuitConfig<F = InnerVal, EF = InnerChallenge>,
+{
+    type WitnessVariable = KeccakLayersProof<Ext<C::F, C::EF>>;
+
+    fn read(&self, builder: &mut Builder<C>) -> Self::WitnessVariable {
+        KeccakLayersProof {
+            messages: self.messages.read(builder),
+            values: self.values.read(builder),
+        }
+    }
+
+    fn write(&self, witness: &mut impl WitnessWriter<C>) {
+        self.messages.write(witness);
+        self.values.write(witness);
+    }
+}
+
 impl<C> Witnessable<C> for JaggedChipOpenedValues<InnerChallenge>
 where
     C: CircuitConfig<F = InnerVal, EF = InnerChallenge>,
@@ -229,7 +249,8 @@ where
         let main = self.main.read(builder);
         let degree = self.degree.read(builder);
         let local_cumulative_sum = self.local_cumulative_sum.read(builder);
-        JaggedChipOpenedValues { preprocessed, main, degree, local_cumulative_sum }
+        let keccak_layers = self.keccak_layers.read(builder);
+        JaggedChipOpenedValues { preprocessed, main, degree, local_cumulative_sum, keccak_layers }
     }
 
     fn write(&self, witness: &mut impl WitnessWriter<C>) {
@@ -237,6 +258,7 @@ where
         self.main.write(witness);
         self.degree.write(witness);
         self.local_cumulative_sum.write(witness);
+        self.keccak_layers.write(witness);
     }
 }
 

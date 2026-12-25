@@ -11,6 +11,7 @@ import ZirenDet.Proof.Pratt
 import ZirenDet.Proof.Primes
 import ZirenDet.Proof.Edwards
 import ZirenDet.Proof.Keccak
+import ZirenDet.Proof.KeccakVectors
 import ZirenDet.Proof.OneHot
 import ZirenDet.Proof.GtBytes
 import ZirenDet.Proof.GadgetProofs

@@ -67,7 +67,6 @@ p3-circle = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-keccak = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-sha256 = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-blake3 = { git = "https://github.com/ProjectZKM/Plonky3" }
-p3-keccak-air = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-merkle-tree = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-mersenne-31 = { git = "https://github.com/ProjectZKM/Plonky3" }
 p3-monty-31 = { git = "https://github.com/ProjectZKM/Plonky3" }
@@ -128,7 +127,6 @@ zkm-primitives = { path = "crates/primitives" }
 # p3-field = { path = "../Plonky3/field" }
 # p3-fri = { path = "../Plonky3/fri" }
 # p3-keccak = { path = "../Plonky3/keccak" }
-# p3-keccak-air = { path = "../Plonky3/keccak-air" }
 # p3-koala-bear = { path = "../Plonky3/koala-bear" }
 # p3-matrix = { path = "../Plonky3/matrix" }
 # p3-maybe-rayon = { path = "../Plonky3/maybe-rayon" }

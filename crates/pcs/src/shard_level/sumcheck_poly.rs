@@ -140,7 +140,18 @@ where
     P::NextRoundPoly: Send + Sync,
     Challenger: FieldChallenger<F>,
 {
-    reduce_sumcheck_to_evaluation_masked(polys, challenger, claims, t, lambda, None)
+    reduce_sumcheck_to_evaluation_masked(polys, challenger, claims, t, lambda, None, None)
+}
+
+/// The rounds of the Keccak slot on the host.
+pub type HostBindingRounds<EF> =
+    crate::keccak_layers::BindingRounds<EF, crate::keccak_layers::HostBindingTable<EF>>;
+
+/// Add an entry after the last one of an RLC message: `message·λ + entry`.
+pub fn append_to_rlc<EF: Field>(message: &mut Vec<EF>, entry: &[EF], lambda: EF) {
+    message.resize(message.len().max(entry.len()), EF::ZERO);
+    message.iter_mut().for_each(|c| *c *= lambda);
+    message.iter_mut().zip(entry).for_each(|(c, &v)| *c += v);
 }
 
 /// [`reduce_sumcheck_to_evaluation`] with an optional sumcheck mask `(g,
@@ -150,6 +161,11 @@ where
 /// sumcheck (the zerocheck's skip term), and the final evaluation is the RLC
 /// of the component evaluations plus `ρ·(b + g(point))`.  The per-poly claim
 /// chain stays unmasked.
+///
+/// `binding` is the Keccak slot ([`crate::keccak_layers::ZerocheckBinding`]), one more
+/// entry of the RLC after the polys: every message is `rlc·λ + slot`, and so is the
+/// final evaluation.
+#[allow(clippy::too_many_arguments)]
 pub fn reduce_sumcheck_to_evaluation_masked<F, EF, P, Challenger>(
     polys: Vec<P>,
     challenger: &mut Challenger,
@@ -157,6 +173,7 @@ pub fn reduce_sumcheck_to_evaluation_masked<F, EF, P, Challenger>(
     t: usize,
     lambda: EF,
     mask: Option<(&crate::zk_mask::LibraMask<EF>, EF, EF)>,
+    mut binding: Option<&mut HostBindingRounds<EF>>,
 ) -> (PartialSumcheckProof<EF>, Vec<Vec<EF>>)
 where
     F: Field,
@@ -165,6 +182,7 @@ where
     P::NextRoundPoly: Send + Sync,
     Challenger: FieldChallenger<F>,
 {
+    assert!(t == 1 || binding.is_none(), "the binding slot binds one variable per round");
     assert!(!polys.is_empty(), "reduce_sumcheck_to_evaluation: empty input");
 
     let num_variables = polys[0].num_variables();
@@ -211,6 +229,9 @@ where
         .collect();
 
     let mut rlc_uni_poly = rlc_univariate_polynomials(&uni_polys, lambda);
+    if let Some(b) = binding.as_mut() {
+        append_to_rlc(&mut rlc_uni_poly.coefficients, &b.message(), lambda);
+    }
     add_mask(&mut rlc_uni_poly, 0, bound_sum);
     for c in &rlc_uni_poly.coefficients {
         observe_ext::<F, EF, _>(challenger, *c);
@@ -221,6 +242,9 @@ where
     point.insert(0, alpha);
     if let Some((g, _, _)) = mask {
         bound_sum += g.univariate_at(m - 1, alpha);
+    }
+    if let Some(b) = binding.as_mut() {
+        b.fold(alpha);
     }
 
     let mut polys_cursor: Vec<P::NextRoundPoly> =
@@ -237,6 +261,9 @@ where
             .map(|(poly, &round_claim)| poly.sum_as_poly_in_last_variable(Some(round_claim)))
             .collect();
         rlc_uni_poly = rlc_univariate_polynomials(&uni_polys, lambda);
+        if let Some(b) = binding.as_mut() {
+            append_to_rlc(&mut rlc_uni_poly.coefficients, &b.message(), lambda);
+        }
         add_mask(&mut rlc_uni_poly, round, bound_sum);
         for c in &rlc_uni_poly.coefficients {
             observe_ext::<F, EF, _>(challenger, *c);
@@ -247,6 +274,9 @@ where
         point.insert(0, alpha);
         if let Some((g, _, _)) = mask {
             bound_sum += g.univariate_at(m - 1 - round, alpha);
+        }
+        if let Some(b) = binding.as_mut() {
+            b.fold(alpha);
         }
 
         polys_cursor =
@@ -261,8 +291,11 @@ where
         polys_cursor.iter().map(|poly| poly.get_component_poly_evals()).collect();
 
     let claimed_sum = rlc_eval(&claims, lambda);
-    let final_eval =
-        rlc_eval(&evals, lambda) + mask.map_or(EF::ZERO, |(_, rho, _)| rho * bound_sum);
+    let rlc_final = match binding.as_ref() {
+        Some(b) => rlc_eval(&evals, lambda) * lambda + b.final_value(),
+        None => rlc_eval(&evals, lambda),
+    };
+    let final_eval = rlc_final + mask.map_or(EF::ZERO, |(_, rho, _)| rho * bound_sum);
 
     (
         PartialSumcheckProof {
@@ -504,6 +537,7 @@ mod tests {
             1,
             EF::ONE,
             Some((&mask, rho, EF::ZERO)),
+            None,
         );
         assert_eq!(masked.claimed_sum, claim);
         assert_eq!(evals[0], vec![c]);

@@ -18,7 +18,7 @@
 use std::collections::{BTreeMap, VecDeque};
 
 use serde::{Deserialize, Serialize};
-use zkm_pcs::SplitOpts;
+use zkm_pcs::{keccak_layers::MAX_PERMS_PER_SHARD, SplitOpts};
 
 use crate::{
     events::{
@@ -36,10 +36,20 @@ use crate::{
 /// fills the area budget, never below the count threshold it had before, and
 /// never above the count the per-chip height cap allows: a raised
 /// `SPLIT_THRESHOLD` cannot make a shard the recursion row cube rejects.
+///
+/// # Panics
+/// Panics if `opts` asks for Keccak shards no proof can hold.
 #[must_use]
 pub fn precompile_split_threshold(code: SyscallCode, opts: &SplitOpts) -> usize {
     match code {
-        SyscallCode::KECCAK_SPONGE => opts.keccak,
+        SyscallCode::KECCAK_SPONGE => {
+            assert!(
+                opts.keccak <= MAX_PERMS_PER_SHARD,
+                "split option keccak = {}: a shard holds at most {MAX_PERMS_PER_SHARD} permutations",
+                opts.keccak
+            );
+            opts.keccak
+        }
         SyscallCode::SHA_EXTEND => opts.sha_extend,
         SyscallCode::SHA_COMPRESS => opts.sha_compress,
         _ => area_split_threshold(code, opts.element_threshold)
@@ -407,7 +417,7 @@ mod tests {
     use super::*;
 
     fn opts() -> SplitOpts {
-        SplitOpts::new(8)
+        SplitOpts { keccak: 2, ..SplitOpts::new(8) }
     }
 
     #[test]
@@ -476,6 +486,13 @@ mod tests {
         assert_eq!(ranges, vec![(0, 2), (2, 3), (3, 4)]);
         let s = p.split(true);
         assert_eq!(s.len(), 1);
+    }
+
+    #[test]
+    #[should_panic(expected = "a shard holds at most")]
+    fn a_keccak_cut_no_shard_holds_is_refused() {
+        let opts = SplitOpts { keccak: MAX_PERMS_PER_SHARD + 1, ..opts() };
+        let _ = precompile_split_threshold(SyscallCode::KECCAK_SPONGE, &opts);
     }
 
     #[test]

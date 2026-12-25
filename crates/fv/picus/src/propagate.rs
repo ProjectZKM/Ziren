@@ -222,11 +222,6 @@ fn gadget_fact(
             Some((polys(ops.first()?)?, ins, "gt_bytes_unique"))
         }
         "leading_one" => Some((polys(ops.first()?)?, polys(ops.get(1)?)?, "leading_one_unique")),
-        "keccak_round" => {
-            let mut ins = polys(ops.get(1)?)?;
-            ins.extend(polys(ops.get(2)?)?);
-            Some((polys(ops.first()?)?, ins, "keccak_round"))
-        }
         "divrem" => {
             let mut ins = vec![];
             for o in &ops[1..] {

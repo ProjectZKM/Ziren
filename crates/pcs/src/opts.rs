@@ -3,6 +3,8 @@ use std::env;
 use serde::{Deserialize, Serialize};
 use sysinfo::System;
 
+use crate::keccak_layers::MAX_PERMS_PER_SHARD;
+
 /// Cycle budget used by [`ZKMCoreOpts::max`] ONLY — NOT the core prove path.
 ///
 /// Despite the name this does not cap anything the core prover sees: the core path takes
@@ -27,8 +29,35 @@ const DEFAULT_CHECKPOINTS_CHANNEL_CAPACITY: usize = 128;
 const DEFAULT_RECORDS_AND_TRACES_CHANNEL_CAPACITY: usize = 8;
 
 /// The threshold for splitting deferred events, and the floor of the `SPLIT_THRESHOLD`
-/// override. The keccak, SHA and memory cuts of [`SplitOpts::new`] scale with it.
+/// override. The SHA and memory cuts of [`SplitOpts::new`] scale with it.
 pub const MAX_DEFERRED_SPLIT_THRESHOLD: usize = 3 << 14;
+
+/// Keccak permutations per shard, unless `KECCAK_SPLIT_THRESHOLD` or the options say
+/// otherwise.
+///
+/// Fewer and larger shards save a fixed cost each; past this size the gain is small and
+/// the shard starts later.
+pub const DEFAULT_KECCAK_PERMS_PER_SHARD: usize = 28_600;
+
+/// The `KECCAK_SPLIT_THRESHOLD` environment override of [`SplitOpts::keccak`].
+///
+/// # Panics
+/// Panics on a value that is not a number of permutations a shard can hold.
+fn env_keccak_perms_per_shard() -> Option<usize> {
+    let value = env::var("KECCAK_SPLIT_THRESHOLD").ok()?;
+    match value.parse() {
+        Ok(perms @ 1..=MAX_PERMS_PER_SHARD) => Some(perms),
+        _ => panic!(
+            "KECCAK_SPLIT_THRESHOLD = {value}: expected 1 to {MAX_PERMS_PER_SHARD} permutations"
+        ),
+    }
+}
+
+/// [`SplitOpts::keccak`] on a machine whose memory options divide the other cuts by
+/// `divisor`: machines with the most memory divide them by 2 and keep the default.
+fn keccak_perms_per_shard(divisor: usize) -> usize {
+    env_keccak_perms_per_shard().unwrap_or(DEFAULT_KECCAK_PERMS_PER_SHARD * 2 / divisor)
+}
 
 /// The default per-shard trace-area cap `T` (raw main-trace cells).
 ///
@@ -122,7 +151,7 @@ impl ZKMProverOpts {
 
         let divisor = 1 << log2_divisor;
         opts.core_opts.split_opts.deferred /= divisor;
-        opts.core_opts.split_opts.keccak /= divisor;
+        opts.core_opts.split_opts.keccak = keccak_perms_per_shard(divisor);
         opts.core_opts.split_opts.sha_extend /= divisor;
         opts.core_opts.split_opts.sha_compress /= divisor;
         opts.core_opts.split_opts.memory /= divisor;
@@ -275,7 +304,7 @@ impl Default for ZKMCoreOpts {
 
         let divisor = 1 << default_log2_divisor;
         opts.split_opts.deferred /= divisor;
-        opts.split_opts.keccak /= divisor;
+        opts.split_opts.keccak = keccak_perms_per_shard(divisor);
         opts.split_opts.sha_extend /= divisor;
         opts.split_opts.sha_compress /= divisor;
         opts.split_opts.memory /= divisor;
@@ -340,7 +369,8 @@ impl ZKMCoreOpts {
 pub struct SplitOpts {
     /// The threshold for default events.
     pub deferred: usize,
-    /// The threshold for keccak events.
+    /// Keccak permutations per shard, at most
+    /// [`MAX_PERMS_PER_SHARD`](crate::keccak_layers::MAX_PERMS_PER_SHARD).
     pub keccak: usize,
     /// The threshold for sha extend events.
     pub sha_extend: usize,
@@ -371,7 +401,7 @@ impl SplitOpts {
     pub fn new(deferred_split_threshold: usize) -> Self {
         Self {
             deferred: deferred_split_threshold,
-            keccak: 8 * deferred_split_threshold / 24,
+            keccak: env_keccak_perms_per_shard().unwrap_or(DEFAULT_KECCAK_PERMS_PER_SHARD),
             sha_extend: 32 * deferred_split_threshold / 48,
             sha_compress: 32 * deferred_split_threshold / 80,
             memory: 64 * deferred_split_threshold,

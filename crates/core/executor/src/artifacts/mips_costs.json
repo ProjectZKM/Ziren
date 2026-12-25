@@ -3,7 +3,7 @@
   "LoadWord": 45,
   "MovCond": 45,
   "MiscInstrs": 428,
-  "KeccakSponge": 60888,
+  "KeccakSponge": 10254,
   "Bn254FpOpAssign": 350,
   "Uint256MulMod": 423,
   "Bls12831Fp2AddSubAssign": 1020,

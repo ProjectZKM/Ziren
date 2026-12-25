@@ -65,6 +65,7 @@ use std::marker::PhantomData;
 use p3_air::Air;
 use p3_field::{Algebra, TwoAdicField};
 use serde::{Deserialize, Serialize};
+use zkm_pcs::keccak_layers::{is_layered_chip, CHIP_NAME, COL_OUT, OUT_LIMBS};
 use zkm_pcs::{air::MachineAir, MachineChip};
 use zkm_recursion_compiler::ir::{Builder, Ext, Felt, SymbolicExt};
 
@@ -74,6 +75,7 @@ use crate::constraint_folder::ShardConstraintFolder;
 use crate::jagged_circuit::{
     JaggedDimensionMetadata, JaggedPcsProofVariable, JaggedSumcheckEvalProof,
 };
+use crate::keccak_layers::{assert_height_in_layers, verify_keccak_layers};
 use crate::logup_gkr::{verify_logup_gkr, LogupGkrShardChipMetadata};
 use crate::logup_proof::LogupGkrProof;
 use crate::partial_sumcheck::PartialSumcheckProof;
@@ -551,6 +553,25 @@ impl<P> JaggedShardVerifier<P> {
         );
 
         builder.cycle_tracker_v2_exit();
+        let keccak = shard_chips.iter().position(|chip| is_layered_chip(&chip.name())).map(|k| {
+            builder.cycle_tracker_v2_enter("verify_keccak_layers".to_string());
+            let opening = &opened_values.chips[k];
+            assert_height_in_layers::<C>(builder, &opening.degree);
+            let evaluations = &logup_gkr_proof.logup_evaluations;
+            let main = evaluations.chip_openings[CHIP_NAME]
+                .main_trace_evaluations_full
+                .as_deref()
+                .expect("the LogUp openings of the Keccak worker chip");
+            let claims = verify_keccak_layers::<C, FC>(
+                builder,
+                challenger,
+                &opening.keccak_layers,
+                &evaluations.point,
+                &main[COL_OUT..COL_OUT + OUT_LIMBS],
+            );
+            builder.cycle_tracker_v2_exit();
+            (k, claims)
+        });
         builder.cycle_tracker_v2_enter("verify_zerocheck".to_string());
         ShardZerocheckVerifier::<C, SC, A>::verify_zerocheck::<FC>(
             builder,
@@ -561,6 +582,7 @@ impl<P> JaggedShardVerifier<P> {
             self.max_log_row_count,
             public_values,
             challenger,
+            keccak.as_ref(),
         );
 
         let jagged_verifier = RecursiveJaggedPcsVerifier::<P> {

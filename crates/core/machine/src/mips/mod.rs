@@ -368,7 +368,10 @@ impl<F: PrimeField32> MipsAir<F> {
         chips.push(poseidon2_permute);
 
         let keccak_sponge = Chip::new(MipsAir::KeccakSponge(KeccakSpongeChip::new()));
-        costs.insert(keccak_sponge.name(), 24 * keccak_sponge.cost());
+        costs.insert(
+            keccak_sponge.name(),
+            zkm_pcs::keccak_layers::ROWS_PER_PERM as u64 * keccak_sponge.cost(),
+        );
         chips.push(keccak_sponge);
 
         let keccak_sponge_control =

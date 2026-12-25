@@ -1,6 +1,9 @@
 //! Shard-level prover assembly: transcript prologue → LogUp-GKR →
 //! zerocheck → bridge observe → jagged-PCS → assemble.
 
+use crate::keccak_layers::{
+    is_layered_chip, KeccakClaims, KeccakLayersProof, CHIP_NAME, COL_OUT, OUT_LIMBS,
+};
 use p3_challenger::CanObserve;
 use p3_field::{BasedVectorSpace, ExtensionField, PrimeCharacteristicRing, PrimeField};
 use p3_matrix::dense::RowMajorMatrix;
@@ -400,6 +403,18 @@ where
         "shard phase done"
     );
 
+    let keccak = prove_keccak_layers::<SC, A>(
+        chips,
+        shared_trace_mles,
+        &logup_gkr_proof.logup_evaluations,
+        challenger,
+    );
+    assert!(
+        !(zk_rows && keccak.is_some()),
+        "a zero-knowledge shard cannot hold the Keccak worker chip: its layer sumchecks are not \
+         masked"
+    );
+
     let _t_zerocheck = std::time::Instant::now();
     let (alpha, gkr_batch_open) =
         crate::shard_level::zerocheck_prover::sample_zerocheck_batching_challenges::<SC>(
@@ -420,6 +435,10 @@ where
             shared_trace_mles,
             zk_rows,
             zerocheck_mask.as_ref(),
+            keccak.as_ref().map(|(chip, _, claims)| super::zerocheck_prover::KeccakSlot {
+                claims,
+                trace: &shared_trace_mles[*chip],
+            }),
         );
         if let (Some(rho), Some(mask), Some((region, layout))) =
             (zerocheck_rho, zerocheck_mask.as_ref(), zk_region.as_ref())
@@ -554,6 +573,10 @@ where
         }
     }
 
+    if let Some((_, layers, _)) = keccak {
+        attach_keccak_layers::<SC, A>(chips, &mut opened_values, layers);
+    }
+
     let mut proof = assemble_jagged_shard_proof_with_global::<SC>(
         public_values,
         round_commitments,
@@ -566,6 +589,71 @@ where
     );
     proof.global_pow_witness = global_challenge.map(|g| g.pow_witness);
     proof
+}
+
+/// A shard's Keccak layers: the worker chip's position, the sub-proof, and the claims
+/// the zerocheck binds.
+pub type ShardKeccakLayers<EF> = (usize, KeccakLayersProof<EF>, KeccakClaims<EF>);
+
+/// Prove the [`crate::keccak_layers`] of the shard's Keccak worker chip, if it has one,
+/// right after the LogUp-GKR and on the same transcript.
+pub fn prove_keccak_layers<SC, A>(
+    chips: &[&Chip<Val<SC>, A>],
+    shared_trace_mles: &[crate::multilinear::PaddedMle<Val<SC>>],
+    evaluations: &super::types::LogUpEvaluations<Challenge<SC>>,
+    challenger: &mut SC::Challenger,
+) -> Option<ShardKeccakLayers<Challenge<SC>>>
+where
+    SC: StarkGenericConfig,
+    A: MachineAir<Val<SC>>,
+{
+    let chip = keccak_chip::<SC, A>(chips)?;
+    let started = std::time::Instant::now();
+    let trace = &shared_trace_mles[chip];
+    let cells = trace.inner().as_ref().expect("the Keccak worker's trace is on the host").guts();
+    let (layers, claims) = crate::keccak_layers::prove::<Val<SC>, Challenge<SC>, _>(
+        cells.as_slice(),
+        &evaluations.point,
+        keccak_out_at_zeta(evaluations).expect("the Keccak worker's LogUp openings"),
+        challenger,
+    );
+    tracing::info!(
+        elapsed_ms = started.elapsed().as_millis() as u64,
+        rows = trace.num_real_entries(),
+        phase = "keccak_layers",
+        "shard phase done"
+    );
+    Some((chip, layers, claims))
+}
+
+/// Position of the Keccak worker chip in `chips`.
+pub fn keccak_chip<SC, A>(chips: &[&Chip<Val<SC>, A>]) -> Option<usize>
+where
+    SC: StarkGenericConfig,
+    A: MachineAir<Val<SC>>,
+{
+    chips.iter().position(|c| is_layered_chip(&MachineAir::<Val<SC>>::name(*c)))
+}
+
+/// The LogUp openings of the Keccak worker's output limbs.
+pub fn keccak_out_at_zeta<EF>(evaluations: &super::types::LogUpEvaluations<EF>) -> Option<&[EF]> {
+    let main = evaluations.chip_openings.get(CHIP_NAME)?.main_trace_evaluations_full.as_deref()?;
+    main.get(COL_OUT..COL_OUT + OUT_LIMBS)
+}
+
+/// Put the sub-proof into the opened values of the Keccak worker chip.
+pub fn attach_keccak_layers<SC, A>(
+    chips: &[&Chip<Val<SC>, A>],
+    opened_values: &mut ShardOpenedValues<Challenge<SC>>,
+    layers: KeccakLayersProof<Challenge<SC>>,
+) where
+    SC: StarkGenericConfig,
+    A: MachineAir<Val<SC>>,
+{
+    let mut names: Vec<String> = chips.iter().map(|c| MachineAir::<Val<SC>>::name(*c)).collect();
+    names.sort();
+    let k = names.iter().position(|n| is_layered_chip(n)).expect("the Keccak worker chip");
+    opened_values.chips[k].keccak_layers = layers;
 }
 
 // Shared NON-DEVICE shard-driver orchestration helpers, `pub` so the
@@ -1017,7 +1105,7 @@ where
             crate::types::ChipOpenedValues {
                 preprocessed: crate::types::AirOpenedValues { local: prep_local, next: Vec::new() },
                 main: crate::types::AirOpenedValues { local: main_local, next: Vec::new() },
-                permutation: crate::types::AirOpenedValues { local: Vec::new(), next: Vec::new() },
+                keccak_layers: Default::default(),
                 quotient: vec![degree_bits],
                 local_cumulative_sum: Challenge::<SC>::ZERO,
                 log_degree,

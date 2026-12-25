@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use p3_air::BaseAir;
 use p3_field::{ExtensionField, Field, PrimeCharacteristicRing};
 
+use zkm_pcs::keccak_layers::KeccakLayersProof;
 use zkm_pcs::{
     air::MachineAir,
     shard_level::{
@@ -285,7 +286,11 @@ where
                         next: Vec::new(),
                     },
                     main: AirOpenedValues { local: vec![EF::ZERO; main_w], next: Vec::new() },
-                    permutation: AirOpenedValues { local: Vec::new(), next: Vec::new() },
+                    keccak_layers: if zkm_pcs::keccak_layers::is_layered_chip(&name) {
+                        KeccakLayersProof::dummy()
+                    } else {
+                        KeccakLayersProof::default()
+                    },
                     quotient: vec![degree_bits],
                     local_cumulative_sum: EF::ZERO,
                     log_degree: log_h,

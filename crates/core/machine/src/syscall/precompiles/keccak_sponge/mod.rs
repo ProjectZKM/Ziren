@@ -1,7 +1,8 @@
 mod air;
 mod columns;
-mod constants;
 mod control;
+#[cfg(test)]
+mod layer_tests;
 #[cfg(test)]
 mod shard_tests;
 mod trace;
@@ -14,11 +15,11 @@ pub use control::{
 pub const KECCAK_GENERAL_RATE_U32S: usize = 36;
 pub const KECCAK_STATE_U32S: usize = 50;
 pub const KECCAK_GENERAL_OUTPUT_U32S: usize = 16;
-/// Bits per `p3_keccak` u64 limb (16-bit limbs → 4 limbs/u64, 100 limbs/state).
+/// Bits per limb of a state on the chain buses (4 limbs per lane, 100 per state).
 pub const BITS_PER_LIMB: usize = 16;
 
-/// The keccak-sponge **worker** chip: one row per keccak-f round, with the
-/// round-to-round and block-to-block hand-off carried on the `PrecompileChain`
+/// The keccak-sponge **worker** chip: six rows per permutation, four rounds each, with
+/// the hand-off from row to row and from block to block carried on the `PrecompileChain`
 /// buses (see `air` and the `control` chip).
 #[derive(Default)]
 pub struct KeccakSpongeChip;

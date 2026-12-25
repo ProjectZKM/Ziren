@@ -23,6 +23,7 @@
 //! on the prover side.
 
 use serde::{Deserialize, Serialize};
+use zkm_pcs::keccak_layers::KeccakLayersProof;
 use zkm_recursion_compiler::ir::Ext;
 
 /// Single-row variant of [`zkm_pcs::AirOpenedValues`] for the
@@ -59,6 +60,8 @@ pub struct JaggedChipOpenedValues<EF> {
     /// output, taken directly from the GKR layer's reduced eval (no
     /// permutation column).
     pub local_cumulative_sum: EF,
+    /// The chip's Keccak layer sub-proof: empty for every chip but the Keccak worker.
+    pub keccak_layers: KeccakLayersProof<EF>,
 }
 
 /// Per-shard opening bundle: one [`JaggedChipOpenedValues`] per
@@ -107,6 +110,7 @@ mod tests {
             main: JaggedAirOpenedValues { local: vec![EF::ZERO; 4] },
             degree: vec![EF::ZERO; 5],
             local_cumulative_sum: EF::ZERO,
+            keccak_layers: Default::default(),
         };
         let shard: JaggedShardOpenedValues<EF> =
             JaggedShardOpenedValues { chips: vec![chip_opening] };

@@ -62,3 +62,16 @@ theorem postconditions (w : W) (hw : constraints w) :
   rw [hs]
   rcases ZirenDet.bit_cases (And.left (And.right (And.left (hw)))) with h | h <;> rw [h] <;> simp [ZMod.val_one]
 
+/- KeccakSponge, module top: the six flags v1600 … v1605 are bits (conjuncts 1600 … 1605, after
+the 1,600 state bits) and their sum S has S*(S-1) = 0 (conjunct 1606), all in the last chunk. -/
+theorem postconditions (w : W) (hw : constraints w) :
+    (w.v1600 * (w.v1600 - (1 : F))) = 0 ∧
+    (w.v1601 * (w.v1601 - (1 : F))) = 0 ∧
+    (w.v1602 * (w.v1602 - (1 : F))) = 0 ∧
+    (w.v1603 * (w.v1603 - (1 : F))) = 0 ∧
+    (w.v1604 * (w.v1604 - (1 : F))) = 0 ∧
+    (w.v1605 * (w.v1605 - (1 : F))) = 0 ∧
+    ((((((w.v1600 + w.v1601) + w.v1602) + w.v1603) + w.v1604) + w.v1605)).val < 2 := by
+  obtain ⟨-, -, -, -, -, -, -, -, -, -, -, -, -, -, -, -, b0, b1, b2, b3, b4, b5, hs⟩ := (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (And.right (hw))))))))))))))))))))))))))))))))) : constraints_33 w)
+  refine ⟨b0, b1, b2, b3, b4, b5, ?_⟩
+  rcases ZirenDet.bit_cases hs with h | h <;> rw [h] <;> simp [ZMod.val_one]

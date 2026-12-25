@@ -3,6 +3,7 @@ use crate::syscalls::{Syscall, SyscallCode, SyscallContext};
 use crate::events::{KeccakSpongeEvent, PrecompileEvent};
 use crate::ExecutionError;
 use tiny_keccak::keccakf;
+use zkm_pcs::keccak_layers::MAX_PERMS_PER_SHARD;
 
 pub(crate) const STATE_SIZE_U64S: usize = 25;
 pub(crate) const GENERAL_BLOCK_SIZE_U32S: usize = 36;
@@ -33,6 +34,10 @@ impl Syscall for KeccakSpongeSyscall {
 
         assert_eq!(input_len_u32s as usize % GENERAL_BLOCK_SIZE_U32S, 0);
         rt.check_ptr(input_ptr, input_len_u32s.saturating_mul(4))?;
+        let blocks = input_len_u32s as usize / GENERAL_BLOCK_SIZE_U32S;
+        if blocks > MAX_PERMS_PER_SHARD {
+            return Err(ExecutionError::KeccakInputTooLong(blocks, MAX_PERMS_PER_SHARD));
+        }
 
         let (input_read_records, input_values) = rt.mr_slice(input_ptr, input_len_u32s as usize);
 
