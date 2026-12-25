@@ -705,6 +705,31 @@ mod tests {
         assert_eq!(stored, [(&0x0050_0000, &0xaabb_ccdd), (&0x0050_0004, &0x3344)]);
     }
 
+    /// The zero-tail program finds zero in the tail words it reads before any write, in the
+    /// interpreter with and without events.
+    #[test]
+    fn a_zero_tail_word_reads_as_zero_before_a_write() {
+        use crate::programs::tests::zero_tail_program;
+        use test_artifacts::ZERO_TAIL_DATA;
+        let tail_words = (1 << 22) + 16;
+        let program = zero_tail_program(tail_words);
+        assert!(!program.image.contains_key(&(ZERO_TAIL_DATA + 8)));
+        for trace in [true, false] {
+            let mut rt = crate::Executor::new(program.clone(), zkm_pcs::ZKMCoreOpts::default());
+            rt.force_interpreter = true;
+            if trace {
+                rt.run().unwrap();
+            } else {
+                rt.run_fast().unwrap();
+            }
+            assert_eq!(rt.register(Register::A0), 0, "trace {trace}");
+            assert_eq!(rt.register(Register::T1), 0, "trace {trace}");
+            assert_eq!(rt.register(Register::T3), 0, "trace {trace}");
+            assert_eq!(rt.word(ZERO_TAIL_DATA + 8), 7, "trace {trace}");
+            assert_eq!(rt.word(ZERO_TAIL_DATA + 4 * tail_words), 0, "trace {trace}");
+        }
+    }
+
     #[test]
     fn an_elf_with_no_executable_segment_is_an_error() {
         let elf = mips_elf(
