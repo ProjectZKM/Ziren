@@ -1,6 +1,8 @@
 //! Calls the guest's `memcpy` and `memset` with every length from 0 to 600 and every
 //! alignment of the pointers, and compares the destination, with the eight bytes on either
-//! side of the range, against what a byte loop leaves there.
+//! side of the range, against what a byte loop leaves there. `memcpy` also copies each range
+//! onto itself, which the compiler may ask for. Both run as in an unconstrained block too,
+//! where they make no syscall.
 //!
 //! Calls its `memcmp` and `bcmp` with the same lengths and alignments, on equal ranges and
 //! on ranges that first differ at the start, in the middle and at the end, and compares the
@@ -19,6 +21,8 @@ extern "C" {
     fn memset(dst: *mut u8, byte: i32, n: usize) -> *mut u8;
     fn memcmp(a: *const u8, b: *const u8, n: usize) -> i32;
     fn bcmp(a: *const u8, b: *const u8, n: usize) -> i32;
+
+    static mut ZKM_UNCONSTRAINED: u32;
 }
 
 type Memcpy = unsafe extern "C" fn(*mut u8, *const u8, usize) -> *mut u8;
@@ -54,35 +58,46 @@ pub fn main() {
     for (i, byte) in src.0.iter_mut().enumerate() {
         *byte = source(i);
     }
-    for len in 0..=MAX_LEN {
-        for to in 0..4 {
-            let at = GUARD + to;
-            let end = at + len + GUARD;
-            for from in 0..4 {
-                reset(&mut dst, end);
-                let start = dst.0.as_mut_ptr().wrapping_add(at);
-                let out = unsafe {
-                    copy(black_box(start), black_box(src.0.as_ptr().add(from)), black_box(len))
-                };
-                assert!(out == start, "memcpy returns dst");
-                for (i, &byte) in dst.0[..end].iter().enumerate() {
-                    let want =
-                        if i >= at && i < at + len { source(i - at + from) } else { before(i) };
-                    assert!(byte == want, "memcpy len {len} dst {to} src {from} byte {i}");
+    for unconstrained in [0, 1] {
+        unsafe { (&raw mut ZKM_UNCONSTRAINED).write_volatile(unconstrained) };
+        for len in 0..=MAX_LEN {
+            for to in 0..4 {
+                let at = GUARD + to;
+                let end = at + len + GUARD;
+                for from in 0..4 {
+                    reset(&mut dst, end);
+                    let start = dst.0.as_mut_ptr().wrapping_add(at);
+                    let out = unsafe {
+                        copy(black_box(start), black_box(src.0.as_ptr().add(from)), black_box(len))
+                    };
+                    assert!(out == start, "memcpy returns dst");
+                    for (i, &byte) in dst.0[..end].iter().enumerate() {
+                        let want =
+                            if i >= at && i < at + len { source(i - at + from) } else { before(i) };
+                        assert!(byte == want, "memcpy len {len} dst {to} src {from} byte {i}");
+                    }
                 }
-            }
-            for fill in [0i32, 0xa5, 0x1ff, -128] {
                 reset(&mut dst, end);
                 let start = dst.0.as_mut_ptr().wrapping_add(at);
-                let out = unsafe { set(black_box(start), black_box(fill), black_box(len)) };
-                assert!(out == start, "memset returns dst");
+                let out = unsafe { copy(black_box(start), black_box(start), black_box(len)) };
+                assert!(out == start, "memcpy onto itself returns dst");
                 for (i, &byte) in dst.0[..end].iter().enumerate() {
-                    let want = if i >= at && i < at + len { fill as u8 } else { before(i) };
-                    assert!(byte == want, "memset len {len} dst {to} byte {i}");
+                    assert!(byte == before(i), "memcpy onto itself len {len} at {to} byte {i}");
+                }
+                for fill in [0i32, 0xa5, 0x1ff, -128] {
+                    reset(&mut dst, end);
+                    let start = dst.0.as_mut_ptr().wrapping_add(at);
+                    let out = unsafe { set(black_box(start), black_box(fill), black_box(len)) };
+                    assert!(out == start, "memset returns dst");
+                    for (i, &byte) in dst.0[..end].iter().enumerate() {
+                        let want = if i >= at && i < at + len { fill as u8 } else { before(i) };
+                        assert!(byte == want, "memset len {len} dst {to} byte {i}");
+                    }
                 }
             }
         }
     }
+    unsafe { (&raw mut ZKM_UNCONSTRAINED).write_volatile(0) };
     for (i, &byte) in src.0.iter().enumerate() {
         assert!(byte == source(i), "memcpy leaves src as it was");
     }
