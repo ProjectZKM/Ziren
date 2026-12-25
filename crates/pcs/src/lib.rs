@@ -11,8 +11,6 @@ mod debug;
 pub mod device_byte_lookups;
 pub mod diagnostics;
 pub mod folder;
-#[cfg(test)]
-mod global_lookup_tests;
 pub mod jagged;
 pub mod jagged_branching_program;
 pub mod jagged_eval_sumcheck;
@@ -41,6 +39,8 @@ mod stark_testing;
 pub mod tensor;
 #[cfg(feature = "test-harness")]
 pub mod test_harness;
+#[cfg(test)]
+mod tests;
 mod traces;
 mod types;
 mod verifier;
