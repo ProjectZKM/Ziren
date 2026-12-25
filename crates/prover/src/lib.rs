@@ -55,10 +55,6 @@ use zkm_pcs::{
     Challenge, MachineProver, ShardProof, StarkGenericConfig, StarkProvingKey, StarkVerifyingKey,
     Val, Word, ZKMCoreOpts, ZKMProverOpts, DIGEST_SIZE,
 };
-// Used only by the shape-cardinality count in the `tests` module; the
-// non-test build has no reader, which is why it needs the gate.
-#[cfg(test)]
-use zkm_pcs::shape::OrderedShape;
 use zkm_primitives::{hash_deferred_proof, io::ZKMPublicValues, types::RecursionProgramType};
 use zkm_recursion_circuit::{
     hash::FieldHasher,
@@ -188,7 +184,7 @@ pub type WrapKeys<C> = (
 /// The height is baked into every compose program, so raising it is itself a
 /// vk-changing event.
 ///
-/// `tests::enumeration_size_probe` asserts the enumerated tail fits; it cannot
+/// `tests::shapes_vk::enumeration_size_probe` asserts the enumerated tail fits; it cannot
 /// bound the collected half, which is why the headroom is deliberate.
 pub use zkm_recursion_core::VK_MERKLE_TREE_HEIGHT;
 
@@ -520,7 +516,5 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
     }
 }
 
-#[cfg(test)]
-mod keccak_leaf_tests;
 #[cfg(test)]
 pub mod tests;

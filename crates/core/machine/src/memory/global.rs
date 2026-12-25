@@ -940,6 +940,113 @@ mod tests {
             elements
         }
 
+        /// Fills `new` as a compared row of address `addr` and value `value` that follows
+        /// the row `last` in the chain of a table of `kind`.
+        fn fill_compared(
+            new: &mut MemoryInitCols<F>,
+            last: &MemoryInitCols<F>,
+            kind: MemoryChipType,
+            addr: [F; 2],
+            value: [F; 4],
+        ) {
+            new.shard = F::ZERO;
+            new.timestamp = F::from_bool(kind == MemoryChipType::Initialize);
+            new.addr = addr;
+            new.top_inv = (F::from_u32(TOP_ADDR_HI) - addr[1]).try_inverse().unwrap_or(F::ZERO);
+            new.guard_inv =
+                (F::from_u32(STACK_GUARD_HI) - addr[1]).try_inverse().unwrap_or(F::ZERO);
+            new.index = last.index + F::ONE;
+            new.prev_addr = last.addr;
+            new.prev_valid = last.is_comp;
+            new.hi_differs = F::from_bool(addr[1] != last.addr[1]);
+            new.gap = if addr[1] != last.addr[1] {
+                addr[1] - last.addr[1]
+            } else {
+                addr[0] - last.addr[0]
+            };
+            new.value = value;
+            new.is_real = F::ONE;
+            new.is_comp = F::ONE;
+            new.zero_inv = (new.index + last.addr[0] + last.addr[1]).inverse();
+        }
+
+        /// The address a row holds.
+        fn addr_of(row: &[F]) -> u32 {
+            let [lo, hi] = cols(row).addr.map(|limb| limb.as_canonical_u32());
+            lo + (hi << 16)
+        }
+
+        /// Inserts a row of address `addr` and value `value` into the table `name`, which
+        /// one shard holds, between the rows of the addresses around it. The row is
+        /// completed as a compared row of the chain and then edited by `forge`; the rows
+        /// after it move one index up, and the first of them takes the new address as its
+        /// previous one. The Byte table follows the range lookups that changed, and the
+        /// record counts the row.
+        fn insert_row(
+            shards: &mut [RawTraces],
+            records: &mut [ExecutionRecord],
+            (name, kind): (&str, MemoryChipType),
+            addr: u32,
+            value: [F; 4],
+            forge: &dyn Fn(&mut MemoryInitCols<F>),
+        ) {
+            let holders = shards_with(shards, name);
+            assert_eq!(holders.len(), 1, "{name} is in one shard");
+            let shard = holders[0];
+            let trace = shards[shard].get_mut(name).unwrap();
+            let width = trace.width;
+            let rows = real_rows(trace);
+            let at = (0..rows)
+                .find(|&row| addr_of(&trace.values[row * width..(row + 1) * width]) >= addr)
+                .expect("a row above the inserted address");
+            assert!(at > 0 && addr_of(&trace.values[at * width..(at + 1) * width]) > addr);
+            if rows * width == trace.values.len() {
+                trace.values.resize((rows + 32) * width, F::ZERO);
+            }
+            let moved = trace.values[at * width..(at + 1) * width].to_vec();
+            trace.values.copy_within(at * width..rows * width, (at + 1) * width);
+            let before = *cols(&trace.values[(at - 1) * width..at * width]);
+
+            trace.values[at * width..(at + 1) * width].fill(F::ZERO);
+            let new: &mut MemoryInitCols<F> =
+                trace.values[at * width..(at + 1) * width].borrow_mut();
+            fill_compared(new, &before, kind, limbs_of(addr), value);
+            let inserted = *new;
+            forge(new);
+            let forged = trace.values[at * width..(at + 1) * width].to_vec();
+
+            let next: &mut MemoryInitCols<F> =
+                trace.values[(at + 1) * width..(at + 2) * width].borrow_mut();
+            let (next_addr, next_value) = (next.addr, next.value);
+            fill_compared(next, &inserted, kind, next_addr, next_value);
+            let (shard_col, timestamp) = (cols(&moved).shard, cols(&moved).timestamp);
+            next.shard = shard_col;
+            next.timestamp = timestamp;
+            let relinked = trace.values[(at + 1) * width..(at + 2) * width].to_vec();
+
+            for row in at + 2..=rows {
+                let row: &mut MemoryInitCols<F> =
+                    trace.values[row * width..(row + 1) * width].borrow_mut();
+                row.index += F::ONE;
+                row.zero_inv = (row.index + row.prev_addr[0] + row.prev_addr[1]).inverse();
+            }
+
+            let byte = shards[shard].get_mut("Byte").unwrap();
+            count_range_lookups(byte, kind, &moved, -F::ONE);
+            count_range_lookups(byte, kind, &relinked, F::ONE);
+            count_range_lookups(byte, kind, &forged, F::ONE);
+            let counted =
+                MemoryInitializeFinalizeEvent { addr: 0, value: 0, shard: 0, timestamp: 0 };
+            match kind {
+                MemoryChipType::Initialize => {
+                    records[shard].global_memory_initialize_events.push(counted)
+                }
+                MemoryChipType::Finalize => {
+                    records[shard].global_memory_finalize_events.push(counted)
+                }
+            }
+        }
+
         /// Appends a row of address `addr` and value `value` to the table
         /// `name`, after the last row of the last shard with rows of it,
         /// completed as a compared row of the chain, then edited by `forge`.
@@ -963,25 +1070,7 @@ mod tests {
             let last = *cols(&trace.values[(rows - 1) * width..rows * width]);
             let row = &mut trace.values[rows * width..(rows + 1) * width];
             let new: &mut MemoryInitCols<F> = row.borrow_mut();
-            new.shard = F::ZERO;
-            new.timestamp = F::from_bool(kind == MemoryChipType::Initialize);
-            new.addr = addr;
-            new.top_inv = (F::from_u32(TOP_ADDR_HI) - addr[1]).try_inverse().unwrap_or(F::ZERO);
-            new.guard_inv =
-                (F::from_u32(STACK_GUARD_HI) - addr[1]).try_inverse().unwrap_or(F::ZERO);
-            new.index = last.index + F::ONE;
-            new.prev_addr = last.addr;
-            new.prev_valid = last.is_comp;
-            new.hi_differs = F::from_bool(addr[1] != last.addr[1]);
-            new.gap = if addr[1] != last.addr[1] {
-                addr[1] - last.addr[1]
-            } else {
-                addr[0] - last.addr[0]
-            };
-            new.value = value;
-            new.is_real = F::ONE;
-            new.is_comp = F::ONE;
-            new.zero_inv = (new.index + last.addr[0] + last.addr[1]).inverse();
+            fill_compared(new, &last, kind, addr, value);
             forge(new);
             let last_elements = limb_elements(new.addr);
             let row = row.to_vec();
@@ -1213,6 +1302,83 @@ mod tests {
                     assert_rejected(res, BY_LOOKUPS, "a chain broken under the honest statement");
                 }
             }
+        }
+
+        /// The zero-tail program with a tail of `tail_words` words, proven after `edit`
+        /// changed its one shard, as the honest verifier takes it.
+        fn verify_zero_tail(
+            tail_words: u32,
+            edit: impl FnOnce(&mut [RawTraces], &mut [ExecutionRecord]),
+        ) -> Result<(), String> {
+            let program = crate::programs::tests::zero_tail_program(tail_words);
+            let prover = zkm_pcs::CpuProver::new(MipsAir::machine(KoalaBearPoseidon2::new()));
+            let proof = prove_edited(
+                &prover,
+                &program,
+                &crate::io::ZKMStdin::new(),
+                ZKMCoreOpts::default(),
+                edit,
+                |_, global| global.clone(),
+                1,
+            );
+            verify_core_proof(&program, &proof).map_err(|e| rejection(&e))
+        }
+
+        /// The Initialize row of `addr`, if the table has one.
+        fn init_row(shards: &[RawTraces], addr: u32) -> Option<MemoryInitCols<F>> {
+            let trace = &shards[shards_with(shards, "MemoryGlobalInit")[0]]["MemoryGlobalInit"];
+            trace
+                .values
+                .chunks(trace.width)
+                .take(real_rows(trace))
+                .find(|row| addr_of(row) == addr)
+                .map(|row| *cols(row))
+        }
+
+        /// A program whose zero-filled tail is larger than the image table can be proves
+        /// and verifies: the image holds none of the tail, and the two tail words the
+        /// program reads before any write are Initialize rows of value zero.
+        #[test]
+        fn a_program_with_a_large_zero_tail_proves() {
+            use test_artifacts::ZERO_TAIL_DATA;
+            let tail_words = (1 << 22) + 16;
+            let res = verify_zero_tail(tail_words, |shards, records| {
+                assert!(records.iter().all(|record| record.public_values.exit_code == 0));
+                assert!(records[0].program.image.len() < 1 << 10);
+                for addr in [ZERO_TAIL_DATA + 8, ZERO_TAIL_DATA + 4 * tail_words] {
+                    let row = init_row(shards, addr).expect("a tail word the program read");
+                    assert_eq!((row.value, row.shard), ([F::ZERO; 4], F::ZERO), "{addr:#x}");
+                }
+                assert!(init_row(shards, ZERO_TAIL_DATA).is_none(), "the file word is image");
+            });
+            assert_eq!(res, Ok(()));
+        }
+
+        /// A prover gives a word of the zero-filled tail, which the image does not hold and
+        /// the program does not touch, a first value: an Initialize row and a Finalize row
+        /// of that value, inserted in address order, close on the global bus by themselves.
+        /// With the value zero the pair verifies. A first value that is not zero is
+        /// rejected by the row's constraints without the flag that allows one, and with
+        /// the flag by its range lookups, as the tail is below the input region.
+        #[test]
+        fn a_zero_tail_word_cannot_start_at_a_nonzero_value() {
+            use test_artifacts::ZERO_TAIL_DATA;
+            let addr = ZERO_TAIL_DATA + 0x40;
+            let pair = |value: u32, flag: bool| {
+                verify_zero_tail(64, |shards, records| {
+                    assert!(!records[0].program.image.contains_key(&addr));
+                    assert!(init_row(shards, addr).is_none(), "the program touched {addr:#x}");
+                    let value = bytes(value.to_le_bytes().map(u32::from));
+                    insert_row(shards, records, TABLES[0], addr, value, &|row| {
+                        row.shard = F::from_bool(flag);
+                    });
+                    insert_row(shards, records, TABLES[1], addr, value, &|_| {});
+                })
+            };
+            assert_eq!(pair(0, false), Ok(()));
+            assert_rejected(pair(1, false), BY_CONSTRAINTS, "a first value without the flag");
+            assert_rejected(pair(0x0100_0000, false), BY_CONSTRAINTS, "a high byte, no flag");
+            assert_rejected(pair(1, true), BY_LOOKUPS, "a first value under the flag");
         }
     }
 }

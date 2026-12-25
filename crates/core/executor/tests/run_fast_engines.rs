@@ -81,6 +81,16 @@ fn guests_end_in_the_interpreters_state() {
     }
 }
 
+/// A program with a zero-filled tail larger than the image table can hold reads zero from
+/// the tail on both engines.
+#[test]
+fn a_zero_tail_reads_as_zero_on_both_engines() {
+    let program = Program::from(&test_artifacts::zero_tail_elf((1 << 22) + 16)).unwrap();
+    let outcome = both(&program, &|_| {});
+    assert_eq!(outcome.result, "Ok(())");
+    assert_eq!(outcome.registers[Register::A0 as usize], 0);
+}
+
 fn addi(rd: Register, rs: Register, imm: u32) -> Instruction {
     Instruction::new(Opcode::ADD, rd as u8, rs as u32, imm, false, true)
 }

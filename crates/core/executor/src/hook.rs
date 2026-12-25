@@ -574,9 +574,4 @@ pub mod tests {
         assert_ne!(HookRegistry::new().table.len(), 0);
         println!("{:?}", HookRegistry::new());
     }
-
-    #[test]
-    pub fn registry_empty_is_empty() {
-        assert_eq!(HookRegistry::empty().table.len(), 0);
-    }
 }

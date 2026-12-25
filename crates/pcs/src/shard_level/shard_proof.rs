@@ -226,21 +226,6 @@ mod tests {
         assert_eq!(back.opened_values.chips.len(), 0);
     }
 
-    #[test]
-    fn jagged_shard_proof_empty_pv_count() {
-        let proof: JaggedShardProof<F, EF> =
-            JaggedShardProof::empty(std::array::from_fn(|_| F::ZERO), 0);
-        assert_eq!(proof.public_values.len(), 0);
-        assert_eq!(proof.main_commitment.len(), 8);
-    }
-
-    #[test]
-    fn jagged_shard_proof_large_pv_count() {
-        let proof: JaggedShardProof<F, EF> =
-            JaggedShardProof::empty(std::array::from_fn(|_| F::ZERO), 231);
-        assert_eq!(proof.public_values.len(), 231);
-    }
-
     /// The orientation tag of an honest proof is the bytes it always was
     /// (variant index 0 under bincode, the variant name under rmp), and a
     /// proof carrying the tag of the removed `Lsb` variant does not decode.

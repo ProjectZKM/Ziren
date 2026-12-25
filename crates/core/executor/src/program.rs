@@ -33,6 +33,9 @@ pub const INPUT_FLOOR: u32 = STACK_GUARD_FLOOR - INPUT_REGION_SIZE;
 /// Input is read only into `[INPUT_FLOOR, STACK_GUARD_FLOOR)`, so an address outside it
 /// that the image does not set starts at zero. `INPUT_FLOOR` and `STACK_FLOOR` are
 /// multiples of `2^24`; the guard band is the `2^16` bytes below `STACK_FLOOR`.
+/// A segment ends at or below `MAX_CODE_MEMORY`, so no word of a segment is in the input
+/// region, and a segment's word that the image leaves out starts at zero.
+const _: () = assert!(MAX_CODE_MEMORY as u32 <= INPUT_FLOOR);
 const _: () = assert!(
     INPUT_FLOOR.is_multiple_of(1 << 24)
         && STACK_FLOOR.is_multiple_of(1 << 24)
@@ -67,7 +70,9 @@ pub struct Program {
     pub pc_start: u32,
     pub pc_base: u32,
     pub next_pc: u32,
-    /// The initial memory image
+    /// The initial memory image: the words the ELF file backs, every word of an
+    /// executable segment, and the registers and stack words the loader sets. An address
+    /// that is not a key starts at zero, as the zero-filled tail of a data segment does.
     pub image: BTreeMap<u32, u32>,
 }
 
@@ -77,7 +82,12 @@ impl Program {
         Self { instructions, pc_start, pc_base, next_pc: pc_start + 4, ..Default::default() }
     }
 
-    /// Initialize a MIPS Program from an appropriate ELF file
+    /// Initialize a MIPS Program from an appropriate ELF file.
+    ///
+    /// A non-executable segment's words past `p_filesz` are mapped, and count towards the
+    /// overlap checks and the initial `BRK`, but are not stored in the image: they start at
+    /// zero like every other address the image does not set. An executable segment is
+    /// stored whole, so the image has a word for every instruction.
     pub fn from(elf_code: &[u8]) -> Result<Program> {
         let max_mem = MAX_CODE_MEMORY as u32;
 
@@ -216,9 +226,11 @@ impl Program {
                     }
                     word
                 };
-                image.insert(addr, word);
                 if executable {
+                    image.insert(addr, word);
                     words[((addr - base_address) / WORD_SIZE as u32) as usize] = word;
+                } else if i < file_size {
+                    image.insert(addr, word);
                 }
                 if addr > hiaddr {
                     hiaddr = addr;
@@ -406,6 +418,7 @@ impl<F: PrimeField32> MachineProgram<F> for Program {
 #[cfg(test)]
 mod tests {
     use super::{Instruction, Program};
+    use crate::Register;
 
     /// A minimal 32-bit little-endian MIPS `ET_EXEC` with one executable
     /// `PT_LOAD` and NO symbol table.
@@ -641,6 +654,80 @@ mod tests {
         assert_eq!(p.fetch(0x0040_0008), Instruction::decode_from(0).unwrap());
         assert_eq!(p.fetch(0x0040_0010).op_c, 0x10);
         assert_eq!(p.fetch(0x0040_0014).op_c, 0x11);
+    }
+
+    /// The image holds a data segment's file words and not its zero-filled tail. The tail is
+    /// still mapped: the initial `BRK` is its last word, and a segment inside it overlaps.
+    #[test]
+    fn a_data_segments_zero_tail_is_mapped_but_not_stored() {
+        let text = Seg { vaddr: 0x0040_0000, words: vec![addiu(0)], mem_words: 1, flags: PF_RX };
+        let data = |mem_words| Seg {
+            vaddr: 0x0050_0000,
+            words: vec![0, 0x1234_5678, 0],
+            mem_words,
+            flags: PF_RW,
+        };
+        let tail_words = (1 << 22) + 5;
+        let p = Program::from(&mips_elf(0x0040_0000, &[text, data(3 + tail_words)])).unwrap();
+        let stored: Vec<_> = p.image.range(0x0050_0000..0x0060_0000).collect();
+        assert_eq!(
+            stored,
+            [(&0x0050_0000, &0), (&0x0050_0004, &0x1234_5678), (&0x0050_0008, &0)],
+            "the file's words, zero or not, and nothing of the tail"
+        );
+        let last = 0x0050_0000 + 4 * (3 + tail_words as u32) - 4;
+        assert_eq!(p.image[&(Register::BRK as u32)], last);
+        assert!(p.image.len() < 64, "{} words", p.image.len());
+
+        let text = Seg { vaddr: 0x0040_0000, words: vec![addiu(0)], mem_words: 1, flags: PF_RX };
+        let inside = Seg { vaddr: last, words: vec![1], mem_words: 1, flags: PF_RW };
+        let err = Program::from(&mips_elf(0x0040_0000, &[text, data(3 + tail_words), inside]))
+            .expect_err("a segment inside another's zero tail");
+        assert!(format!("{err}").contains("overlap"), "got: {err}");
+    }
+
+    /// A file that ends inside a word: the word is stored with the file's bytes, and the
+    /// words after it are not.
+    #[test]
+    fn a_word_the_file_ends_in_is_stored() {
+        let text = Seg { vaddr: 0x0040_0000, words: vec![addiu(0)], mem_words: 1, flags: PF_RX };
+        let data = Seg {
+            vaddr: 0x0050_0000,
+            words: vec![0xaabb_ccdd, 0x1122_3344],
+            mem_words: 4,
+            flags: PF_RW,
+        };
+        let mut elf = mips_elf(0x0040_0000, &[text, data]);
+        let filesz_at = 52 + 32 + 16;
+        elf[filesz_at..filesz_at + 4].copy_from_slice(&6u32.to_le_bytes());
+        let p = Program::from(&elf).unwrap();
+        let stored: Vec<_> = p.image.range(0x0050_0000..0x0060_0000).collect();
+        assert_eq!(stored, [(&0x0050_0000, &0xaabb_ccdd), (&0x0050_0004, &0x3344)]);
+    }
+
+    /// The zero-tail program finds zero in the tail words it reads before any write, in the
+    /// interpreter with and without events.
+    #[test]
+    fn a_zero_tail_word_reads_as_zero_before_a_write() {
+        use crate::programs::tests::zero_tail_program;
+        use test_artifacts::ZERO_TAIL_DATA;
+        let tail_words = (1 << 22) + 16;
+        let program = zero_tail_program(tail_words);
+        assert!(!program.image.contains_key(&(ZERO_TAIL_DATA + 8)));
+        for trace in [true, false] {
+            let mut rt = crate::Executor::new(program.clone(), zkm_pcs::ZKMCoreOpts::default());
+            rt.force_interpreter = true;
+            if trace {
+                rt.run().unwrap();
+            } else {
+                rt.run_fast().unwrap();
+            }
+            assert_eq!(rt.register(Register::A0), 0, "trace {trace}");
+            assert_eq!(rt.register(Register::T1), 0, "trace {trace}");
+            assert_eq!(rt.register(Register::T3), 0, "trace {trace}");
+            assert_eq!(rt.word(ZERO_TAIL_DATA + 8), 7, "trace {trace}");
+            assert_eq!(rt.word(ZERO_TAIL_DATA + 4 * tail_words), 0, "trace {trace}");
+        }
     }
 
     #[test]

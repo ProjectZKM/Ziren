@@ -34,9 +34,9 @@ The `Memory` bus balances when the sends equal the receives, which is condition 
 The first and last tuple of each address in a shard must also match the neighbouring shards. These tuples are *global* lookups: lookups whose two sides may lie in different shards.
 
 - `MemoryLocal` *receives* the address's initial tuple and *sends* its final tuple, on the local `Memory` bus and again as global lookups.
-- `MemoryGlobalInit` sends the initial value of each address outside the program image, at timestamp `(0, 0)`.
+- `MemoryGlobalInit` sends the initial value of each address outside the program image, at timestamp `(0, 0)`. The value is zero unless the address is in the input region, which two range checks on the address decide.
 - `MemoryGlobalFinal` receives the final value of each touched address.
-- `MemoryProgram` is a preprocessed table of the program image, part of the verifying key. Every shard includes it; its multiplicity is 1 on the image's rows in the first shard and 0 in every other shard, so the first shard sends every image word to `MemoryImage` over a lookup inside the shard.
+- `MemoryProgram` is a preprocessed table of the program image, part of the verifying key. The image holds the words the ELF file backs, every word of an executable segment, and the registers and stack words the loader sets. It does not hold the zero-filled tail of a data segment (`p_memsz` past `p_filesz`, the BSS): those words lie below the input region, so the ones a run touches start at zero through `MemoryGlobalInit` like heap and stack words, and a large zero-filled area costs no image rows. Every shard includes it; its multiplicity is 1 on the image's rows in the first shard and 0 in every other shard, so the first shard sends every image word to `MemoryImage` over a lookup inside the shard.
 - `MemoryImage` is the first shard's copy of the image in main columns: it receives each word from `MemoryProgram` and sends its initial value as a global lookup. A global lookup reads committed main columns only, which is why the preprocessed table does not send it itself.
 
 The same mechanism carries syscalls from an execution shard to the precompile shard that proves them (`SyscallCore` and `SyscallPrecompile`).
