@@ -39,7 +39,7 @@ program fetch and a previous memory value are *sends* on the bus but *inputs* to
 |---|---|---|
 | `ZirenDet/Spec/Field.lean` | hand-written, trusted | The field `F = ZMod (2^31 - 2^24 + 1)`. |
 | `ZirenDet/Tactic/` | hand-written | The lifting lemmas from `F` to bounded integers and the `picus_det` tactic (`Lib.lean`), the step replay (`Replay.lean`). |
-| `ZirenDet/Proof/` | hand-written | Lemmas the gadget proofs of `snippets/` rest on. |
+| `ZirenDet/Proof/` | hand-written | Lemmas the gadget proofs of `snippets/` rest on; `Keccak.lean`, a Keccak-f[1600] specification and the proof that the Keccak layer maps compute it, with test vectors in `KeccakVectors.lean`. |
 | `ZirenDet/Tactic/Safe.lean` | hand-written | `picus_safe`, a wrapper that catches any runtime failure of the automation and admits the goal, so a generated file always elaborates. |
 | `ZirenDet/Basic.lean` | generated | The prelude every generated chip file imports. |
 | `ZirenDet/Chips/*.lean` | generated, not committed (72 files, `check/regen_all.sh`) | One file per chip; inside, one *module* per opcode selector, each with its determinism theorem. |
@@ -64,7 +64,25 @@ theorem M.deterministic
 ```
 
 Byte-table operations are `opaque rel`s, so their determinism enters as a *hypothesis* of the
-caller rather than an axiom. Columns are named after their provenance
+caller rather than an axiom.
+
+One chip also takes a fact proved outside its AIR as a hypothesis on both rows. `KeccakSponge`
+proves its rounds by sumchecks (`zkm_pcs::keccak_layers`), not by constraints, so each of its
+modules has
+
+```lean
+def layerRel (w : W) : Prop := Keccak.layerRel [flags…] [state…] [out…]
+
+theorem deterministic (w w' : W) (hw : constraints w) (hw' : constraints w')
+    (h_layerRel : layerRel w) (h_layerRel' : layerRel w')
+    (hin : inputs w = inputs w') (hassume : assumed w = assumed w') :
+    outputs w = outputs w'
+```
+
+`Keccak.layerRel` (`ZirenDet/Proof/Keccak.lean`) says the output limbs are four rounds of the layer
+maps on the state, and `layerRel_spec` proves that on bits these are Keccak-f rounds. The
+generator states the hypothesis from its table `CHOSEN_RELATIONS` (`picus_builder.rs`) and writes
+the proof itself; [`CLAIMS.md`](CLAIMS.md) says what is assumed. Columns are named after their provenance
 (`in_mem_read_0_val`, `out_mem_write_2_val`, `in_program_op_a_0`), which is what makes the
 bridge theorems readable.
 
