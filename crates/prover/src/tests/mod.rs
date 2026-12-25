@@ -44,16 +44,6 @@ pub fn test_e2e_prover<C: ZKMProverComponents>(
     run_e2e_prover_with_options(prover, elf, stdin, opts, test_kind, true)
 }
 
-pub fn bench_e2e_prover<C: ZKMProverComponents>(
-    prover: &ZKMProver<C>,
-    elf: &[u8],
-    stdin: ZKMStdin,
-    opts: ZKMProverOpts,
-    test_kind: Test,
-) -> Result<()> {
-    run_e2e_prover_with_options(prover, elf, stdin, opts, test_kind, false)
-}
-
 pub fn run_e2e_prover_with_options<C: ZKMProverComponents>(
     prover: &ZKMProver<C>,
     elf: &[u8],
