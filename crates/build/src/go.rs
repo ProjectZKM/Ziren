@@ -8,7 +8,7 @@ use std::process::Command;
 /// unnecessary syscalls in the deterministic zkVM environment. This is a general
 /// optimization for any Go program, not specific to any particular guest.
 ///
-/// The generated `overlay.json` is written to `out_dir` and the path is returned.
+/// The generated `go_overlay.json` is written to `out_dir` and the path is returned.
 /// Returns `None` if the overlay source files are not found.
 ///
 /// # Resolution order for the overlay source directory:
@@ -84,8 +84,8 @@ pub fn generate_go_overlay_for(
         );
         return None;
     }
-    let patched_file = patched_file.canonicalize().unwrap();
-    println!("cargo:rerun-if-changed={}", patched_file.display());
+    let overlay_runtime = overlay_dir.join("runtime").canonicalize().unwrap();
+    println!("cargo:rerun-if-changed={}", overlay_runtime.display());
 
     // the GOROOT of the toolchain that builds the guest: resolved where it is built, with its
     // environment (a different Go installation would read a different runtime file, and the
@@ -98,6 +98,7 @@ pub fn generate_go_overlay_for(
         .envs(envs.iter().copied())
         .output()
         .expect("failed to run `go env GOROOT GOMODCACHE`");
+    assert!(go_env.status.success(), "go env failed: {}", String::from_utf8_lossy(&go_env.stderr));
     let go_env = String::from_utf8(go_env.stdout).unwrap();
     let mut go_env = go_env.lines().map(str::trim);
     let go_root = go_env.next().unwrap_or_default().to_string();
@@ -122,11 +123,75 @@ pub fn generate_go_overlay_for(
     }
 
     let overlay_path = out_dir.join("go_overlay.json");
-    let overlay_json = format!(
-        "{{\n  \"Replace\": {{\n    \"{}\": \"{}\"\n  }}\n}}\n",
-        original_file.display(),
-        patched_file.display(),
-    );
+    let overlay_json = runtime_overlay_json(Path::new(&go_root), &overlay_runtime);
     std::fs::write(&overlay_path, overlay_json).unwrap();
     Some(overlay_path)
+}
+
+// Go 1.26 moved futex and timer_settime into Go, backed by separate time32/time64
+// assembly functions. Map both variants into the runtime package: go build applies
+// its own release tags, including when the guest module selects the toolchain.
+fn runtime_overlay_json(go_root: &Path, overlay_runtime: &Path) -> String {
+    let mut files = vec!["sys_linux_mipsx.s"];
+    let time_files = ["sys_time64_linux_mipsx.s", "sys_time_linux_mipsx.s"];
+    // A custom overlay may still be self-contained. Never accept half of a pair.
+    if time_files.iter().any(|name| overlay_runtime.join(name).exists()) {
+        files.extend(time_files);
+    }
+    let runtime = go_root.join("src/runtime");
+    let mappings = files
+        .iter()
+        .map(|name| {
+            let src = overlay_runtime.join(name);
+            assert!(src.is_file(), "missing Go overlay file: {}", src.display());
+            format!("    \"{}\": \"{}\"", runtime.join(name).display(), src.display())
+        })
+        .collect::<Vec<_>>()
+        .join(",\n");
+    format!("{{\n  \"Replace\": {{\n{mappings}\n  }}\n}}\n")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bundled_overlay_maps_both_time_abis() {
+        let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../go-runtime/zkvm_overlay/runtime");
+        let json = runtime_overlay_json(Path::new("/go"), &dir.canonicalize().unwrap());
+        for name in ["sys_linux_mipsx.s", "sys_time_linux_mipsx.s", "sys_time64_linux_mipsx.s"] {
+            let key = Path::new("/go").join("src/runtime").join(name);
+            assert!(json.contains(&format!("\"{}\":", key.display())));
+        }
+    }
+
+    // Run once per installed Go toolchain, with its bin directory first on PATH.
+    #[test]
+    #[ignore = "requires a local Go toolchain"]
+    fn cross_link_simple_go() {
+        let guest = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/simple-go/guest");
+        let out = env::temp_dir().join(format!("ziren-simple-go-{}", std::process::id()));
+        std::fs::create_dir(&out).unwrap();
+        let envs = [
+            ("GOOS", "linux"),
+            ("GOARCH", "mipsle"),
+            ("GOMIPS", "softfloat"),
+            ("CGO_ENABLED", "0"),
+            ("GOTOOLCHAIN", "local"),
+            ("GOPROXY", "off"),
+        ];
+        let overlay = generate_go_overlay_for(&out, &guest, &envs).unwrap();
+        let status = Command::new("go")
+            .current_dir(guest)
+            .envs(envs)
+            .args(["build", "-tags", "ziren", "-overlay"])
+            .arg(overlay)
+            .arg("-o")
+            .arg(out.join("simple-go"))
+            .arg(".")
+            .status()
+            .unwrap();
+        std::fs::remove_dir_all(out).unwrap();
+        assert!(status.success());
+    }
 }
