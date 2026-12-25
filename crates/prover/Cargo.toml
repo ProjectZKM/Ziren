@@ -100,6 +100,14 @@ name = "check_vk_coverage"
 path = "scripts/check_vk_coverage.rs"
 
 [[bin]]
+name = "probe_recursion_programs"
+path = "scripts/probe_recursion_programs.rs"
+
+[[bin]]
+name = "check_wrap_circuit"
+path = "scripts/check_wrap_circuit.rs"
+
+[[bin]]
 name = "prove_dump"
 path = "scripts/prove_dump.rs"
 

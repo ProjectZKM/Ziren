@@ -55,10 +55,6 @@ use zkm_pcs::{
     Challenge, MachineProver, ShardProof, StarkGenericConfig, StarkProvingKey, StarkVerifyingKey,
     Val, Word, ZKMCoreOpts, ZKMProverOpts, DIGEST_SIZE,
 };
-// Used only by the shape-cardinality count in the `tests` module; the
-// non-test build has no reader, which is why it needs the gate.
-#[cfg(test)]
-use zkm_pcs::shape::OrderedShape;
 use zkm_primitives::{hash_deferred_proof, io::ZKMPublicValues, types::RecursionProgramType};
 use zkm_recursion_circuit::{
     hash::FieldHasher,
