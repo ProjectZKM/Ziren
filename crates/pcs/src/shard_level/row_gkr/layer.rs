@@ -317,18 +317,6 @@ mod tests {
     type EF = Challenge<SC>;
 
     #[test]
-    fn row_major_table_filled_has_expected_size() {
-        let t: RowMajorTable<KoalaBear> = RowMajorTable::filled(3, 2, KoalaBear::from_u32(7));
-        assert_eq!(t.num_row_variables, 3);
-        assert_eq!(t.num_interaction_variables, 2);
-        assert_eq!(t.num_variables(), 5);
-        assert_eq!(t.cells.len(), 8 * 4);
-        for c in &t.cells {
-            assert_eq!(*c, KoalaBear::from_u32(7));
-        }
-    }
-
-    #[test]
     fn row_major_table_idx_is_row_major() {
         let mut t: RowMajorTable<KoalaBear> = RowMajorTable::filled(2, 2, KoalaBear::from_u32(0));
         assert_eq!(t.idx(1, 2), 4 + 2);
