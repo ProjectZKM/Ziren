@@ -9,7 +9,7 @@
 /// which is why updating this file is a deliberate act and not a default.
 #[test]
 fn vk_map_profile_matches_this_build() {
-    let recorded = include_str!("../vk_map_profile.txt").trim();
+    let recorded = include_str!("../../vk_map_profile.txt").trim();
     let ours = zkm_pcs::profile::transcript_profile_digest_hex();
     assert_eq!(
         recorded, ours,
@@ -3245,9 +3245,9 @@ fn vk_map_membership_counts() {
     setup_logger();
 
     let real_vk_map: BTreeMap<[KoalaBear; DIGEST_SIZE], usize> =
-        bincode::deserialize(include_bytes!("../vk_map.bin")).unwrap();
+        bincode::deserialize(include_bytes!("../../vk_map.bin")).unwrap();
     let dummy_vk_map: BTreeMap<[KoalaBear; DIGEST_SIZE], usize> =
-        bincode::deserialize(include_bytes!("../dummy_vk_map.bin")).unwrap();
+        bincode::deserialize(include_bytes!("../../dummy_vk_map.bin")).unwrap();
     tracing::info!(
         "[membership] height-specific vk_map.bin = {} entries; \
          dummy_vk_map.bin = {} entries",
@@ -3294,3 +3294,6 @@ fn vk_map_membership_counts() {
         VK_MERKLE_TREE_HEIGHT
     );
 }
+
+#[cfg(test)]
+mod soundness;

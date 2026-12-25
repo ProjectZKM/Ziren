@@ -521,6 +521,4 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
 }
 
 #[cfg(test)]
-mod keccak_leaf_tests;
-#[cfg(test)]
 pub mod tests;
