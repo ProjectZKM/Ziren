@@ -71,7 +71,7 @@ fn wrap_program_prewarm_populates_cache() {
 /// The wrap keys are the one source of the wrap verifying key, and a second
 /// wrap program is rejected instead of replacing them.
 ///
-/// `cargo test -r -p zkm-prover wrap_keys_reject_a_second_program -- --ignored`
+/// `cargo test -r -p zkm-prover tests::program_cache::wrap_keys_reject_a_second_program -- --ignored`
 #[test]
 #[ignore]
 fn wrap_keys_reject_a_second_program() {

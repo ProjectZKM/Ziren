@@ -124,10 +124,10 @@ jobs:
           # and its jagged-eval closing identity. It needs Go on the runner. The
           # Keccak case is the only one that changes a leaf's layer sub-proof.
           VERIFY_VK=false cargo test -r -p zkm-prover -- --ignored --test-threads=1 \
-            tests::test_e2e_compress_fibonacci \
-            tests::test_e2e_wrap_fibonacci \
-            tests::test_e2e_circuit_fibonacci \
-            keccak_leaf_tests::the_leaf_rejects_changed_keccak_shards
+            tests::e2e::test_e2e_compress_fibonacci \
+            tests::e2e::test_e2e_wrap_fibonacci \
+            tests::e2e::test_e2e_circuit_fibonacci \
+            tests::soundness::the_leaf_rejects_changed_keccak_shards
 
   snark:
     name: SNARK proofs

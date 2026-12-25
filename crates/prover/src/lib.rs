@@ -184,7 +184,7 @@ pub type WrapKeys<C> = (
 /// The height is baked into every compose program, so raising it is itself a
 /// vk-changing event.
 ///
-/// `tests::enumeration_size_probe` asserts the enumerated tail fits; it cannot
+/// `tests::shapes_vk::enumeration_size_probe` asserts the enumerated tail fits; it cannot
 /// bound the collected half, which is why the headroom is deliberate.
 pub use zkm_recursion_core::VK_MERKLE_TREE_HEIGHT;
 
