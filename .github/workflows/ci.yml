@@ -44,7 +44,16 @@ jobs:
       - uses: dtolnay/rust-toolchain@nightly
         with:
           toolchain: nightly-2026-09-17
-      - run: curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/ProjectZKM/toolchain/refs/heads/main/setup.sh | sh
+      # GitHub answers these downloads with a 503 now and then, and the pipe hides
+      # it: the step is done when the toolchain is there.
+      - name: Install the zkm toolchain
+        run: |
+          for try in 1 2 3 4 5; do
+            curl --proto '=https' --tlsv1.2 -sSf --retry 5 --retry-all-errors https://raw.githubusercontent.com/ProjectZKM/toolchain/refs/heads/main/setup.sh | sh || true
+            if [ -f ~/.zkm-toolchain/env ]; then exit 0; fi
+            sleep $((try * 15))
+          done
+          exit 1
       - run: source ~/.zkm-toolchain/env && cd crates/test-artifacts && cargo build && cd ../..
       - name: Install Dependencies
         run: sudo apt update && sudo apt install protobuf-compiler
@@ -55,6 +64,9 @@ jobs:
       # `ark` is optional, so the line above never compiles
       # `groth16::ark_converter` and cannot lint it.
       - run: cargo clippy -p zkm-verifier --features ark --all-targets -- -D warnings
+      # A guest that verifies Ziren proofs: the only build of the proof system
+      # without rayon, which a call that exists only with it breaks.
+      - run: source ~/.zkm-toolchain/env && cd examples && cargo check -p groth16-verifier-host
   test:
     name: Cargo Test
     runs-on: self-hosted-cpu
