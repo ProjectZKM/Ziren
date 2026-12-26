@@ -2,7 +2,8 @@
 //! alignment of the pointers, and compares the destination, with the eight bytes on either
 //! side of the range, against what a byte loop leaves there. `memcpy` also copies each range
 //! onto itself, which the compiler may ask for. Both run as in an unconstrained block too,
-//! where they make no syscall.
+//! where they make no syscall, and then inside real ones, which refuse the syscalls of the
+//! 256-bit word chips.
 //!
 //! Calls its `memcmp` and `bcmp` with the same lengths and alignments, on equal ranges and
 //! on ranges that first differ at the start, in the middle and at the end, and compares the
@@ -102,8 +103,46 @@ pub fn main() {
         assert!(byte == source(i), "memcpy leaves src as it was");
     }
 
+    for _ in 0..2 {
+        in_unconstrained_block(copy, set, &mut dst, &src);
+    }
+
     compare("memcmp", black_box(memcmp), &mut dst, &mut src);
     compare("bcmp", black_box(bcmp), &mut dst, &mut src);
+}
+
+fn flag() -> u32 {
+    unsafe { (&raw const ZKM_UNCONSTRAINED).read_volatile() }
+}
+
+fn checksum(bytes: impl Iterator<Item = u8>, flag: u32) -> u32 {
+    bytes.fold(flag, |sum, byte| sum.rotate_left(5) ^ byte as u32)
+}
+
+/// Copies the first half of `dst` from `src` and zeroes the second half in an unconstrained
+/// block, which hands out the flag it saw and what it wrote as a hint. The flag is set there
+/// and clear after the block, whose writes are undone.
+fn in_unconstrained_block(copy: Memcpy, set: Memset, dst: &mut Buffer, src: &Buffer) {
+    const HALF: usize = MAX_LEN / 2;
+    reset(dst, SIZE);
+    assert!(flag() == 0, "the flag is clear before the block");
+    let start = dst.0.as_mut_ptr();
+    zkm_lib::unconstrained! {
+        let written = unsafe {
+            copy(black_box(start), black_box(src.0.as_ptr()), black_box(HALF));
+            set(black_box(start.add(HALF)), black_box(0), black_box(HALF));
+            core::slice::from_raw_parts(black_box(start as *const u8), 2 * HALF)
+        };
+        let sum = checksum(written.iter().copied(), flag());
+        zkm_lib::io::write(zkm_lib::io::FD_HINT, &sum.to_le_bytes());
+    }
+    assert!(flag() == 0, "the flag is clear after the block");
+    let hint = zkm_lib::io::read_vec();
+    let want = checksum((0..2 * HALF).map(|i| if i < HALF { source(i) } else { 0 }), 1);
+    assert!(hint[..4] == want.to_le_bytes(), "memcpy and memset in an unconstrained block");
+    for (i, &byte) in dst.0.iter().enumerate() {
+        assert!(byte == before(i), "the block leaves byte {i} as it was");
+    }
 }
 
 /// Puts the same `len` bytes in `left` and `right` at every pair of alignments. Every byte
