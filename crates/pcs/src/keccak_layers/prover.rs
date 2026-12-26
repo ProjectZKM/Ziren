@@ -185,6 +185,12 @@ pub struct HostLayers<F, EF> {
     folded: Vec<EF>,
 }
 
+/// `a + b`, entry by entry.
+fn add_sums<EF: Field>(mut a: Vec<EF>, b: Vec<EF>) -> Vec<EF> {
+    a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
+    a
+}
+
 impl<F: Field, EF: ExtensionField<F>> HostLayers<F, EF> {
     /// From the chip's row-major main trace.
     pub fn new(cells: &[F]) -> Self {
@@ -233,13 +239,7 @@ impl<F: Field, EF: ExtensionField<F>> HostLayers<F, EF> {
                 }
                 sums
             })
-            .reduce(
-                || vec![EF::ZERO; layer.degree() + 1],
-                |mut a, b| {
-                    a.iter_mut().zip(b).for_each(|(x, y)| *x += y);
-                    a
-                },
-            )
+            .par_fold_reduce(|| vec![EF::ZERO; layer.degree() + 1], add_sums, add_sums)
     }
 
     /// Bind the low row variable of `cells` to `alpha`.

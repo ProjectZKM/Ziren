@@ -55,6 +55,9 @@ jobs:
       # `ark` is optional, so the line above never compiles
       # `groth16::ark_converter` and cannot lint it.
       - run: cargo clippy -p zkm-verifier --features ark --all-targets -- -D warnings
+      # A guest that verifies Ziren proofs: the only build of the proof system
+      # without rayon, which a call that exists only with it breaks.
+      - run: source ~/.zkm-toolchain/env && cd examples && cargo check -p groth16-verifier-host
   test:
     name: Cargo Test
     runs-on: self-hosted-cpu
