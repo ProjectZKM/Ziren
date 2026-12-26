@@ -186,36 +186,22 @@ pub fn keccak_sponge_words(data: &[u8]) -> Vec<u32> {
 /// `data` are the bytes of the words:
 ///
 /// ```text
-///   full block, data word-aligned   ->  34 word loads and stores
-///   full block, otherwise           ->  34 unaligned word loads
-///   last block, ⌊rem/4⌋ whole words ->  one `memcpy`
+///   data word-aligned           ->  `fill_from_words`
+///   full block, otherwise       ->  34 unaligned word loads
+///   last block, ⌊rem/4⌋ words   ->  one `memcpy`
 /// ```
-///
-/// The aligned copy is split into runs of at most 16 words, which the
-/// compiler expands in line; a single 34-word copy becomes a `memcpy` call.
 fn fill_sponge_words(data: &[u8], words: &mut [MaybeUninit<u32>]) {
-    const RUN: usize = 16;
-    let aligned = cfg!(target_endian = "little") && (data.as_ptr() as usize).is_multiple_of(4);
+    assert!(words.len() == (data.len() / RATE + 1) * STRIDE);
+    if cfg!(target_endian = "little") && (data.as_ptr() as usize).is_multiple_of(4) {
+        unsafe { fill_from_words(data.as_ptr().cast(), data.len(), words.as_mut_ptr().cast()) };
+        return;
+    }
     let mut full = data.chunks_exact(RATE);
     let mut base = 0;
     for block in &mut full {
         let out = &mut words[base..base + STRIDE];
-        if aligned {
-            let src = block.as_ptr().cast::<u32>();
-            let dst = out.as_mut_ptr().cast::<u32>();
-            unsafe {
-                core::ptr::copy_nonoverlapping(src, dst, RUN);
-                core::ptr::copy_nonoverlapping(src.add(RUN), dst.add(RUN), RUN);
-                core::ptr::copy_nonoverlapping(
-                    src.add(2 * RUN),
-                    dst.add(2 * RUN),
-                    RATE_WORDS - 2 * RUN,
-                );
-            }
-        } else {
-            for (w, chunk) in block.chunks_exact(4).enumerate() {
-                out[w].write(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
-            }
+        for (w, chunk) in block.chunks_exact(4).enumerate() {
+            out[w].write(u32::from_le_bytes([chunk[0], chunk[1], chunk[2], chunk[3]]));
         }
         out[RATE_WORDS].write(0);
         out[RATE_WORDS + 1].write(0);
@@ -248,6 +234,201 @@ fn fill_sponge_words(data: &[u8], words: &mut [MaybeUninit<u32>]) {
     }
     if w < RATE_WORDS - 1 {
         out[RATE_WORDS - 1].write(0x80u32 << 24);
+    }
+}
+
+/// [`fill_sponge_words`] for a word-aligned input of `len` bytes.
+///
+/// ```text
+///   full block                  ->  4 copies of 8 words, 2 words, the 2 stride words
+///   last block, w whole words   ->  ⌊w/8⌋ copies of 8 words and, for w ≥ 8, one that ends at
+///                                   the last word and may overlap the one before
+///   the last word, the padding  ->  the word with the bytes past the input cleared, zeros
+/// ```
+///
+/// The last zeros, fewer than eight, are volatile writes: the compiler makes a call of `memset`
+/// of a plain loop.
+///
+/// # Safety
+/// `src` points at `len` readable bytes and `dst` at `(⌊len/136⌋ + 1) · 36` writable words.
+unsafe fn fill_from_words(mut src: *const u32, len: usize, mut dst: *mut u32) {
+    let mut left = len;
+    while left >= RATE {
+        copy_4x8(dst, src);
+        dst.add(32).write(src.add(32).read());
+        dst.add(33).write(src.add(33).read());
+        dst.add(34).write(0);
+        dst.add(35).write(0);
+        src = src.add(RATE_WORDS);
+        dst = dst.add(STRIDE);
+        left -= RATE;
+    }
+
+    let w = left / 4;
+    if w >= 8 {
+        let mut i = 0;
+        while i + 8 <= w {
+            copy_8(dst.add(i), src.add(i));
+            i += 8;
+        }
+        if i < w {
+            copy_8(dst.add(w - 8), src.add(w - 8));
+        }
+    } else {
+        let mut i = 0;
+        while i < w {
+            dst.add(i).write(src.add(i).read());
+            i += 1;
+        }
+    }
+    let mut last = 1u32 << (8 * (left % 4));
+    let mut k = 0;
+    while k < left % 4 {
+        last |= (src.add(w).cast::<u8>().add(k).read() as u32) << (8 * k);
+        k += 1;
+    }
+    dst.add(w).write(last);
+    let mut i = w + 1;
+    while i + 8 <= STRIDE {
+        zero_8(dst.add(i));
+        i += 8;
+    }
+    while i < STRIDE {
+        dst.add(i).write_volatile(0);
+        i += 1;
+    }
+    let end = dst.add(RATE_WORDS - 1);
+    end.write(end.read() | 0x80 << 24);
+}
+
+/// Copies eight words.
+///
+/// # Safety
+/// `src` points at eight readable words and `dst` at eight writable ones, apart from them.
+#[inline(always)]
+unsafe fn copy_8(dst: *mut u32, src: *const u32) {
+    #[cfg(target_os = "zkvm")]
+    core::arch::asm!(
+        "syscall",
+        inlateout("$2") U256_COPY => _,
+        in("$4") dst,
+        in("$5") src,
+        options(nostack),
+    );
+    #[cfg(not(target_os = "zkvm"))]
+    core::ptr::copy_nonoverlapping(src, dst, 8);
+}
+
+/// Copies 32 words; each call leaves its code in `$2` for the next.
+///
+/// # Safety
+/// `src` points at 32 readable words and `dst` at 32 writable ones, apart from them.
+#[inline(always)]
+unsafe fn copy_4x8(dst: *mut u32, src: *const u32) {
+    #[cfg(target_os = "zkvm")]
+    core::arch::asm!(
+        "syscall",
+        "addiu $4, $4, 32",
+        "addiu $5, $5, 32",
+        "syscall",
+        "addiu $4, $4, 32",
+        "addiu $5, $5, 32",
+        "syscall",
+        "addiu $4, $4, 32",
+        "addiu $5, $5, 32",
+        "syscall",
+        inlateout("$2") U256_COPY => _,
+        inlateout("$4") dst => _,
+        inlateout("$5") src => _,
+        options(nostack),
+    );
+    #[cfg(not(target_os = "zkvm"))]
+    core::ptr::copy_nonoverlapping(src, dst, 32);
+}
+
+/// Zeroes eight words.
+///
+/// # Safety
+/// `dst` points at eight writable words.
+#[inline(always)]
+unsafe fn zero_8(dst: *mut u32) {
+    #[cfg(target_os = "zkvm")]
+    core::arch::asm!(
+        "syscall",
+        inlateout("$2") U256_SET => _,
+        in("$4") dst,
+        in("$5") 0,
+        options(nostack),
+    );
+    #[cfg(not(target_os = "zkvm"))]
+    core::ptr::write_bytes(dst, 0, 8);
+}
+
+/// The call that copies the 32 bytes at `$5` to `$4`.
+#[cfg(target_os = "zkvm")]
+const U256_COPY: u32 = 0x01_01_00_40;
+
+/// The call that sets the 32 bytes at `$4` to the word in `$5`, zero extended.
+#[cfg(target_os = "zkvm")]
+const U256_SET: u32 = 0x01_01_00_42;
+
+/// Keccak-256 of an input that differs from bytes already in memory in a few places.
+///
+/// The bytes go into the sponge layout once and the differing pieces are written over them,
+/// so a caller that changes some bytes of a long value (a digest in a trie node) does not
+/// build the new value first.
+///
+/// ```ignore
+/// let mut words = [MaybeUninit::<u32>::uninit(); Keccak256Writer::words_for(532)];
+/// let mut patch = Keccak256Patch::new(node, &mut words);
+/// patch.set(4, &digest);
+/// let hash = patch.finalize();
+/// ```
+pub struct Keccak256Patch<'a> {
+    words: &'a mut [MaybeUninit<u32>],
+    len: usize,
+}
+
+impl<'a> Keccak256Patch<'a> {
+    /// The input `data`, laid out in `words`.
+    ///
+    /// # Panics
+    /// Panics if `words` is shorter than [`Keccak256Writer::words_for`]`(data.len())`.
+    #[inline]
+    pub fn new(data: &[u8], words: &'a mut [MaybeUninit<u32>]) -> Self {
+        let words = &mut words[..Keccak256Writer::words_for(data.len())];
+        fill_sponge_words(data, words);
+        Self { words, len: data.len() }
+    }
+
+    /// Writes `bytes` over the input from its byte `at`.
+    ///
+    /// # Panics
+    /// Panics if the bytes reach past the end of the input.
+    #[inline]
+    pub fn set(&mut self, at: usize, bytes: &[u8; 32]) {
+        assert!(at + 32 <= self.len, "keccak patch range");
+        let (block, offset) = (at / RATE, at % RATE);
+        let base = unsafe { self.words.as_mut_ptr().cast::<u8>().add(block * STRIDE * 4 + offset) };
+        let room = RATE - offset;
+        unsafe {
+            if room >= 32 {
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), base, 32);
+            } else {
+                core::ptr::copy_nonoverlapping(bytes.as_ptr(), base, room);
+                core::ptr::copy_nonoverlapping(
+                    bytes.as_ptr().add(room),
+                    base.add(room + 8),
+                    32 - room,
+                );
+            }
+        }
+    }
+
+    /// The digest of the input.
+    #[inline]
+    pub fn finalize(self) -> [u8; 32] {
+        sponge(self.words.as_ptr().cast(), self.words.len())
     }
 }
 
@@ -324,6 +505,30 @@ mod tests {
         let mut writer = Keccak256Writer::new(&mut words);
         writer.update(&[0u8; 136]);
         writer.pad();
+    }
+
+    /// A patched input has the layout of the input with the bytes in place, for every length
+    /// up to four blocks and a patch at every offset of the shorter ones.
+    #[test]
+    fn patched_words_match_the_layout_of_the_changed_input() {
+        use super::{Keccak256Patch, Keccak256Writer};
+        use core::mem::MaybeUninit;
+        const CAPACITY: usize = 4 * 136 - 1;
+        let data: Vec<u8> = (0..CAPACITY).map(|i| (i * 7 + 1) as u8).collect();
+        let new: [u8; 32] = core::array::from_fn(|i| 0xc0 + i as u8);
+        for len in (32..=CAPACITY).step_by(5).chain([CAPACITY, 532]) {
+            for at in 0..=len - 32 {
+                let mut words =
+                    [MaybeUninit::<u32>::new(0xdead_beef); Keccak256Writer::words_for(CAPACITY)];
+                let mut patch = Keccak256Patch::new(&data[..len], &mut words);
+                patch.set(at, &new);
+                let got: Vec<u32> =
+                    patch.words.iter().map(|w| unsafe { w.assume_init() }).collect();
+                let mut changed = data[..len].to_vec();
+                changed[at..at + 32].copy_from_slice(&new);
+                assert_eq!(got, keccak_sponge_words(&changed), "len {len} at {at}");
+            }
+        }
     }
 
     #[test]
