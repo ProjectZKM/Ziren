@@ -197,10 +197,10 @@ Ziren provides a CUDA-based GPU prover, which proves with much lower latency and
 #### Hardware Requirements
 
 - Processor: 4-core CPU or higher
-- System memory: 16 GB RAM or higher
+- System memory: well above 16 GB. On one RTX 5090 the server process reached 87 GB, and a Groth16 proof took another 52 GB in the client. The minimum has not been measured.
 - Graphics card: 24 GB VRAM or higher
 
-> The NVIDIA GPU must have a compute capability of at least 8.6. You can check yours in the [official NVIDIA documentation](https://developer.nvidia.com/cuda-gpus).
+> The published image is built for compute capability 12.0 (NVIDIA Blackwell, such as the GeForce RTX 50 series) and does not run on older GPUs. You can check yours in the [official NVIDIA documentation](https://developer.nvidia.com/cuda-gpus).
 
 #### Usage
 
@@ -213,16 +213,16 @@ The client sends each proving step over RPC to a GPU prover server. It either st
 
 ##### Starting the server in Docker (default)
 
-The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version: the server must come from the same release (see below). Because the container receives the private input stream, the image must also be pinned by its digest. For Ziren 2.1.0, the current release:
+The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version: the server must come from the same release (see below). Because the container receives the private input stream, the image must also be pinned by its digest. For Ziren 2.2.0, the current release:
 
 ```bash
-export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:5dac8a15ab1a4b04a74c31426148389a030fa6e483d665d6072c8326b65ae553
+export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:8f73d462ac1f77be753a823cbb96b1755f01859e2d0c9942113b8350a30c4930
 ```
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
-| `ZKM_GPU_IMAGE` | none | The image, as `repo:tag@sha256:<digest>`, with the tag of the SDK's version: `ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:5dac8a15ab1a4b04a74c31426148389a030fa6e483d665d6072c8326b65ae553` for Ziren 2.1.0. |
-| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.1.0` alone; for local development only. |
+| `ZKM_GPU_IMAGE` | none | The image, as `repo:tag@sha256:<digest>`, with the tag of the SDK's version: `ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:8f73d462ac1f77be753a823cbb96b1755f01859e2d0c9942113b8350a30c4930` for Ziren 2.2.0. |
+| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.2.0` alone; for local development only. |
 | `CUDA_VISIBLE_DEVICE_INDEX` | all GPUs | The one GPU the container uses (`--gpus device=<index>`). |
 | `CUDA_PORT` | `3000` | Host port the container's server is published on. Give each concurrent client its own port. |
 | `RUST_LOG` | `none` | Log level passed to the server. |
@@ -231,7 +231,7 @@ For example, to prove the Fibonacci example on GPU 0:
 
 ```bash
 export ZKM_PROVER=cuda
-export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.1.0@sha256:5dac8a15ab1a4b04a74c31426148389a030fa6e483d665d6072c8326b65ae553
+export ZKM_GPU_IMAGE=ghcr.io/projectzkm/ziren-gpu:v2.2.0@sha256:8f73d462ac1f77be753a823cbb96b1755f01859e2d0c9942113b8350a30c4930
 export CUDA_VISIBLE_DEVICE_INDEX=0
 cd examples/fibonacci/host && cargo run --release
 ```
