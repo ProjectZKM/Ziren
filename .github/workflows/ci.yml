@@ -70,17 +70,11 @@ jobs:
   test:
     name: Cargo Test
     runs-on: self-hosted-cpu
-    # A CPU proof at the production fence peaks near 77 GB on a 126 GB runner
-    # shared with other jobs, so tests prove at a quarter of the fence, two at a
-    # time; production-size shards are left to the GPU gates.
+    timeout-minutes: 480
     env:
-      RUST_TEST_THREADS: "2"
-      ELEMENT_THRESHOLD: "115000000"
       # `actions/checkout` deletes `target/`, so the cache lives outside the
-      # checkout. Both self-hosted jobs share it and one RUSTFLAGS, since a second
-      # value invalidates the first's artifacts.
+      # checkout. Both self-hosted jobs share it.
       CARGO_TARGET_DIR: /data/actions-runner/cache/ziren-target
-      RUSTFLAGS: "-C target-cpu=native"
     # This job runs contributor `build.rs` and test code as native code on a
     # persistent self-hosted runner holding the zkm toolchain and its own runner
     # credentials, and `pull_request` fires for forks. Fork PRs still get the two
@@ -94,41 +88,7 @@ jobs:
       # circuits write multi-GB temporaries. The job's temp directory is on
       # the data disk and is emptied after every job.
       - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: export PATH=~/.cargo/bin:$PATH
-      - run: |
-          source ~/.zkm-toolchain/env
-          # A nextest pass replaced this loop and was measured slower: at the
-          # RUST_TEST_THREADS this runner can afford, per-test process spawn costs
-          # more than cross-binary scheduling saves (815s for the loop against
-          # 1053s, same 636 tests). It also skips doctests. Keep the loop.
-          #
-          # The loop does not stop at the first failing package, so one failure
-          # cannot hide the rest: each rc is recorded and the step fails at the
-          # end with every failing package named.
-          FAILED=""
-          for pkg in zkm-core-executor zkm-cuda zkm-curves zkm-derive zkm-primitives \
-            zkm-prover zkm-recursion-circuit zkm-recursion-compiler \
-            zkm-recursion-core zkm-recursion-gnark-ffi zkm-pcs zkm-zkvm zkm-lib; do
-              cargo test -r -p $pkg || FAILED="$FAILED $pkg"
-          done
-          if [ -n "$FAILED" ]; then
-            echo "::error title=Failing packages::$FAILED"
-            exit 1
-          fi
-        env:
-          RUSTFLAGS: "-C target-cpu=native"
-      - name: Verifier malformed-input guards, default AND `ark` features
-        # `zkm-verifier` is absent from the pass above. Its `ark` loaders sit
-        # behind an optional feature, so a default run builds 9 of the 12
-        # malformed-input tests and none of the three `ark_converter` ones.
-        # Filtered to `malformed_input` because the crate's other tests need
-        # prover artifacts this job does not build.
+      - name: Tests
         run: |
           source ~/.zkm-toolchain/env
-          cargo test -r -p zkm-verifier malformed_input
-          cargo test -r -p zkm-verifier --features ark malformed_input
-        env:
-          RUSTFLAGS: "-C target-cpu=native"
-      - name: Query-count tests
-        run: |
-          cargo test -r -p zkm-pcs query_counts --lib
+          .github/tests.sh unit-base unit-prover

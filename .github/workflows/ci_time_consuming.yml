@@ -66,122 +66,30 @@ jobs:
 
   test:
     name: Cargo Test
-    runs-on: self-hosted-cpu
-    # See ci.yml: tests prove at a quarter of the area fence, two at a time.
-    env:
-      RUST_TEST_THREADS: "2"
-      ELEMENT_THRESHOLD: "115000000"
-      # The same cache and the same flags as ci.yml's self-hosted job, so the
-      # two share artifacts instead of rebuilding the workspace for each other.
-      CARGO_TARGET_DIR: /data/actions-runner/cache/ziren-target
-      RUSTFLAGS: "-C target-cpu=native"
-      # The gnark provers let the Go heap grow well past its live data. Measured
-      # on a 124-core host, a Plonk case alone peaks at ~130 GB, and at ~97 GB
-      # with this soft limit, in the same wall time.
-      GOMEMLIMIT: "60GiB"
-      GOGC: "50"
-    steps:
-      - uses: actions/checkout@v5
-      # The runner's root filesystem is small and nearly full; the gnark
-      # circuits write multi-GB temporaries. The job's temp directory is on
-      # the data disk and is emptied after every job.
-      - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: export PATH=~/.cargo/bin:$PATH
-      - run: |
-          source ~/.zkm-toolchain/env
-          # core-machine at 3 test threads, not the job's 2. Its cases prove at a
-          # quarter of the area fence (~26 GB each), so three fit in ~78 GB of the
-          # runner's 123 GB, while the sdk and e2e cases below peak near 77-102 GB
-          # alone and stay at 2. Worth ~12 min of a 38 min segment.
-          #
-          # Self-checking: a sampler records the lowest MemAvailable seen, so the
-          # run says whether 3 was actually safe instead of leaving it to be
-          # discovered by an earlyoom kill.
-          ( while :; do awk '/MemAvailable/ {print $2}' /proc/meminfo; sleep 5; done > /tmp/memavail.txt ) &
-          SAMPLER=$!
-          RUST_TEST_THREADS=3 cargo test -r -p zkm-core-machine
-          kill $SAMPLER 2>/dev/null || true
-          echo "::notice title=core-machine memory::lowest MemAvailable $(sort -n /tmp/memavail.txt | head -1 | awk '{printf "%.1f", $1/1048576}') GB at 3 test threads"
-          # The gnark cases never return their R1CS and proving key, so the
-          # growth is cumulative and no thread count bounds it; GOMEMLIMIT cannot
-          # either, because the solver's witness is live. They run in the `snark`
-          # job, one process each, and the swapfile is what keeps this box alive.
-          cargo test -r -p zkm-sdk -- \
-            --skip tests::test_compress_to_groth16 \
-            --skip tests::test_e2e_prove_groth16 \
-            --skip tests::test_e2e_prove_plonk \
-            --skip tests::test_generate_dvsnark_r1cs_witness \
-            --skip tests::test_groth16_public_values
-          # The gnark cases keep their R1CS and proving key for the life of the
-          # process, so Groth16's footprint stays under Plonk's (~97 GB alone)
-          # when they share one: each runs in its own process, as in `snark`.
-          cargo test -r -p zkm-verifier -- --test-threads=1 \
-            --skip tests::test_verify_groth16 --skip tests::test_verify_plonk
-          cargo test -r -p zkm-verifier -- --exact tests::test_verify_groth16
-          cargo test -r -p zkm-verifier -- --exact tests::test_verify_plonk
-          # The recursion gates, all `#[ignore]`d for slowness and all
-          # load-bearing: compress and wrap cover core->compress->shrink->wrap,
-          # and the circuit gate is the only thing driving the gnark outer circuit
-          # and its jagged-eval closing identity. It needs Go on the runner. The
-          # Keccak case is the only one that changes a leaf's layer sub-proof. The
-          # two initial-memory cases forge a core proof over another memory image
-          # and check that the core verifier and compress reject it.
-          VERIFY_VK=false cargo test -r -p zkm-prover -- --ignored --test-threads=1 \
-            tests::e2e::test_e2e_compress_fibonacci \
-            tests::e2e::test_e2e_wrap_fibonacci \
-            tests::e2e::test_e2e_circuit_fibonacci \
-            tests::soundness::the_leaf_rejects_changed_keccak_shards \
-            tests::soundness::compress_rejects_a_proof_over_a_different_initial_memory \
-            tests::soundness::core_verify_rejects_a_proof_over_a_different_initial_memory
-
-  snark:
-    name: SNARK proofs
-    # Nightly, on main, on request, or on a push that can move the wrap vk --
-    # a schedule runs on the default branch only, so without that last clause a
-    # feature branch gets these proofs by manual dispatch alone, which is what let
-    # a moved wrap vk reach the published artifacts unnoticed.
-    # One process per case, which caps the peak at a single case's footprint.
+    # The SNARK proofs run nightly, on main, on request, or on a push that can move the
+    # wrap vk -- a schedule runs on the default branch only, so without that last clause a
+    # feature branch gets these proofs by manual dispatch alone, which is what let a moved
+    # wrap vk reach the published artifacts unnoticed.
     needs: changes
-    if: >-
-      !cancelled() && (
-        github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
-        || github.ref == 'refs/heads/main'
-        || needs.changes.outputs.vk_affecting == 'true'
-      )
+    if: ${{ !cancelled() }}
     runs-on: self-hosted-cpu
+    timeout-minutes: 720
     env:
-      RUST_TEST_THREADS: "2"
-      ELEMENT_THRESHOLD: "115000000"
+      # The same cache as ci.yml's self-hosted job.
       CARGO_TARGET_DIR: /data/actions-runner/cache/ziren-target
-      RUSTFLAGS: "-C target-cpu=native"
-      GOMEMLIMIT: "60GiB"
-      GOGC: "50"
+      SNARK: >-
+        ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        || github.ref == 'refs/heads/main'
+        || needs.changes.outputs.vk_affecting == 'true' }}
     steps:
       - uses: actions/checkout@v5
       # The runner's root filesystem is small and nearly full; the gnark
       # circuits write multi-GB temporaries. The job's temp directory is on
       # the data disk and is emptied after every job.
       - run: echo "TMPDIR=$RUNNER_TEMP" >> "$GITHUB_ENV"
-      - run: export PATH=~/.cargo/bin:$PATH
-      - run: |
+      - name: Tests
+        run: |
           source ~/.zkm-toolchain/env
-          for t in test_compress_to_groth16 test_e2e_prove_groth16 \
-                   test_e2e_prove_plonk test_generate_dvsnark_r1cs_witness \
-                   test_groth16_public_values; do
-            s=$(date +%s)
-            cargo test -r -p zkm-sdk -- --exact "tests::$t"
-            echo "::notice title=$t::$(( $(date +%s)-s ))s mem_avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)GB"
-          done
-          # The imm-wrap-vk path, in both verifier implementations: the only
-          # check that the committed IMM_GROTH16_VK_BYTES and PART_STARK_VK_BYTES
-          # match the published imm archive, since this mode hashes the vk with
-          # part_stark_vk and the standard suite stays green when they drift.
-          # ZKM_IMM_WRAP_VK is set by the test, never exported: exporting it makes
-          # zkm-build pass --features imm-wrap-vk to the plain `guests`
-          # workspace, which has no such feature, and the guest build fails.
-          for f in "" "--features ark"; do
-            s=$(date +%s)
-            cargo test -r -p zkm-verifier $f -- --ignored --exact \
-              tests::test_verify_groth16_imm_wrap_vk
-            echo "::notice title=imm_wrap_vk ${f:-default}::$(( $(date +%s)-s ))s mem_avail=$(awk '/MemAvailable/ {print int($2/1048576)}' /proc/meminfo)GB"
-          done
+          parts="core-machine sdk gates verifier-snark"
+          if [ "$SNARK" = true ]; then parts="snark-plonk snark-groth16 $parts"; fi
+          .github/tests.sh $parts
