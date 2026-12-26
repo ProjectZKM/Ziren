@@ -17,10 +17,11 @@ permissions:
   contents: read
 
 # One run per branch. Without this a superseded push queues behind the run it
-# replaces, on a runner that has one slot.
+# replaces, on a runner that has one slot. The nightly run replaces nothing: it
+# waits for a run in progress, which it used to cancel hours in.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
 
 env:
   CARGO_TERM_COLOR: always
