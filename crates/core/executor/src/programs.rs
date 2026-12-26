@@ -5,9 +5,9 @@ pub mod tests {
     use crate::{Instruction, Opcode, Program};
 
     use test_artifacts::{
-        FIBONACCI_ELF, HELLO_WORLD_ELF, KECCAK_SPONGE_ELF, KECCAK_WRITER_ELF, MAX_MEMORY_ELF,
-        MEM_ROUTINES_ELF, PANIC_ELF, SECP256R1_ADD_ELF, SECP256R1_DOUBLE_ELF, SHA3_CHAIN_ELF,
-        U256XU2048_MUL_ELF, UNCONSTRAINED_ELF,
+        FIBONACCI_ELF, HEAP_ELF, HELLO_WORLD_ELF, KECCAK_SPONGE_ELF, KECCAK_WRITER_ELF,
+        MAX_MEMORY_ELF, MEM_ROUTINES_ELF, PANIC_ELF, SECP256R1_ADD_ELF, SECP256R1_DOUBLE_ELF,
+        SHA3_CHAIN_ELF, U256XU2048_MUL_ELF, UNCONSTRAINED_ELF,
     };
 
     #[must_use]
@@ -58,6 +58,16 @@ pub mod tests {
     #[must_use]
     pub fn mem_routines_program() -> Program {
         Program::from(MEM_ROUTINES_ELF).unwrap()
+    }
+
+    /// Get the program that checks the guest's heap.
+    ///
+    /// # Panics
+    ///
+    /// This function will panic if the program fails to load.
+    #[must_use]
+    pub fn heap_program() -> Program {
+        Program::from(HEAP_ELF).unwrap()
     }
 
     /// Get the hello world program.

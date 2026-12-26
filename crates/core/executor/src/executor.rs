@@ -3821,9 +3821,9 @@ pub(crate) fn charge_instruction(acct: &mut ShardSplitAccumulator, instruction: 
 #[cfg(test)]
 mod tests {
     use crate::programs::tests::{
-        fibonacci_program, keccak_writer_program, max_memory_program, mem_routines_program,
-        panic_program, secp256r1_add_program, secp256r1_double_program, simple_memory_program,
-        simple_program, ssz_withdrawals_program, u256xu2048_mul_program,
+        fibonacci_program, heap_program, keccak_writer_program, max_memory_program,
+        mem_routines_program, panic_program, secp256r1_add_program, secp256r1_double_program,
+        simple_memory_program, simple_program, ssz_withdrawals_program, u256xu2048_mul_program,
     };
     use zkm_pcs::ZKMCoreOpts;
 
@@ -3972,6 +3972,13 @@ mod tests {
     #[test]
     fn test_keccak_writer_program_run() {
         let program = keccak_writer_program();
+        let mut runtime = Executor::new(program, ZKMCoreOpts::default());
+        runtime.run_very_fast().unwrap();
+    }
+
+    #[test]
+    fn test_heap_program_run() {
+        let program = heap_program();
         let mut runtime = Executor::new(program, ZKMCoreOpts::default());
         runtime.run_very_fast().unwrap();
     }

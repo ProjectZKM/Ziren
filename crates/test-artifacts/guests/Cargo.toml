@@ -47,6 +47,7 @@ members = [
     "unconstrained",
     "max_memory",
     "mem-routines",
+    "heap",
 ]
 resolver = "2"
 
