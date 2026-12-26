@@ -1,10 +1,11 @@
 // memset for the MIPS32 little-endian zkVM guest.
 //
-//   $4 = dst, $5 = byte, $6 = n; returns dst in $2.  Clobbers $1, $3, $7.
+//   $4 = dst, $5 = byte, $6 = n; returns dst in $2.  Clobbers $1, $3, $7, $8.
 //
 // Every instruction is a proved cycle, delay slots included.  A word-aligned
-// destination, the common case, takes 10 instructions per 32 bytes; a zero
-// fill skips building the fill word.  Below 16 bytes the fill is two or four
+// destination, the common case, takes 10 instructions per 32 bytes, and a
+// zero fill of 64 bytes or more one U256_SET call and two instructions; a
+// zero fill skips building the fill word.  Below 16 bytes the fill is two or four
 // unaligned word stores that may overlap, for every alignment; from 16 bytes
 // a destination that is not word-aligned takes one swr up to the first word
 // boundary.  No byte outside the range is written.
@@ -40,7 +41,27 @@ memset:
 	bnez	$1, .Lmemset_16
 	andi	$7, $6, 31
 	subu	$3, $6, $7
+	bnez	$5, .Lmemset_32
 	addu	$3, $4, $3
+	# a zero fill of 64 bytes or more sets each 32 bytes with one U256_SET
+	# call of the value 0 ($5), which leaves $2 holding the call's code; dst
+	# is kept in $8 and $1 is the last slot.  Inside an unconstrained block,
+	# where the call is refused, the words are stored one by one.
+	sltiu	$1, $6, 64
+	bnez	$1, .Lmemset_32
+	lui	$8, %hi(ZKM_UNCONSTRAINED)
+	lw	$8, %lo(ZKM_UNCONSTRAINED)($8)
+	bnez	$8, .Lmemset_32
+	addiu	$1, $3, -32
+	move	$8, $2
+	lui	$2, 0x0101
+	ori	$2, $2, 0x0042
+.Lmemset_z32:
+	syscall
+	bne	$4, $1, .Lmemset_z32
+	addiu	$4, $4, 32
+	b	.Lmemset_16
+	move	$2, $8
 .Lmemset_32:
 	sw	$5, 0($4)
 	sw	$5, 4($4)
