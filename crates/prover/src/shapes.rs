@@ -88,6 +88,14 @@ pub enum VkBuildError {
     IO(#[from] std::io::Error),
     #[error("Serialization error: {0}")]
     Bincode(#[from] bincode::Error),
+    /// `build_vk_map` panicked while generating one or more requested shapes.
+    /// Those shapes are silently absent from the written vk_map/vk_set -- a
+    /// `vk_map.bin` on disk and an `Ok` exit never implied every requested
+    /// shape actually made it in. Surface that explicitly instead of letting
+    /// the CLI's blanket `.unwrap()` only catch IO/serialization failures.
+    #[error("{missing} of {requested} requested shape(s) panicked during generation and are \
+             missing from the written vk map (indices: {panic_indices:?})")]
+    IncompleteShapes { requested: usize, missing: usize, panic_indices: Vec<usize> },
 }
 
 pub fn check_shapes<C: ZKMProverComponents>(
@@ -349,13 +357,22 @@ pub fn build_vk_map_to_file<C: ZKMProverComponents>(
     let selected = indices
         .or_else(|| range_start.and_then(|start| range_end.map(|end| (start..end).collect())));
 
-    let (vk_set, _, _) = build_vk_map::<C>(
+    let (vk_set, panic_indices, _) = build_vk_map::<C>(
         reduce_batch_size,
         dummy,
         num_compiler_workers,
         num_setup_workers,
         selected,
     );
+
+    if !panic_indices.is_empty() {
+        let missing = panic_indices.len();
+        return Err(VkBuildError::IncompleteShapes {
+            requested: vk_set.len() + missing,
+            missing,
+            panic_indices,
+        });
+    }
 
     let vk_map = vk_set.into_iter().enumerate().map(|(i, vk)| (vk, i)).collect::<BTreeMap<_, _>>();
 
