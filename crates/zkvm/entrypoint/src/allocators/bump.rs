@@ -4,13 +4,14 @@ use core::cell::UnsafeCell;
 
 /// Smallest size class, `2^MIN_CLASS_LOG` bytes: room for the free-list link.
 const MIN_CLASS_LOG: u32 = 3;
-/// Largest recycled size class, `2^MAX_CLASS_LOG` bytes; bigger blocks bump.
-const MAX_CLASS_LOG: u32 = 16;
+/// Largest recycled size class, `2^MAX_CLASS_LOG` bytes; bigger blocks bump. The
+/// larger it is, the more heap addresses rounding to a power of two can take.
+const MAX_CLASS_LOG: u32 = 21;
 /// The most a fresh class block is aligned to; a request asking for more bumps.
 const MAX_CLASS_ALIGN: usize = 4096;
 const CLASSES: usize = (MAX_CLASS_LOG - MIN_CLASS_LOG + 1) as usize;
 
-/// A heap allocator that bumps from left to right and recycles freed small
+/// A heap allocator that bumps from left to right and recycles freed
 /// blocks.
 ///
 /// Every block of at most `2^MAX_CLASS_LOG` bytes is rounded up to a power of

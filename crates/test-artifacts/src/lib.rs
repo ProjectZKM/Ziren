@@ -81,6 +81,8 @@ pub const MAX_MEMORY_ELF: &[u8] = include_elf!("max_memory");
 
 pub const MEM_ROUTINES_ELF: &[u8] = include_elf!("mem-routines-test");
 
+pub const HEAP_ELF: &[u8] = include_elf!("heap-test");
+
 /// The address of the data segment of [`zero_tail_elf`].
 pub const ZERO_TAIL_DATA: u32 = 0x1000_0000;
 /// The word the file of [`zero_tail_elf`] holds at [`ZERO_TAIL_DATA`].
