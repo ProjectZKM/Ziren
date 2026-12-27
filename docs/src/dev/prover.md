@@ -216,14 +216,14 @@ The client sends each proving step over RPC to a GPU prover server. It either st
 The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version: the server must come from the same release (see below). Because the container receives the private input stream, the client only accepts an image pinned by its digest. Pull the tag and take the digest from it; for Ziren 2.2.0, the current release:
 
 ```bash
-docker pull ghcr.io/projectzkm/ziren-gpu:v2.2.0
-export ZKM_GPU_IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/projectzkm/ziren-gpu:v2.2.0)
+docker pull ghcr.io/projectzkm/ziren-gpu:v2.2.1
+export ZKM_GPU_IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/projectzkm/ziren-gpu:v2.2.1)
 ```
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `ZKM_GPU_IMAGE` | none | The image, pinned by digest: `repo@sha256:<digest>` or `repo:tag@sha256:<digest>`. Take it from the tag of the SDK's version, as above. |
-| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.2.0` alone; for local development only. |
+| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.2.1` alone; for local development only. |
 | `CUDA_VISIBLE_DEVICE_INDEX` | all GPUs | The one GPU the container uses (`--gpus device=<index>`). |
 | `CUDA_PORT` | `3000` | Host port the container's server is published on. Give each concurrent client its own port. |
 | `RUST_LOG` | `none` | Log level passed to the server. |
