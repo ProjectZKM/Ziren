@@ -39,7 +39,7 @@ jobs:
       # script hands bindgen the include directory of whichever `rustc` comes
       # first, and the zkm toolchain's holds MIPS C headers.
       - run: |
-          curl --proto '=https' --tlsv1.2 -sSf https://raw.githubusercontent.com/ProjectZKM/toolchain/refs/heads/main/setup.sh | sh
+          .github/install-zkm-toolchain.sh
           bin=$(. ~/.zkm-toolchain/env && dirname "$(command -v mipsel-zkm-zkvm-elf-gcc)")
           rustup toolchain link zkm "$(dirname "$bin")"
           echo "ZKM_TOOLCHAIN_BIN=$bin" >> "$GITHUB_ENV"
