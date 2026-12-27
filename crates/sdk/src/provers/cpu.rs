@@ -200,7 +200,7 @@ impl Prover<DefaultProverComponents> for CpuProver {
             let store_dir: PathBuf = std::env::var("DVSNARK_DIR")
                 .map(PathBuf::from)
                 .unwrap_or_else(|_| PathBuf::new())
-                .join(format!("dvsnark_artifacts_{}", env!("CARGO_PKG_VERSION")));
+                .join(format!("dvsnark_artifacts_{}", ZKM_CIRCUIT_VERSION.trim_start_matches('v')));
             fs::create_dir_all(&store_dir)
                 .expect("failed to create dvsnark artifacts store directory");
 

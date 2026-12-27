@@ -42,12 +42,15 @@ use serde::{Deserialize, Serialize};
 use thiserror::Error;
 use zkm_curves::CurveError;
 
-/// The global version for all components of Ziren.
+/// The version of what verifying a Ziren proof depends on: the core and recursion machines and
+/// the Groth16 and PLONK circuits.
 ///
-/// This string should be updated whenever any step in verifying a Ziren proof changes, including
-/// core, recursion, and plonk-bn254. This string is used to download Ziren artifacts and the gnark
-/// docker image.
-pub const ZKM_CIRCUIT_VERSION: &str = concat!("v", env!("CARGO_PKG_VERSION"));
+/// It names the circuit artifacts to download and the gnark docker image, and every proof carries
+/// it. It is the release without its third number, so the releases of one minor version share
+/// their artifacts and verify each other's proofs. A release that changes a step of verifying a
+/// proof therefore takes a new minor version.
+pub const ZKM_CIRCUIT_VERSION: &str =
+    concat!("v", env!("CARGO_PKG_VERSION_MAJOR"), ".", env!("CARGO_PKG_VERSION_MINOR"), ".0");
 
 // Re-export the `ZKMReduceProof` struct from zkm_core_machine.
 //
