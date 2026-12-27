@@ -246,7 +246,7 @@ export CUDA_RUN_DOCKER=false
 export CUDA_ENDPOINT=http://<host>:<port>/twirp/   # default: http://localhost:3000/twirp/
 ```
 
-The client then starts nothing; `CUDA_VISIBLE_DEVICE_INDEX`, `CUDA_PORT` and `ZKM_GPU_IMAGE` are ignored, and which GPUs are used is the server's configuration. The endpoint must end in `/twirp/`.
+The client then starts nothing; `CUDA_VISIBLE_DEVICE_INDEX`, `CUDA_PORT` and `ZKM_GPU_IMAGE` are ignored, and which GPUs are used is the server's configuration. The endpoint must end in `/twirp/`, and may be `https://` for a server behind a TLS proxy: the server itself speaks plain HTTP, and the client sends it the program and its private input.
 
 With either kind of server, `setup()` derives the verifying key on the client from the ELF and refuses a server whose keys are not that program's, so the key a proof is checked against never comes from the server.
 

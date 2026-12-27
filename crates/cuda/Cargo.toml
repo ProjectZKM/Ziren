@@ -17,6 +17,9 @@ serde = { workspace = true, features = ["derive"] }
 tokio = { version = "^1.44.2", features = ["full"] }
 tracing = { workspace = true }
 twirp = { package = "twirp-rs", version = "0.13.0-succinct" }
+# The client's reqwest, named here for its TLS: twirp-rs builds it without, and then
+# an `https://` endpoint fails.
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls"] }
 ctrlc = "3.4.4"
 
 [build-dependencies]
