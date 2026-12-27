@@ -407,7 +407,7 @@ impl<'a> Keccak256Rehash<'a> {
     /// Panics if the bytes reach past the end of the input.
     #[inline]
     pub fn set(&mut self, at: usize, bytes: &[u8; 32]) {
-        assert!(at + 32 <= self.len, "keccak patch range");
+        assert!(at <= self.len && self.len - at >= 32, "the 32 bytes reach past the input");
         let (block, offset) = (at / RATE, at % RATE);
         let base = unsafe { self.words.as_mut_ptr().cast::<u8>().add(block * STRIDE * 4 + offset) };
         let room = RATE - offset;
@@ -529,6 +529,19 @@ mod tests {
                 assert_eq!(got, keccak_sponge_words(&changed), "len {len} at {at}");
             }
         }
+    }
+
+    /// An offset so large that `at + 32` wraps is refused by the range check, not by the
+    /// overflow check of a debug build.
+    #[test]
+    #[should_panic(expected = "reach past the input")]
+    fn a_rehash_offset_that_wraps_is_refused() {
+        use super::{Keccak256Rehash, Keccak256Writer};
+        use core::mem::MaybeUninit;
+        let data = [0u8; 64];
+        let mut words = [MaybeUninit::<u32>::uninit(); Keccak256Writer::words_for(64)];
+        let mut rehash = Keccak256Rehash::new(&data, &mut words);
+        rehash.set(usize::MAX - 15, &[0; 32]);
     }
 
     #[test]
