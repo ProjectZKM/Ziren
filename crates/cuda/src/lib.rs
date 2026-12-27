@@ -741,6 +741,28 @@ mod tests {
         assert!(format!("{err}").contains("prove_core"), "the operation is named: {err}");
     }
 
+    /// A client without TLS refuses the scheme before it opens a connection; the listener
+    /// then gets the byte of the connection made after the call.
+    #[test]
+    fn an_https_endpoint_is_connected_to() {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        let endpoint = format!("https://{address}/twirp/");
+        let connected = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut first = [0u8; 1];
+            std::io::Read::read_exact(&mut stream, &mut first).unwrap();
+            first[0]
+        });
+
+        let prover = ZKMCudaProver::connect_without_waiting(&endpoint).expect("the client builds");
+        assert!(prover.setup(&[]).is_err(), "the listener speaks no TLS");
+        if let Ok(mut other) = std::net::TcpStream::connect(address) {
+            let _ = std::io::Write::write_all(&mut other, &[0]);
+        }
+        assert_eq!(connected.join().unwrap(), 0x16, "the client opens with a TLS handshake");
+    }
+
     /// An unpinned image is refused unless the insecure choice is made
     /// explicitly.  The container receives the private witness input, and a tag
     /// is resolved fresh from the registry on every run.
