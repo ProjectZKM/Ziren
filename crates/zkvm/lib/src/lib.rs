@@ -2,6 +2,8 @@
 //!
 //! Documentation for these syscalls can be found in the zkVM entrypoint
 //! `zkm_zkvm::syscalls` module.
+#![cfg_attr(target_os = "zkvm", feature(asm_experimental_arch))]
+
 pub mod bls12381;
 pub mod bn254;
 #[cfg(feature = "ecdsa")]
