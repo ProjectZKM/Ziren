@@ -2,7 +2,7 @@
 //! three pieces, and compares the digest with that of `keccak256` and with that of
 //! tiny-keccak, which computes the permutation in software.
 //!
-//! `Keccak256Patch` gets the input with 32 of its bytes changed and puts them back.
+//! `Keccak256Rehash` gets the input with 32 of its bytes changed and puts them back.
 //!
 //! The words the writer gets are not zero before, and the pieces start at every alignment.
 #![no_std]
@@ -11,7 +11,7 @@ zkm_zkvm::entrypoint!(main);
 
 use core::mem::MaybeUninit;
 use tiny_keccak::{Hasher, Keccak};
-use zkm_zkvm::lib::keccak256::{keccak256, Keccak256Patch, Keccak256Writer};
+use zkm_zkvm::lib::keccak256::{keccak256, Keccak256Rehash, Keccak256Writer};
 
 /// The most input bytes that four blocks take.
 const CAPACITY: usize = 4 * 136 - 1;
@@ -49,9 +49,9 @@ pub fn main() {
             let start = len % 4;
             old[start + at..][..32].fill(0xee);
             let mut words = [MaybeUninit::new(u32::MAX); Keccak256Writer::words_for(CAPACITY)];
-            let mut patch = Keccak256Patch::new(&old[start..][..len], &mut words);
-            patch.set(at, input[at..at + 32].try_into().unwrap());
-            assert!(patch.finalize() == expected, "Keccak256Patch, len {len} at {at}");
+            let mut rehash = Keccak256Rehash::new(&old[start..][..len], &mut words);
+            rehash.set(at, input[at..at + 32].try_into().unwrap());
+            assert!(rehash.finalize() == expected, "Keccak256Rehash, len {len} at {at}");
         }
     }
 }

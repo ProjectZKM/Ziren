@@ -380,16 +380,16 @@ const U256_SET: u32 = 0x01_01_00_42;
 ///
 /// ```ignore
 /// let mut words = [MaybeUninit::<u32>::uninit(); Keccak256Writer::words_for(532)];
-/// let mut patch = Keccak256Patch::new(node, &mut words);
-/// patch.set(4, &digest);
-/// let hash = patch.finalize();
+/// let mut rehash = Keccak256Rehash::new(node, &mut words);
+/// rehash.set(4, &digest);
+/// let hash = rehash.finalize();
 /// ```
-pub struct Keccak256Patch<'a> {
+pub struct Keccak256Rehash<'a> {
     words: &'a mut [MaybeUninit<u32>],
     len: usize,
 }
 
-impl<'a> Keccak256Patch<'a> {
+impl<'a> Keccak256Rehash<'a> {
     /// The input `data`, laid out in `words`.
     ///
     /// # Panics
@@ -507,11 +507,11 @@ mod tests {
         writer.pad();
     }
 
-    /// A patched input has the layout of the input with the bytes in place, for every length
-    /// up to four blocks and a patch at every offset of the shorter ones.
+    /// An input with 32 bytes written over it has the layout of the changed input, for every
+    /// length up to four blocks and every offset of the shorter ones.
     #[test]
-    fn patched_words_match_the_layout_of_the_changed_input() {
-        use super::{Keccak256Patch, Keccak256Writer};
+    fn rehash_words_match_the_layout_of_the_changed_input() {
+        use super::{Keccak256Rehash, Keccak256Writer};
         use core::mem::MaybeUninit;
         const CAPACITY: usize = 4 * 136 - 1;
         let data: Vec<u8> = (0..CAPACITY).map(|i| (i * 7 + 1) as u8).collect();
@@ -520,10 +520,10 @@ mod tests {
             for at in 0..=len - 32 {
                 let mut words =
                     [MaybeUninit::<u32>::new(0xdead_beef); Keccak256Writer::words_for(CAPACITY)];
-                let mut patch = Keccak256Patch::new(&data[..len], &mut words);
-                patch.set(at, &new);
+                let mut rehash = Keccak256Rehash::new(&data[..len], &mut words);
+                rehash.set(at, &new);
                 let got: Vec<u32> =
-                    patch.words.iter().map(|w| unsafe { w.assume_init() }).collect();
+                    rehash.words.iter().map(|w| unsafe { w.assume_init() }).collect();
                 let mut changed = data[..len].to_vec();
                 changed[at..at + 32].copy_from_slice(&new);
                 assert_eq!(got, keccak_sponge_words(&changed), "len {len} at {at}");
