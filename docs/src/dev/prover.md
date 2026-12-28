@@ -124,7 +124,7 @@ client.prove(&pk, stdin).shrink_with::<CompactShrink<Blake3Suite>>().run().unwra
 
 The proof records the id of its strategy and carries its own shrink key, which a verifier does not trust. `client.verify` and `zkm_verifier::ShrinkVerifier` check the proof against the key pinned for the build: every compact shrink of a compressed proof runs one program, whose key under each hash is checked in next to the recursion key root (`crates/verifier/bn254-vk/compact_shrink_vk_*.bin`). The keys change with the recursion programs; `cargo run -p zkm-prover --bin write_compact_shrink_vks --release` writes them again, and a test of `zkm-prover` holds them equal to the keys the build derives.
 
-A caller that already holds a compressed proof shrinks it with `Prover::shrink_with::<T>`. The GPU server proves the Keccak-256 shrink on the device and the other hashes on its host; the proving network does not produce the mode. The mock prover returns the strategy's empty proof, which only its own `verify` accepts.
+A caller that already holds a compressed proof shrinks it with `Prover::shrink_with::<T>`. The GPU server proves the Keccak-256 shrink on the device and the other hashes on its host; the [network prover](#network-prover) produces the mode in one request. The mock prover returns the strategy's empty proof, which only its own `verify` accepts.
 
 ### Zero-Knowledge Compressed Proof
 
@@ -282,7 +282,7 @@ RUSTFLAGS="-C target-cpu=native -C target-feature=+avx512f" cargo run --release
 
 ## Network Prover
 
-The ZKM Proof Network proves programs remotely. The SDK's network prover (the `network` feature of `zkm-sdk`) sends it the ELF and the input, waits for the proof, and returns it to verify locally. The network makes **compressed** proofs only: core, Groth16 and PLONK requests and `compress_to_groth16()` are refused with `INVALID_ARGUMENT`.
+The ZKM Proof Network proves programs remotely. The SDK's network prover (the `network` feature of `zkm-sdk`) sends it the ELF and the input, waits for the proof, and returns it to verify locally. The network makes **compressed** proofs and their **compact shrinks**: core, Groth16 and PLONK requests and `compress_to_groth16()` are refused with `INVALID_ARGUMENT`.
 > A network proof passes through several stages (queuing, proving), and each stage may take a different amount of time.
 
 ### Requirements
@@ -290,7 +290,7 @@ The ZKM Proof Network proves programs remotely. The SDK's network prover (the `n
 - Your API key, set in `ZIREN_API_KEY`. Each proof is charged to the key's account by the guest's cycle count; a proof that fails after it started is refunded.
 - **SDK dependency**: add `zkm-sdk` with the `network` feature to your `Cargo.toml`:
 ```toml
-zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.1.0", features = ["network"] }
+zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.2.1", features = ["network"] }
 ```
 
 Limits: the ELF can be up to 24 MiB, the input up to 64 MiB, and the guest up to 3·10⁹ cycles.
@@ -332,3 +332,14 @@ fn main() {
     client.verify(&proof, &vk).unwrap();
 }
 ```
+
+For a compact [shrink proof](#shrink-proof), name its strategy instead of calling `.compressed()`:
+
+```rust
+use zkm_sdk::{CompactShrink, Keccak256Suite};
+
+let proof = client.prove(&pk, stdin).shrink_with::<CompactShrink<Keccak256Suite>>().run().unwrap();
+client.verify(&proof, &vk).unwrap();
+```
+
+The network shrinks under `Keccak256Suite` on the GPU, in seconds. `Sha256Suite` and `Blake3Suite` run on its CPU and can take several minutes.

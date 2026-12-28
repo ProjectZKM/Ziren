@@ -175,7 +175,7 @@ The same hosts can prove remotely, without a local prover, through the SDK's [ne
 1. In your own project, add `zkm-sdk` with the `network` feature:
 
    ```toml
-   zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.1.0", features = ["network"] }
+   zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.2.1", features = ["network"] }
    ```
 
 2. Set the network prover and your API key:
@@ -208,7 +208,7 @@ The same hosts can prove remotely, without a local prover, through the SDK's [ne
 
 Things to know:
 
-- **Compressed proofs only.** The network refuses core, Groth16 and PLONK requests and `compress_to_groth16()`, so `groth16_bn254` and `plonk_bn254` fail with `INVALID_ARGUMENT`.
+- **Compressed proofs and their compact shrinks.** For a shrink, call `.shrink_with::<CompactShrink<Keccak256Suite>>()` instead of `.compressed()` (see [network prover](./prover.md#network-prover)). The network refuses core, Groth16 and PLONK requests and `compress_to_groth16()`, so `groth16_bn254` and `plonk_bn254` fail with `INVALID_ARGUMENT`.
 - **Charged per proof.** Each proof is charged to the API key's account when it starts, by the guest's cycle count. A proof that fails after it started is refunded.
 - **Limits.** The ELF can be up to 24 MiB, the input up to 64 MiB, and the guest up to 3·10⁹ cycles. Run the `execute` binary first to check the cycle count.
 - **Keep the key out of your code and repository.** The SDK reads it from `ZIREN_API_KEY` and sends it only to `ENDPOINT`.
