@@ -140,6 +140,23 @@ impl BitRows {
         }
     }
 
+    /// Set every row from `fill`, which writes row `r` into a zeroed buffer of `raw` bits: the
+    /// table [`Self::set_row`] builds a row at a time, the 64 rows of a word filled together
+    /// and the words side by side.  The table must be all zero before.
+    pub fn fill_rows(&mut self, raw: usize, fill: impl Fn(usize, &mut [u8]) + Sync) {
+        assert!(raw <= self.width, "a row fits its table");
+        self.words.par_chunks_mut(self.width).enumerate().for_each(|(block, words)| {
+            let mut row = vec![0u8; raw];
+            for lane in 0..64 {
+                row.fill(0);
+                fill(64 * block + lane, &mut row);
+                for (word, &bit) in words.iter_mut().zip(&row) {
+                    *word |= u64::from(bit) << lane;
+                }
+            }
+        });
+    }
+
     /// The table.
     #[must_use]
     pub fn into_table(self) -> Table<F> {
@@ -434,5 +451,37 @@ mod tests {
             by_value.into_table().packed_bits().map(|m| m.values.clone()),
             by_bit.into_table().packed_bits().map(|m| m.values.clone())
         );
+    }
+
+    #[test]
+    fn rows_filled_side_by_side_are_the_rows_set_in_turn() {
+        let (raw, log_height) = (97, 9);
+        // A row's bits from its index alone, so the two fills need no shared state.
+        let bit = |r: usize, c: usize| {
+            let x = (r as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ (c as u64) << 29;
+            ((x ^ x >> 31).wrapping_mul(0xbf58_476d_1ce4_e5b9) >> 40) as u8 & 1
+        };
+        let mut in_turn = BitRows::padded(raw, log_height);
+        for r in 0..1 << log_height {
+            let row: Vec<u8> = (0..raw).map(|c| bit(r, c)).collect();
+            in_turn.set_row(r, &row);
+        }
+        let mut together = BitRows::padded(raw, log_height);
+        together.fill_rows(raw, |r, row| {
+            assert!(row.iter().all(|&b| b == 0), "a row's buffer starts zeroed");
+            // Every other row leaves its upper half untouched.
+            let filled = if r % 2 == 0 { raw } else { raw / 2 };
+            for (c, slot) in row.iter_mut().enumerate().take(filled) {
+                *slot = bit(r, c);
+            }
+        });
+        let mut halved = BitRows::padded(raw, log_height);
+        for r in 0..1 << log_height {
+            let filled = if r % 2 == 0 { raw } else { raw / 2 };
+            let row: Vec<u8> = (0..filled).map(|c| bit(r, c)).collect();
+            halved.set_row(r, &row);
+        }
+        assert_ne!(in_turn.words, halved.words);
+        assert_eq!(together.words, halved.words);
     }
 }

@@ -104,17 +104,14 @@ impl MulAir {
     pub fn main_table(&self, requests: &[(u32, u32)]) -> Table<F> {
         assert!(requests.len() <= 1 << self.log_height, "the table holds every request");
         let mut rows = BitRows::padded(NUM_MUL_COLS, self.log_height);
-        let mut row = vec![0u8; NUM_MUL_COLS];
-        for r in 0..1usize << self.log_height {
-            row.fill(0);
-            let cols: &mut MulRow<u8> = row.as_mut_slice().borrow_mut();
+        rows.fill_rows(NUM_MUL_COLS, |r, row| {
+            let cols: &mut MulRow<u8> = row.borrow_mut();
             let (a, b) = requests.get(r).copied().unwrap_or((0, 0));
             cols.is_real = u8::from(r < requests.len());
             cols.a = bits_le::<KB_BITS>(u64::from(a));
             cols.b = bits_le::<KB_BITS>(u64::from(b));
             fill_lookup_mul_mod(a, b, &mut cols.product);
-            rows.set_row(r, &row);
-        }
+        });
         rows.into_table()
     }
 }

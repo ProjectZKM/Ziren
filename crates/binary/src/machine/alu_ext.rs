@@ -242,9 +242,7 @@ impl ExtAluAir {
     pub fn main_table(&self, record: &ExecutionRecord<KoalaBear>) -> Table<F> {
         let width = self.kind.width();
         let mut rows = BitRows::padded(width, self.log_height);
-        let mut row = vec![0u8; width];
-        for r in 0..1usize << self.log_height {
-            row.fill(0);
+        rows.fill_rows(width, |r, row| {
             let (in1, in2, out, direct) = match self.event(record, r).zip(self.direct.get(r)) {
                 Some((event, &direct)) => {
                     (cell_of(&event.in1), cell_of(&event.in2), cell_of(&event.out), direct)
@@ -252,9 +250,8 @@ impl ExtAluAir {
                 None => ([0; EXT_DEGREE], [0; EXT_DEGREE], [0; EXT_DEGREE], true),
             };
             let mut requests = Vec::new();
-            fill_row(self.kind, in1, in2, out, direct, &mut row, &mut requests);
-            rows.set_row(r, &row);
-        }
+            fill_row(self.kind, in1, in2, out, direct, row, &mut requests);
+        });
         rows.into_table()
     }
 

@@ -41,7 +41,7 @@ use zkm_binary_recursion::tape::{kind_index, KbOp, Op, Operand, Tape, F as Fb};
 use zkm_binary_recursion::Traced;
 use zkm_binary_stark::config::MachineProof;
 use zkm_binary_stark::machine::public_values::PublicValuesAir;
-use zkm_binary_stark::machine::RecursionMachine;
+use zkm_binary_stark::machine::{RecursionMachine, StageBackend};
 use zkm_binary_stark::{use_protocol_of, BinarySchedule, TRANSCRIPT_DOMAIN};
 use zkm_core_executor::ZKMReduceProof;
 use zkm_pcs::{
@@ -348,6 +348,17 @@ pub fn prove_binary_stage_from_shrink(
     statement: &ShrinkStatement,
     stage: &BinaryStageVerifierData,
 ) -> Result<BinaryStageProof, String> {
+    prove_binary_stage_from_shrink_on(shrink_proof, statement, stage, &p3_multi_stark::HostProver)
+}
+
+/// [`prove_binary_stage_from_shrink`] on `backend`: the same proof, its commitment, zerocheck
+/// and bus where the backend computes them.
+pub fn prove_binary_stage_from_shrink_on(
+    shrink_proof: &ZKMReduceProof<KoalaBearBlake3>,
+    statement: &ShrinkStatement,
+    stage: &BinaryStageVerifierData,
+    backend: &dyn StageBackend,
+) -> Result<BinaryStageProof, String> {
     if statement.shrink_key_id != stage.shrink_key_id {
         return Err("shrink_key_id does not match BinaryStageVerifierData".into());
     }
@@ -380,7 +391,7 @@ pub fn prove_binary_stage_from_shrink(
     let t0 = Instant::now();
     let proof = stage
         .machine
-        .prove(&runtime.record)
+        .prove_on(&runtime.record, backend)
         .map_err(|e| format!("binary stage prove failed: {e:?}"))?;
     let prove_secs = t0.elapsed().as_secs_f64();
 

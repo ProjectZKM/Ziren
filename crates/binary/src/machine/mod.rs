@@ -30,9 +30,9 @@ use p3_matrix::dense::RowMajorMatrix;
 use p3_maybe_rayon::prelude::*;
 use p3_multi_stark::config::{MultiStarkConfig, PcsError, PcsProverError};
 use p3_multi_stark::{
-    prove_with_backend, setup, verify, ProverInstance, ProverInstances, ProvingError, ProvingKey,
-    ReprBackend, SubfieldBackend, VerificationError, VerifierInstance, VerifierInstances,
-    VerifyingKey,
+    prove_on, setup, verify, DeviceBackend, HostProver, ProverBackend, ProverInstance,
+    ProverInstances, ProvingError, ProvingKey, ReprBackend, SubfieldBackend, VerificationError,
+    VerifierInstance, VerifierInstances, VerifyingKey, ZerocheckDevice,
 };
 use p3_sumcheck::layout::Table;
 use p3_sumcheck::TableShape;
@@ -53,7 +53,32 @@ use self::public_values::{public_value, PublicValuesAir};
 use self::select::SelectAir;
 use crate::config::{MachineConfig, MachineConfigError, MachineProof};
 use crate::machine_builder::MachineBuilder;
-use crate::{challenger, BinaryBase, BinarySchedule, F};
+use crate::{challenger, BinaryBase, BinarySchedule, Challenger, F};
+
+/// Where the stage's proof is computed: the trace commitment, its opening and the bus trees
+/// through [`ProverBackend`], and the zerocheck's stages on the device the backend names, or
+/// on the host's kernels when it names none.  The tables are built on the host either way.
+pub trait StageBackend: ProverBackend<MachineConfig, RecursionAir> {
+    /// The device that takes the zerocheck's stages, or `None` for the host.
+    fn zerocheck_device(&self) -> Option<&dyn ZerocheckDevice<F, F>>;
+
+    /// A fresh transcript for a proof on this backend, its proof-of-work witnesses searched
+    /// where the backend searches them.
+    fn challenger(&self) -> Challenger;
+
+    /// Makes the backend's device the calling thread's, before the thread proves on it.
+    fn bind(&self) {}
+}
+
+impl StageBackend for HostProver {
+    fn zerocheck_device(&self) -> Option<&dyn ZerocheckDevice<F, F>> {
+        None
+    }
+
+    fn challenger(&self) -> Challenger {
+        challenger()
+    }
+}
 
 /// The leaf classes: the least log height of each table, by name, for a
 /// leaf of each class.  A leaf takes the first class whose every floor is at
@@ -672,6 +697,18 @@ impl RecursionMachine {
 
     /// Prove `record`, an execution of the machine's program.
     pub fn prove(&self, record: &ExecutionRecord<KoalaBear>) -> Result<MachineProof, MachineError> {
+        self.prove_on(record, &HostProver)
+    }
+
+    /// [`Self::prove`] on `backend`: the same transcript and the same proof.
+    ///
+    /// # Errors
+    /// As [`Self::prove`].
+    pub fn prove_on(
+        &self,
+        record: &ExecutionRecord<KoalaBear>,
+        backend: &dyn StageBackend,
+    ) -> Result<MachineProof, MachineError> {
         let pk = self.pk.as_ref().ok_or(MachineError::NoProvingKey)?;
         let started = std::time::Instant::now();
         let (written, requests): (Vec<Cell>, Vec<(u32, u32)>) = join(
@@ -703,22 +740,42 @@ impl RecursionMachine {
                 })
                 .collect(),
         );
-        let proof = if p3_binary_field::poly_basis::HAS_HARDWARE_CLMUL {
-            prove_with_backend::<_, _, ReprBackend<BinaryField2, Ghash128, true>>(
+        backend.bind();
+        let proof = if let Some(device) = backend.zerocheck_device() {
+            prove_on::<_, _, DeviceBackend<F, F>, _>(
                 &self.config,
                 instances,
                 0,
-                &mut challenger(),
+                &mut backend.challenger(),
+                &DeviceBackend(device),
+                backend,
+            )
+        } else if p3_binary_field::poly_basis::HAS_HARDWARE_CLMUL {
+            prove_on::<_, _, ReprBackend<BinaryField2, Ghash128, true>, _>(
+                &self.config,
+                instances,
+                0,
+                &mut backend.challenger(),
+                &ReprBackend::default(),
+                backend,
             )
         } else {
-            prove_with_backend::<_, _, SubfieldBackend<BinaryField2>>(
+            prove_on::<_, _, SubfieldBackend<BinaryField2>, _>(
                 &self.config,
                 instances,
                 0,
-                &mut challenger(),
+                &mut backend.challenger(),
+                &SubfieldBackend::default(),
+                backend,
             )
         };
         proof.map_err(MachineError::Prove)
+    }
+
+    /// The configuration the machine proves under.
+    #[must_use]
+    pub const fn config(&self) -> &MachineConfig {
+        &self.config
     }
 
     /// The shapes of the machine's main and preprocessed tables, which fix
