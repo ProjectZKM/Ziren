@@ -202,28 +202,46 @@ pub fn prove_edited(
     challenge: impl Fn(usize, &CoreGlobalChallenge) -> CoreGlobalChallenge,
     rounds_per_proof: usize,
 ) -> MachineProof<KoalaBearPoseidon2> {
-    use zkm_pcs::air::MachineAir;
-
-    let (pk, _) = prover.setup(program);
     let mut records =
         crate::utils::shard_records::<KoalaBearPoseidon2, _>(prover, program, stdin, opts).unwrap();
-    let mut raw: Vec<RawTraces> = records
-        .iter()
-        .map(|record| {
-            prover
-                .machine()
-                .shard_chips(record)
-                .map(|chip| {
-                    let trace = chip
-                        .generate_trace(record, &mut zkm_core_executor::ExecutionRecord::default())
-                        .unwrap();
-                    (chip.name(), trace)
-                })
-                .collect()
-        })
-        .collect();
+    let mut raw: Vec<RawTraces> = records.iter().map(|record| raw_traces(prover, record)).collect();
     edit(&mut raw, &mut records);
+    prove_raw(prover, program, raw, &records, challenge, rounds_per_proof)
+}
 
+/// The traces of the chips the honest prover puts in the shard of `record`.
+#[cfg(test)]
+pub fn raw_traces(
+    prover: &zkm_pcs::CpuProver<KoalaBearPoseidon2, MipsAir<KoalaBear>>,
+    record: &zkm_core_executor::ExecutionRecord,
+) -> RawTraces {
+    use zkm_pcs::air::MachineAir;
+
+    prover
+        .machine()
+        .shard_chips(record)
+        .map(|chip| {
+            let trace = chip
+                .generate_trace(record, &mut zkm_core_executor::ExecutionRecord::default())
+                .unwrap();
+            (chip.name(), trace)
+        })
+        .collect()
+}
+
+/// A core proof under the key of `program` whose shards hold the tables `raw`
+/// and the public values of `records`. The global proofs are made as
+/// [`prove_edited`] makes them.
+#[cfg(test)]
+pub fn prove_raw(
+    prover: &zkm_pcs::CpuProver<KoalaBearPoseidon2, MipsAir<KoalaBear>>,
+    program: &Program,
+    raw: Vec<RawTraces>,
+    records: &[zkm_core_executor::ExecutionRecord],
+    challenge: impl Fn(usize, &CoreGlobalChallenge) -> CoreGlobalChallenge,
+    rounds_per_proof: usize,
+) -> MachineProof<KoalaBearPoseidon2> {
+    let (pk, _) = prover.setup(program);
     let cube = zkm_pcs::shard_level::verifier::JaggedShardVerifier::production_default()
         .max_log_row_count as u32;
     let traces: Vec<zkm_pcs::Traces<KoalaBear>> = raw

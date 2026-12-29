@@ -1,13 +1,17 @@
 //! Core proofs a prover forged, each rejected by the honest verifier: shard
 //! proofs whose heights, sizes or openings are edited after proving, a proof
-//! checked under another program's key, and global rounds opened under
-//! another challenge or committed in the main round.
+//! checked under another program's key, a first shard that leaves the program
+//! image out, and global rounds opened under another challenge or committed in
+//! the main round.
 
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 
 use p3_field::PrimeCharacteristicRing;
 use p3_koala_bear::KoalaBear;
-use zkm_core_executor::{Program, ZKMContext};
+use p3_matrix::dense::RowMajorMatrix;
+use zkm_core_executor::{
+    syscalls::SyscallCode, ExecutionRecord, Instruction, Opcode, Program, ZKMContext,
+};
 use zkm_pcs::{
     koala_bear_poseidon2::KoalaBearPoseidon2, shard_level::shard_proof::EvaluationProof, CpuProver,
     MachineProof, MachineProver, MachineVerificationError, ShardProof, StarkGenericConfig,
@@ -18,9 +22,10 @@ use crate::{
     io::ZKMStdin,
     mips::MipsAir,
     programs::tests::{fibonacci_program, sha3_chain_program, simple_program},
+    u256_word::NUM_U256_ADD_SUB_COLS,
     utils::{
-        fibonacci_stdin, multi_shard_opts, prove_edited, prove_with_context, rejection,
-        shard_records, verify_core_proof, CoreGlobalChallenge,
+        fibonacci_stdin, multi_shard_opts, prove_edited, prove_raw, prove_with_context, raw_traces,
+        rejection, shard_records, verify_core_proof, CoreGlobalChallenge, RawTraces,
     },
 };
 
@@ -308,6 +313,94 @@ fn the_first_shard_holds_the_image_table() {
     rejection_of(false, "image table of no rows", |proof| {
         proof.shard_proofs[0].jagged_shard_proof.chip_heights.insert("MemoryProgram".into(), 0);
     });
+}
+
+/// A program that commits the word its image holds at `IMAGE_WORD.0` as the
+/// first word of its public digest.
+fn image_word_program() -> Program {
+    let set = |register, value| Instruction::new(Opcode::ADD, register, 0, value, false, true);
+    let syscall = Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false);
+    let instructions = vec![
+        Instruction::new(Opcode::LW, 5, 0, IMAGE_WORD.0, false, true),
+        set(4, 0),
+        set(2, SyscallCode::COMMIT as u32),
+        syscall,
+        set(4, 0),
+        set(2, SyscallCode::HALT as u32),
+        syscall,
+    ];
+    let mut program = Program::new(instructions, 0x1000, 0x1000);
+    program.image.insert(IMAGE_WORD.0, IMAGE_WORD.1);
+    program
+}
+
+const IMAGE_WORD: (u32, u32) = (0x2_0000, 0xC0FF_EE11);
+
+/// The records of [`image_word_program`] run from a memory without its image,
+/// as shards `first_shard` onwards of a proof under the program's own key.
+fn records_without_image(
+    prover: &CpuProver<SC, MipsAir<KoalaBear>>,
+    program: &Program,
+    first_shard: u32,
+) -> Vec<ExecutionRecord> {
+    let mut without_image = program.clone();
+    without_image.image.clear();
+    let mut records =
+        shard_records::<SC, _>(prover, &without_image, &ZKMStdin::new(), ZKMCoreOpts::default())
+            .unwrap();
+    for record in &mut records {
+        assert_eq!(record.public_values.committed_value_digest[0], 0);
+        record.program = Arc::new(program.clone());
+        record.public_values.shard += first_shard - 1;
+    }
+    records
+}
+
+/// Only the first shard sends the program image, through its MemoryProgram
+/// table. A prover that puts a shard without any preprocessed table first, and
+/// the execution from the second shard on, would load no image: the program
+/// would read zero for all its static data. The verifier rejects the first
+/// shard for the tables it lacks.
+#[test]
+fn a_first_shard_without_the_preprocessed_tables_is_rejected() {
+    let (prover, program) = (prover(), image_word_program());
+    let honest = prove(&program, &ZKMStdin::new());
+    verify_core_proof(&program, &honest).unwrap();
+
+    let mut empty = ExecutionRecord::new(Arc::new(program.clone()));
+    empty.public_values.shard = 1;
+    empty.public_values.start_pc = program.pc_start;
+    empty.public_values.next_pc = program.pc_start;
+    empty.public_values.start_next_pc = program.pc_start + 4;
+    empty.public_values.next_next_pc = program.pc_start + 4;
+    let zero_rows = RowMajorMatrix::new(
+        vec![KoalaBear::ZERO; 32 * NUM_U256_ADD_SUB_COLS],
+        NUM_U256_ADD_SUB_COLS,
+    );
+
+    let mut records = records_without_image(&prover, &program, 2);
+    let mut raw = vec![RawTraces::from([("U256AddSub".to_string(), zero_rows)])];
+    raw.extend(records.iter().map(|record| raw_traces(&prover, record)));
+    records.insert(0, empty);
+    let forged = prove_raw(&prover, &program, raw, &records, |_, global| global.clone(), 1);
+
+    let error = verify_core_proof(&program, &forged).expect_err("the program image was left out");
+    let reason = rejection(&error);
+    assert!(reason.contains("shard chip names or widths do not match the machine"), "{reason}");
+}
+
+/// The execution without the image is rejected when it holds the first shard,
+/// whose MemoryProgram table sends the image.
+#[test]
+fn an_execution_without_the_image_is_rejected() {
+    let (prover, program) = (prover(), image_word_program());
+    let records = records_without_image(&prover, &program, 1);
+    let raw = records.iter().map(|record| raw_traces(&prover, record)).collect();
+    let proof = prove_raw(&prover, &program, raw, &records, |_, global| global.clone(), 1);
+    assert!(matches!(
+        verify_core_proof(&program, &proof),
+        Err(MachineVerificationError::NonZeroCumulativeSum(..))
+    ));
 }
 
 /// A proof of one program does not verify under the key of another, whose
