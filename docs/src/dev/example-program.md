@@ -175,7 +175,7 @@ The same hosts can prove remotely, without a local prover, through the SDK's [ne
 1. In your own project, add `zkm-sdk` with the `network` feature:
 
    ```toml
-   zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.2.1", features = ["network"] }
+   zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.2.2", features = ["network"] }
    ```
 
 2. Set the network prover and your API key:
