@@ -235,6 +235,14 @@ impl JaggedShardVerifier {
             });
         }
 
+        // Both lists are in chip name order. Check the entire preprocessed
+        // subset before processing any rounds, even when the subset is empty.
+        let shard_prep = chips.iter().filter_map(|chip| {
+            let width = p3_air::BaseAir::<Val<SC>>::preprocessed_width(*chip);
+            (width > 0).then(|| (chip.name(), width))
+        });
+        check_preprocessed_chips(prep_chip_dims, shard_prep)?;
+
         for (chip, opening) in chips.iter().zip(proof.opened_values.chips.iter()) {
             let expected_main = <A as p3_air::BaseAir<Val<SC>>>::width(&chip.air);
             if opening.main.local.len() != expected_main {
@@ -1024,10 +1032,8 @@ where
             })?,
     };
 
-    let n_prep = chips
-        .iter()
-        .filter(|c| <_ as p3_air::BaseAir<Val<SC>>>::preprocessed_width(**c) > 0)
-        .count();
+    // The machine determines whether the preprocessed round is required.
+    let n_prep = prep_chip_dims.len();
     let combined_packing = &bundle.packing;
     let log_stack = bundle.commit.log_stacking_height as usize;
     let cube = 1usize << shared_eval_point.len();
@@ -2661,6 +2667,20 @@ where
     ))
 }
 
+/// The shard must cover exactly the preprocessed columns committed at setup.
+/// Machines without preprocessed columns have two empty lists.
+fn check_preprocessed_chips(
+    expected: &[(String, usize)],
+    actual: impl Iterator<Item = (String, usize)>,
+) -> Result<(), JaggedShardVerifyError> {
+    if !actual.eq(expected.iter().cloned()) {
+        return Err(JaggedShardVerifyError::JaggedPcs(
+            "preprocessed round: shard chip names or widths do not match the machine".into(),
+        ));
+    }
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -2671,6 +2691,33 @@ mod tests {
     use crate::{InnerChallenge, InnerChallenger, InnerVal};
     use p3_field::TwoAdicField;
     use rand::{Rng, SeedableRng};
+
+    #[test]
+    fn preprocessed_chips_accept_exact_and_empty_machine_layouts() {
+        let dims = [("Alpha".to_string(), 2), ("Beta".to_string(), 4)];
+        check_preprocessed_chips(&dims, dims.iter().cloned()).unwrap();
+        check_preprocessed_chips(&[], core::iter::empty()).unwrap();
+    }
+
+    #[test]
+    fn preprocessed_chips_must_match_the_machine_layout() {
+        let dims = [("Alpha".to_string(), 2), ("Beta".to_string(), 4)];
+        for shard in [
+            vec![],
+            vec![("Alpha", 2)],
+            vec![("Alpha", 2), ("Other", 4)],
+            vec![("Alpha", 2), ("Beta", 5)],
+            vec![("Beta", 4), ("Alpha", 2)],
+            vec![("Alpha", 2), ("Beta", 4), ("Other", 1)],
+        ] {
+            let actual = shard.into_iter().map(|(name, width)| (name.to_string(), width));
+            assert!(matches!(
+                check_preprocessed_chips(&dims, actual),
+                Err(JaggedShardVerifyError::JaggedPcs(_))
+            ));
+        }
+        assert!(check_preprocessed_chips(&[], dims.into_iter()).is_err());
+    }
 
     #[test]
     fn verifier_constructs_with_defaults() {
