@@ -83,4 +83,5 @@ jobs:
       - name: Tests
         run: |
           source ~/.zkm-toolchain/env
-          .github/tests.sh unit-base unit-prover
+          # `exec`: a cancelled run signals this shell alone, and the script stops its jobs on it.
+          exec .github/tests.sh unit-base unit-prover

@@ -172,10 +172,10 @@ RUST_LOG=info cargo run --release --bin groth16_bn254
 
 The same hosts can prove remotely, without a local prover, through the SDK's [network prover](./prover.md#network-prover).
 
-1. In your own project, add `zkm-sdk` with the `network` feature:
+1. In your own project, add `zkm-sdk` with the `network` feature, with the tag of the latest [release](https://github.com/ProjectZKM/Ziren/releases) for `vX.Y.Z`:
 
    ```toml
-   zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.2.1", features = ["network"] }
+   zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "vX.Y.Z", features = ["network"] }
    ```
 
 2. Set the network prover and your API key:

@@ -92,4 +92,5 @@ jobs:
           source ~/.zkm-toolchain/env
           parts="core-machine sdk gates verifier-snark"
           if [ "$SNARK" = true ]; then parts="snark-plonk snark-groth16 $parts"; fi
-          .github/tests.sh $parts
+          # `exec`: a cancelled run signals this shell alone, and the script stops its jobs on it.
+          exec .github/tests.sh $parts

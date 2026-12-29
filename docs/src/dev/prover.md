@@ -6,7 +6,7 @@ The `zkm_sdk` crate provides the tools for proof generation. Its `ProverClient` 
 - generate proofs with `prove()`;
 - verify proofs with `verify()`.
 
-When generating Groth16 or PLONK proofs, the `ProverClient` downloads the circuit artifacts of the current release (the proving key from the trusted setup, the verifying key and the Solidity verifier) on first use with `try_install_circuit_artifacts()`, and caches them in `~/.zkm/circuits/{groth16,plonk}/<version>` (for example `v2.2.0`). The version is the release without its third number: the releases 2.2.x share one set of artifacts and verify each other's proofs. An installed directory is used only when its verifying key is byte for byte the key in the source tree ([`crates/verifier/bn254-vk`](https://github.com/ProjectZKM/Ziren/tree/main/crates/verifier/bn254-vk)); any other key is refused.
+When generating Groth16 or PLONK proofs, the `ProverClient` downloads the circuit artifacts of the current release (the proving key from the trusted setup, the verifying key and the Solidity verifier) on first use with `try_install_circuit_artifacts()`, and caches them in `~/.zkm/circuits/{groth16,plonk}/<version>`. The version is the release without its third number: releases that differ only in the third number share one set of artifacts and verify each other's proofs. An installed directory is used only when its verifying key is byte for byte the key in the source tree ([`crates/verifier/bn254-vk`](https://github.com/ProjectZKM/Ziren/tree/main/crates/verifier/bn254-vk)); any other key is refused.
 
 ## Example: [Fibonacci](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci/host/src/main.rs)
 
@@ -213,17 +213,18 @@ The client sends each proving step over RPC to a GPU prover server. It either st
 
 ##### Starting the server in Docker (default)
 
-The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version: the server must come from the same release (see below). Because the container receives the private input stream, the client only accepts an image pinned by its digest. Pull the tag and take the digest from it; for Ziren 2.2.0, the current release:
+The client pulls the image, runs it with `docker run --rm --gpus <devices> -p <port>:3000`, waits for it to come up and removes the container when the program exits or is interrupted. The images are published on the GitHub Container Registry as [`ghcr.io/projectzkm/ziren-gpu`](https://github.com/orgs/ProjectZKM/packages/container/package/ziren-gpu), which lists each tag with its digest. Use the image tagged with the SDK's version: the server must come from the same release (see below). Because the container receives the private input stream, the client only accepts an image pinned by its digest. Pull the tag and take the digest from it:
 
 ```bash
-docker pull ghcr.io/projectzkm/ziren-gpu:v2.2.1
-export ZKM_GPU_IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/projectzkm/ziren-gpu:v2.2.1)
+ZIREN_VERSION=vX.Y.Z  # the release your SDK comes from
+docker pull ghcr.io/projectzkm/ziren-gpu:$ZIREN_VERSION
+export ZKM_GPU_IMAGE=$(docker inspect --format '{{index .RepoDigests 0}}' ghcr.io/projectzkm/ziren-gpu:$ZIREN_VERSION)
 ```
 
 | Variable | Default | Meaning |
 |----------|---------|---------|
 | `ZKM_GPU_IMAGE` | none | The image, pinned by digest: `repo@sha256:<digest>` or `repo:tag@sha256:<digest>`. Take it from the tag of the SDK's version, as above. |
-| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest, such as `:v2.2.1` alone; for local development only. |
+| `ZKM_ALLOW_MUTABLE_GPU_IMAGE` | unset | `1` accepts a tag without a digest; for local development only. |
 | `CUDA_VISIBLE_DEVICE_INDEX` | all GPUs | The one GPU the container uses (`--gpus device=<index>`). |
 | `CUDA_PORT` | `3000` | Host port the container's server is published on. Give each concurrent client its own port. |
 | `RUST_LOG` | `none` | Log level passed to the server. |
@@ -288,9 +289,9 @@ The ZKM Proof Network proves programs remotely. The SDK's network prover (the `n
 ### Requirements
 
 - Your API key, set in `ZIREN_API_KEY`. Each proof is charged to the key's account by the guest's cycle count; a proof that fails after it started is refunded.
-- **SDK dependency**: add `zkm-sdk` with the `network` feature to your `Cargo.toml`:
+- **SDK dependency**: add `zkm-sdk` with the `network` feature to your `Cargo.toml`, with the tag of the latest [release](https://github.com/ProjectZKM/Ziren/releases) for `vX.Y.Z`:
 ```toml
-zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "v2.2.1", features = ["network"] }
+zkm-sdk = { git = "https://github.com/ProjectZKM/Ziren", tag = "vX.Y.Z", features = ["network"] }
 ```
 
 Limits: the ELF can be up to 24 MiB, the input up to 64 MiB, and the guest up to 3·10⁹ cycles.
