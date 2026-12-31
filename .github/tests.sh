@@ -84,6 +84,12 @@ gates() {
         tests::soundness::the_leaf_rejects_changed_keccak_shards \
         tests::soundness::compress_rejects_a_proof_over_a_different_initial_memory \
         tests::soundness::core_verify_rejects_a_proof_over_a_different_initial_memory
+    # A zk compressed proof through the wrap verifier, which no other part builds, and
+    # through compact shrink, which admits its keys.
+    VERIFY_VK=false run cargo test -r -p zkm-prover --features zk -- --ignored --test-threads=1 \
+        compress::zk::tests::test_e2e_zk_compress_verifies_in_the_circuit
+    run cargo test -r -p zkm-prover --features zk -- --ignored --test-threads=1 \
+        compress::zk::tests::test_e2e_compact_shrink_of_zk_compress
 }
 
 # The gnark verifier cases, each in a process of its own.

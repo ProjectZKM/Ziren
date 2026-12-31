@@ -695,6 +695,26 @@ where
         &proof_opened_values,
     );
     assert_eq!(main_heights.len(), layout.membership().len());
+    crate::shard_proof_variable_lift::bind_main_heights_to_preprocessed::<C>(
+        builder,
+        &{
+            let mut names: Vec<String> = chips
+                .iter()
+                .filter(|c| {
+                    p3_air::BaseAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::preprocessed_width(
+                        *c,
+                    ) > 0
+                })
+                .map(MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name)
+                .collect();
+            names.sort();
+            names
+        },
+        &rounds_witness.preprocessed_row_counts,
+        &chip_names,
+        &main_heights,
+        <SC as crate::hash::FieldHasherVariable<C>>::jagged_hash_bind_in_circuit(),
+    );
     let round_chips: Vec<Vec<(String, Felt<C::F>)>> = layout
         .rounds()
         .into_iter()

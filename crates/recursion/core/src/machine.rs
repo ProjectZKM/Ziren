@@ -327,7 +327,14 @@ pub mod tests {
     type A = RecursionAir<F, 3>;
 
     /// Runs the given program on machines that use the wide and skinny Poseidon2 chips.
-    pub fn run_recursion_test_machines(mut program: RecursionProgram<F>) {
+    pub fn run_recursion_test_machines(program: RecursionProgram<F>) {
+        if let Err(e) = try_recursion_test_machines(program) {
+            panic!("Verification failed: {e}");
+        }
+    }
+
+    /// Proves `program` on the compress machine and verifies the proof.
+    pub fn try_recursion_test_machines(mut program: RecursionProgram<F>) -> Result<(), String> {
         if program.total_memory == 0 {
             program.total_memory = program.computed_total_memory();
         }
@@ -340,10 +347,9 @@ pub mod tests {
 
         let machine = A::compress_machine(KoalaBearPoseidon2::default());
         let (pk, vk) = machine.setup(&program);
-        let result = run_test_machine(vec![runtime.record], machine, pk, vk);
-        if let Err(e) = result {
-            panic!("Verification failed: {e:?}");
-        }
+        run_test_machine(vec![runtime.record], machine, pk, vk)
+            .map(|_| ())
+            .map_err(|e| format!("{e:?}"))
     }
 
     fn test_instructions(instructions: Vec<Instruction<F>>) {

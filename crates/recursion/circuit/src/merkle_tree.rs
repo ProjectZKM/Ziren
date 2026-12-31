@@ -213,4 +213,78 @@ mod tests {
 
         run_test_recursion(builder.into_operations(), std::iter::empty());
     }
+
+    /// Whether the membership check of `value` under `root` runs, with the
+    /// index bits and the path read from the witness.
+    fn membership_runs(
+        bits: Vec<F>,
+        path: Vec<[F; DIGEST_SIZE]>,
+        value: [F; DIGEST_SIZE],
+        root: [F; DIGEST_SIZE],
+    ) -> bool {
+        let mut builder = Builder::<InnerConfig>::default();
+        let mut stream: Vec<crate::witness::WitnessBlock<InnerConfig>> = vec![];
+        let index = bits
+            .iter()
+            .map(|bit| {
+                stream.push((*bit).into());
+                C::read_bit(&mut builder)
+            })
+            .collect_vec();
+        let path = path
+            .iter()
+            .map(|digest| {
+                std::array::from_fn(|i| {
+                    stream.push(digest[i].into());
+                    C::read_felt(&mut builder)
+                })
+            })
+            .collect_vec();
+        let value: [Felt<_>; DIGEST_SIZE] = std::array::from_fn(|i| builder.constant(value[i]));
+        let root: [Felt<_>; DIGEST_SIZE] = std::array::from_fn(|i| builder.constant(root[i]));
+        verify::<InnerConfig, KoalaBearPoseidon2>(
+            &mut builder,
+            MerkleProofVariable { index, path },
+            value,
+            root,
+        );
+
+        let mut compiler = zkm_recursion_compiler::circuit::AsmCompiler::<InnerConfig>::default();
+        let program = std::sync::Arc::new(compiler.compile(builder.into_operations()));
+        let mut runtime = zkm_recursion_core::Runtime::<F, zkm_pcs::InnerChallenge, _>::new(
+            program,
+            KoalaBearPoseidon2::default().perm.clone(),
+        );
+        runtime.witness_stream.extend(stream);
+        runtime.run().is_ok()
+    }
+
+    /// A tree padded with zero leaves has two of them side by side. With an
+    /// index bit of one half and the sibling `-leaf`, both inputs of the first
+    /// hash are zero for any `leaf`, and the rest of an honest path of a zero
+    /// leaf leads to the root. The bit is rejected.
+    #[test]
+    fn an_index_bit_of_one_half_is_rejected() {
+        use p3_field::Field;
+
+        let mut leaves: Vec<[F; DIGEST_SIZE]> =
+            (1..=2).map(|k| std::array::from_fn(|i| F::from_usize(100 * k + i))).collect();
+        leaves.resize(8, [F::ZERO; DIGEST_SIZE]);
+        let (root, tree) = MerkleTree::<KoalaBear, HV>::commit(leaves);
+        let bits = |index: usize| -> Vec<F> {
+            (0..tree.height).map(|i| F::from_usize((index >> i) & 1)).collect()
+        };
+
+        let (leaf, proof) = MerkleTree::<KoalaBear, HV>::open(&tree, 1);
+        assert!(membership_runs(bits(1), proof.path, leaf, root));
+
+        let (zero, proof) = MerkleTree::<KoalaBear, HV>::open(&tree, 2);
+        assert_eq!((zero, proof.path[0]), ([F::ZERO; DIGEST_SIZE], [F::ZERO; DIGEST_SIZE]));
+        let forged: [F; DIGEST_SIZE] = std::array::from_fn(|i| F::from_usize(1000 + i));
+        let mut index = bits(2);
+        *index.last_mut().unwrap() = F::TWO.inverse();
+        let mut path = proof.path;
+        path[0] = forged.map(|x| -x);
+        assert!(!membership_runs(index, path, forged, root));
+    }
 }

@@ -316,11 +316,29 @@ pub fn verify_wrap_jagged_core_with<C, SC, A>(
 
     let chip_height_felts_pre: Vec<Felt<C::F>> = {
         let mut hs: Vec<Felt<C::F>> = rounds_witness.preprocessed_row_counts.clone();
-        hs.extend(crate::shard_proof_variable_lift::chip_height_felts_from_opened_degrees::<C>(
+        let main_hs = crate::shard_proof_variable_lift::chip_height_felts_from_opened_degrees::<C>(
             builder,
             &chip_names,
             &proof_opened_values,
-        ));
+        );
+        #[cfg(feature = "zk")]
+        let zk_real_heights: Option<&[usize]> = zk.map(|shape| shape.real_heights.as_slice());
+        #[cfg(not(feature = "zk"))]
+        let zk_real_heights: Option<&[usize]> = None;
+        crate::shard_proof_variable_lift::bind_shard_heights_to_preprocessed::<C>(
+            builder,
+            &{
+                let mut names: Vec<String> = machine.chips().iter().filter(|c| p3_air::BaseAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::preprocessed_width(*c) > 0).map(MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name).collect();
+                names.sort();
+                names
+            },
+            &rounds_witness.preprocessed_row_counts,
+            &chip_names,
+            &main_hs,
+            zk_real_heights,
+            <SC as crate::hash::FieldHasherVariable<C>>::jagged_hash_bind_in_circuit(),
+        );
+        hs.extend(main_hs);
         hs
     };
 

@@ -1040,6 +1040,8 @@ where
 
     let mut chip_infos: Vec<JaggedChipInfo> = Vec::new();
     let mut n_prep_infos = 0usize;
+    let mut prep_heights_by_name: alloc::collections::BTreeMap<String, usize> =
+        alloc::collections::BTreeMap::new();
 
     let push_padding = |infos: &mut Vec<JaggedChipInfo>, total: usize, pad: usize| {
         let k = SC::WHIR_PROFILE.block_rounding().pad_columns(total, log_stack, cube);
@@ -1080,6 +1082,7 @@ where
                 row_count: *height,
                 column_count: *width,
             });
+            prep_heights_by_name.insert(name.clone(), *height);
             prep_total += width.saturating_mul(*height);
         }
         prep_total_all = prep_total;
@@ -1269,6 +1272,29 @@ where
                     )));
                 }
             } else {
+                if let Some(&prep_h) = prep_heights_by_name.get(&info.name) {
+                    let main_rows = if crate::shard_level::zk::ring_has_random_rows::<SC>() {
+                        chips
+                            .iter()
+                            .position(|chip| chip.name() == info.name)
+                            .and_then(|k| opened_values.chips.get(k))
+                            .and_then(|opening| opening.quotient.get(1))
+                            .map(|bits| {
+                                bits.iter().fold(0usize, |acc, bit| {
+                                    (acc << 1) | usize::from(*bit == Challenge::<SC>::ONE)
+                                })
+                            })
+                    } else {
+                        Some(h)
+                    };
+                    if main_rows != Some(prep_h) {
+                        return Err(JaggedShardVerifyError::JaggedPcs(format!(
+                            "main round: chip {} holds {main_rows:?} rows ({h} committed), its \
+                             preprocessed table {prep_h}",
+                            info.name,
+                        )));
+                    }
+                }
                 info.row_count = h;
             }
             col_idx += info.column_count;

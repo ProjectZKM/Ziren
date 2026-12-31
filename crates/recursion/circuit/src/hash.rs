@@ -662,18 +662,35 @@ impl<C: CircuitConfig<F = KoalaBear, N = Bn254, Bit = Var<Bn254>>> FieldHasherVa
     fn chip_height_bits_dispatch(
         builder: &mut Builder<C>,
         chip_names: &[String],
-        _opened_values: &crate::chip_opened_values::JaggedShardOpenedValuesVariable<C>,
+        opened_values: &crate::chip_opened_values::JaggedShardOpenedValuesVariable<C>,
         chip_heights: &std::collections::BTreeMap<String, usize>,
         max_log_row_count: usize,
     ) -> Vec<(String, Vec<Felt<C::F>>)>
     where
         C: CircuitConfig<F = KoalaBear, EF = zkm_pcs::InnerChallenge>,
     {
-        crate::shard_proof_variable_lift::chip_height_bits_from_heights::<C>(
+        use p3_field::PrimeCharacteristicRing;
+        let baked = crate::shard_proof_variable_lift::chip_height_bits_from_heights::<C>(
             builder,
             chip_names,
             chip_heights,
             max_log_row_count,
-        )
+        );
+        // GHSA-2j5r: the geq/zerocheck consume the witnessed `opening.degree`, so
+        // bind it to the baked compile-time heights instead of leaving it free.
+        let opened = crate::shard_proof_variable_lift::chip_height_felts_from_opened_degrees::<C>(
+            builder,
+            chip_names,
+            opened_values,
+        );
+        for ((_name, bits), opened_felt) in baked.iter().zip(opened) {
+            let two: Felt<C::F> = builder.constant(C::F::TWO);
+            let mut acc: Felt<C::F> = builder.constant(C::F::ZERO);
+            for b in bits.iter() {
+                acc = builder.eval(acc * two + *b);
+            }
+            builder.assert_felt_eq(acc, opened_felt);
+        }
+        baked
     }
 }

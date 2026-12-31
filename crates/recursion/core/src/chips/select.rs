@@ -227,6 +227,7 @@ where
         let prep_local = prep.current_slice();
         let prep_local: &SelectPreprocessedCols<AB::Var> = (*prep_local).borrow();
 
+        builder.assert_bool(local.vals.bit);
         builder.receive_single(prep_local.addrs.bit, local.vals.bit, prep_local.is_real);
         builder.receive_single(prep_local.addrs.in1, local.vals.in1, prep_local.is_real);
         builder.receive_single(prep_local.addrs.in2, local.vals.in2, prep_local.is_real);
@@ -284,6 +285,40 @@ mod tests {
         let trace: RowMajorMatrix<F> =
             chip.generate_trace(&shard, &mut ExecutionRecord::default()).unwrap();
         println!("{:?}", trace.values)
+    }
+
+    /// A bit of one half makes both outputs the mean of the inputs, whichever
+    /// way they are ordered. The chip rejects it.
+    #[test]
+    fn a_select_bit_that_is_not_boolean_is_rejected() {
+        use p3_field::Field;
+        type F = KoalaBear;
+
+        let half = F::TWO.inverse();
+        let (in1, in2) = (F::from_u32(3), F::from_u32(5));
+        let mean = half * (in1 + in2);
+        let program = |bit: F, out1: F, out2: F| {
+            RecursionProgram::new(
+                crate::RawProgram::from_linear(vec![
+                    instr::mem_single(MemAccessKind::Write, 1, 0, bit),
+                    instr::mem_single(MemAccessKind::Write, 1, 3, in1),
+                    instr::mem_single(MemAccessKind::Write, 1, 4, in2),
+                    instr::select(1, 1, 0, 1, 2, 3, 4),
+                    instr::mem_single(MemAccessKind::Read, 1, 1, out1),
+                    instr::mem_single(MemAccessKind::Read, 1, 2, out2),
+                ]),
+                0,
+                Vec::new(),
+                None,
+            )
+        };
+        machine::tests::try_recursion_test_machines(program(F::ONE, in2, in1)).unwrap();
+
+        let forged = program(half, mean, mean);
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            machine::tests::try_recursion_test_machines(forged)
+        }));
+        assert!(!matches!(result, Ok(Ok(()))), "a select bit of one half was accepted");
     }
 
     #[test]

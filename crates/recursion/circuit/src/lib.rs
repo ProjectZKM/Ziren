@@ -295,7 +295,9 @@ impl CircuitConfig for InnerConfig {
     }
 
     fn read_bit(builder: &mut Builder<Self>) -> Self::Bit {
-        builder.hint_felt_v2()
+        let bit: Felt<_> = builder.hint_felt_v2();
+        builder.assert_felt_eq(bit * (bit - Self::F::ONE), Self::F::ZERO);
+        bit
     }
 
     fn read_felt(builder: &mut Builder<Self>) -> Felt<Self::F> {
@@ -435,7 +437,9 @@ impl CircuitConfig for WrapConfig {
     }
 
     fn read_bit(builder: &mut Builder<Self>) -> Self::Bit {
-        builder.hint_felt_v2()
+        let bit: Felt<_> = builder.hint_felt_v2();
+        builder.assert_felt_eq(bit * (bit - Self::F::ONE), Self::F::ZERO);
+        bit
     }
 
     fn read_felt(builder: &mut Builder<Self>) -> Felt<Self::F> {

@@ -320,6 +320,71 @@ where
     )
 }
 
+/// Holds every chip that has a preprocessed table to that table's height: a
+/// chip's main trace and its preprocessed trace are committed in different
+/// rounds, and each round binds only its own row counts.
+/// `preprocessed_names` are the machine's preprocessed chips in name order,
+/// one per entry of `preprocessed_row_counts`; `main_heights` are index-aligned
+/// with the sorted `chip_names`: the heights the degrees open, or on a zk shard,
+/// whose committed heights also hold zero and random rows, its real heights.
+/// Skipped on a configuration whose heights are constants of the circuit
+/// (`bind == false`).
+pub fn bind_main_heights_to_preprocessed<C: CircuitConfig>(
+    builder: &mut Builder<C>,
+    preprocessed_names: &[String],
+    preprocessed_row_counts: &[Felt<C::F>],
+    chip_names: &[String],
+    main_heights: &[Felt<C::F>],
+    bind: bool,
+) {
+    if !bind {
+        return;
+    }
+    assert_eq!(
+        preprocessed_names.len(),
+        preprocessed_row_counts.len(),
+        "one row count for each preprocessed chip of the machine"
+    );
+    let mut sorted: Vec<String> = chip_names.to_vec();
+    sorted.sort();
+    assert_eq!(sorted.len(), main_heights.len(), "one main height for each chip of the shard");
+    for (name, prep_rows) in preprocessed_names.iter().zip(preprocessed_row_counts) {
+        if let Ok(i) = sorted.binary_search(name) {
+            builder.assert_felt_eq(main_heights[i], *prep_rows);
+        }
+    }
+}
+
+/// Holds a shard's chips to their preprocessed tables
+/// ([`bind_main_heights_to_preprocessed`]) by the heights that count their
+/// rows: the heights their degrees open, or for a zk shard its real heights
+/// (`zk_real_heights`, in the order of the sorted `chip_names`), since the
+/// committed height of a zk chip also counts its zero and random rows.
+pub fn bind_shard_heights_to_preprocessed<C: CircuitConfig>(
+    builder: &mut Builder<C>,
+    preprocessed_names: &[String],
+    preprocessed_row_counts: &[Felt<C::F>],
+    chip_names: &[String],
+    main_heights: &[Felt<C::F>],
+    zk_real_heights: Option<&[usize]>,
+    bind: bool,
+) {
+    use p3_field::PrimeCharacteristicRing;
+
+    let real_heights: Option<Vec<Felt<C::F>>> = zk_real_heights.map(|heights| {
+        assert_eq!(heights.len(), chip_names.len(), "one real height a chip");
+        heights.iter().map(|&rows| builder.constant(C::F::from_usize(rows))).collect()
+    });
+    bind_main_heights_to_preprocessed::<C>(
+        builder,
+        preprocessed_names,
+        preprocessed_row_counts,
+        chip_names,
+        real_heights.as_deref().unwrap_or(main_heights),
+        bind,
+    );
+}
+
 /// Per-chip HEIGHT felts (`2^log_h`) derived from the WITNESSED per-chip
 /// `degree` (= host `quotient[0]`, the big-endian bit-decomposition of the
 /// chip height `2^log_h`).  Used by the jagged-bundle lift to reconstruct
@@ -369,6 +434,63 @@ mod tests {
     use zkm_recursion_compiler::config::InnerConfig;
 
     type C = InnerConfig;
+
+    /// A chip's main height is held to the height of its preprocessed table:
+    /// equal heights run and a taller main trace does not. The committed
+    /// height of a zk shard also counts its zero and random rows: held as a
+    /// plain shard it does not run, and held by its real height it does.
+    #[test]
+    fn a_main_height_is_held_to_the_preprocessed_height() {
+        use crate::chip_opened_values::{JaggedAirOpenedValues, JaggedChipOpenedValues};
+        use p3_field::PrimeCharacteristicRing;
+
+        let runs = |opened: usize, preprocessed: usize, real: Option<usize>| -> bool {
+            let mut builder = Builder::<C>::default();
+            let names = vec!["Select".to_owned()];
+            let degree = (0..21)
+                .rev()
+                .map(|i| builder.constant(InnerChallenge::from_bool((opened >> i) & 1 == 1)))
+                .collect();
+            let opened_values = crate::chip_opened_values::JaggedShardOpenedValuesVariable::<C> {
+                chips: vec![JaggedChipOpenedValues {
+                    preprocessed: JaggedAirOpenedValues { local: vec![] },
+                    main: JaggedAirOpenedValues { local: vec![] },
+                    local_cumulative_sum: builder.constant(InnerChallenge::ZERO),
+                    degree,
+                    keccak_layers: Default::default(),
+                }],
+            };
+            let main =
+                chip_height_felts_from_opened_degrees::<C>(&mut builder, &names, &opened_values);
+            let preprocessed = builder.constant(InnerVal::from_usize(preprocessed));
+            bind_shard_heights_to_preprocessed::<C>(
+                &mut builder,
+                &names,
+                &[preprocessed],
+                &names,
+                &main,
+                real.as_ref().map(core::slice::from_ref),
+                true,
+            );
+            let mut compiler = zkm_recursion_compiler::circuit::AsmCompiler::<C>::default();
+            let program = std::sync::Arc::new(compiler.compile(builder.into_operations()));
+            zkm_recursion_core::Runtime::<InnerVal, InnerChallenge, _>::new(
+                program,
+                zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2::default().perm.clone(),
+            )
+            .run()
+            .is_ok()
+        };
+
+        for rows in [32, 96, 1 << 18] {
+            assert!(runs(rows, rows, None));
+            assert!(!runs(rows + 32, rows, None));
+            let committed = zkm_pcs::shard_level::zk::committed_height(rows, 1);
+            assert!(!runs(committed, rows, None));
+            assert!(runs(committed, rows, Some(rows)));
+            assert!(!runs(committed, rows, Some(rows + 16)));
+        }
+    }
 
     /// Smoke test: stark-side LogUp-GKR proof lifts to recursion-
     /// circuit type with matching shape.

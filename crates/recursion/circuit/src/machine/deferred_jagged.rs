@@ -239,13 +239,22 @@ pub fn verify_deferred_jagged<C, SC, A>(
 
         let chip_height_felts_pre: Option<Vec<Felt<C::F>>> = Some({
             let mut hs: Vec<Felt<C::F>> = rounds_witness.preprocessed_row_counts.clone();
-            hs.extend(
-                crate::shard_proof_variable_lift::chip_height_felts_from_opened_degrees::<C>(
-                    builder,
-                    &chip_names,
-                    &proof_opened_values,
-                ),
+            let main_hs = crate::shard_proof_variable_lift::chip_height_felts_from_opened_degrees::<
+                C,
+            >(builder, &chip_names, &proof_opened_values);
+            crate::shard_proof_variable_lift::bind_main_heights_to_preprocessed::<C>(
+                builder,
+                &{
+                    let mut names: Vec<String> = machine.chips().iter().filter(|c| p3_air::BaseAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::preprocessed_width(*c) > 0).map(MachineAir::<<SC as zkm_pcs::StarkGenericConfig>::Val>::name).collect();
+                    names.sort();
+                    names
+                },
+                &rounds_witness.preprocessed_row_counts,
+                &chip_names,
+                &main_hs,
+                <SC as crate::hash::FieldHasherVariable<C>>::jagged_hash_bind_in_circuit(),
             );
+            hs.extend(main_hs);
             hs
         });
         let jagged_vk_pre = crate::shard_proof_variable_lift::build_verifying_key_variable::<C, SC>(

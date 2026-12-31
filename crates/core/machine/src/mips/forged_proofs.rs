@@ -19,6 +19,7 @@ use zkm_pcs::{
 };
 
 use crate::{
+    bytes::columns::NUM_BYTE_MULT_COLS,
     io::ZKMStdin,
     mips::MipsAir,
     programs::tests::{fibonacci_program, sha3_chain_program, simple_program},
@@ -524,4 +525,29 @@ fn a_global_chip_committed_in_the_main_round_is_rejected() {
     let prover = CpuProver::new(machine.with_global_round(Some(round)));
     let proof = prove_in_global_proofs(&prover, 1, |_, global| global.clone());
     assert!(verify_core_proof(&fibonacci_program(), &proof).is_err());
+}
+
+/// A chip's main trace and its preprocessed table are committed in different
+/// rounds, each bound to its own row counts. A Byte table of 32 rows more
+/// than its preprocessed table, which reads as zero on those rows, is
+/// rejected: such rows would receive lookups the table does not hold.
+#[test]
+fn a_table_taller_than_its_preprocessed_table_is_rejected() {
+    let prover = prover();
+    let forged = prove_edited(
+        &prover,
+        &fibonacci_program(),
+        &fibonacci_stdin(),
+        ZKMCoreOpts::default(),
+        |raw, _| {
+            let byte = raw[0].get_mut("Byte").expect("every shard holds the Byte table");
+            byte.values.extend(vec![KoalaBear::ZERO; 32 * NUM_BYTE_MULT_COLS]);
+        },
+        |_, global| global.clone(),
+        1,
+    );
+    let error = verify_core_proof(&fibonacci_program(), &forged)
+        .expect_err("a Byte table taller than its preprocessed table verified");
+    let reason = rejection(&error);
+    assert!(reason.contains("its preprocessed table"), "{reason}");
 }

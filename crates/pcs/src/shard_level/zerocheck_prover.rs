@@ -256,7 +256,7 @@ where
         };
         let prep_cells: Option<alloc::borrow::Cow<'_, [Val<SC>]>> =
             prep_trace.real_trace_ref().map(|pt| {
-                if zk_real.is_some() && pt.values.len() < main_height * prep_width {
+                if pt.values.len() < main_height * prep_width {
                     let mut cells = pt.values.to_vec();
                     cells.resize(main_height * prep_width, Val::<SC>::ZERO);
                     alloc::borrow::Cow::Owned(cells)
