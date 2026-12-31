@@ -111,6 +111,44 @@ That project's [README](../lean4/README.md) covers the theorem shape, the proof 
 how to build it on the GPU box, and how to read the open obligations. Builds never run on the
 dev host.
 
+## The manifest: which chips the proofs still cover
+
+The determinism proofs are kept in [ziren-formal](https://github.com/ProjectZKM/ziren-formal),
+which pins one Ziren commit. A proof says nothing about a chip whose constraints changed after
+that commit, so [`fv-manifest.json`](fv-manifest.json) records a fingerprint of what this
+extractor writes for every chip, and CI (`.github/workflows/fv.yml`) fails a pull request whose
+chips no longer match it.
+
+```bash
+cargo build --release -p zkm-picus
+python3 crates/fv/picus/scripts/fv_manifest.py --check          # what CI runs
+python3 crates/fv/picus/scripts/fv_manifest.py --update \
+    --reason "why the constraints changed" --formal-ref <issue or PR in ziren-formal>
+```
+
+| Field | Meaning |
+|---|---|
+| `baseline.ziren`, `baseline.ziren_formal` | The Ziren commit ziren-formal pins, and the ziren-formal commit whose proofs were checked against it. |
+| `extractor` | The `zkm-picus` runs the fingerprints come from: `--all`, then the chips extracted with other options. No snippet and no `--derive`, so only the AIR and the extractor decide the output. |
+| `prelude` | SHA-256 of the generated `ZirenDet/Basic.lean`. |
+| `chips.<Chip>.modules.<Module>` | SHA-256 of the module's `constraints` (witness structure, `constraints*`, `rel`, helper relations), of its `ports` (origins, `in_*`, `out_*`, `inputs`, `outputs`, `assumed`) and of its `statements` (each theorem up to `:=`); `theorems` lists them. |
+| `chips.<Chip>.picus` | SHA-256 of the chip's `.picus` program. |
+| `chips.<Chip>.fingerprint` | SHA-256 of the two entries above. |
+| `stale.<Chip>` | A chip that differs from what was proved: `proved_fingerprint` (its fingerprint at the baseline, `null` for a new chip) and `changes`, one entry per update with its `reason`, the `ziren_formal` reference and the commit the update was made on. |
+
+The text is hashed as generated. A renumbered variable changes the fingerprint, because the proofs
+name the variables; a proof body or a comment does not. Nothing depends on the checkout path.
+
+A chip that is not under `stale` has the fingerprint it had at `baseline.ziren`. `--update` keeps
+that true: it lists every chip it changes and needs a reason. `--check --against BASE` (the target
+branch's manifest, in CI) refuses a fingerprint that changed without a new `stale` entry. The list
+is cleared only by `--rebaseline --ziren REV --ziren-formal REV`, once ziren-formal has replayed
+its proofs at `REV` and pins it; the nightly job runs `--verify-baseline` on a checkout of the
+baseline and compares the pin with ziren-formal's `sources.json`.
+
+`scripts/test_fv_manifest.py` tests the script; with `--mutations` it edits three ALU chips in
+turn, rebuilds, and requires that the check names exactly the edited chip.
+
 ## Adding a chip
 
 1. Make sure `MipsAir::chips()` includes it and `name()` is stable.
@@ -119,3 +157,5 @@ dev host.
    then outputs); if a value the chip is responsible for is missing, annotate it as
    `#[picus(output)]`.
 4. If the AIR uses a new lookup kind, add its direction to `Emitter::handle_lookup`.
+5. Run `scripts/fv_manifest.py --update --reason "new chip"`: the chip is listed under `stale`
+   until ziren-formal proves it.

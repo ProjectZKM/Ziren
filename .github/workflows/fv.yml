@@ -1,0 +1,124 @@
+name: Formal verification manifest
+
+# The determinism proofs of the chips live in ProjectZKM/ziren-formal, which pins one Ziren
+# commit. `crates/fv/picus/fv-manifest.json` records a fingerprint of what `zkm-picus` extracts
+# from every chip here, so a change to a chip's constraints fails this workflow until the
+# manifest says, in the same pull request, that the proofs no longer cover it.
+on:
+  pull_request:
+    # Every workspace crate `zkm-picus` is built from; the `manifest` job fails when
+    # `cargo tree` names one that is missing here.
+    paths:
+      - 'crates/core/executor/**'
+      - 'crates/core/jit/**'
+      - 'crates/core/machine/**'
+      - 'crates/curves/**'
+      - 'crates/derive/**'
+      - 'crates/fv/picus/**'
+      - 'crates/pcs/**'
+      - 'crates/poly/**'
+      - 'crates/primitives/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/fv.yml'
+  # No path filter on main: whatever the list above misses is caught at the merge.
+  push:
+    branches:
+      - main
+  # The baseline is checked against ziren-formal nightly, not per pull request: it builds
+  # the extractor five more times and reads another repository.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+# Least privilege by default: nothing in this workflow writes to the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: '1'
+  MANIFEST: crates/fv/picus/fv-manifest.json
+
+jobs:
+  manifest:
+    name: Chip fingerprints
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          toolchain: nightly-2026-09-17
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fv-target" >> "$GITHUB_ENV"
+      - name: Tests of the manifest script
+        run: python3 crates/fv/picus/scripts/test_fv_manifest.py
+      - name: The path filter names every crate of the extractor
+        run: |
+          missing=0
+          for dir in $(cargo tree --locked -p zkm-picus -e normal,build --prefix none \
+                         | grep -o "($PWD/[^)]*)" | sort -u | sed "s|^($PWD/||; s|)\$||"); do
+            if ! grep -qF -- "- '$dir/**'" .github/workflows/fv.yml; then
+              echo "::error::zkm-picus depends on $dir, which .github/workflows/fv.yml does not watch"
+              missing=1
+            fi
+          done
+          exit $missing
+      - run: cargo build --locked --release -p zkm-picus
+      # The manifest of the target branch, to hold the change to the rules: a fingerprint
+      # changes only together with a `stale` entry that states why.
+      - name: Manifest of the target branch
+        if: github.event_name == 'pull_request'
+        run: |
+          git fetch --no-tags --depth=1 origin "${{ github.base_ref }}"
+          if git cat-file -e "FETCH_HEAD:$MANIFEST" 2>/dev/null; then
+            git show "FETCH_HEAD:$MANIFEST" > "$RUNNER_TEMP/base-manifest.json"
+            echo "AGAINST=--against $RUNNER_TEMP/base-manifest.json" >> "$GITHUB_ENV"
+          fi
+      - name: Extract every chip and compare with the manifest
+        run: >-
+          python3 crates/fv/picus/scripts/fv_manifest.py --check $AGAINST
+          --picus "$CARGO_TARGET_DIR/release/zkm-picus"
+
+  baseline:
+    # Is the manifest true of the commit ziren-formal proves? The Lean replay itself runs in
+    # ziren-formal: some chips need tens of GB and tens of minutes.
+    name: Baseline against ziren-formal
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          toolchain: nightly-2026-09-17
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fv-target" >> "$GITHUB_ENV"
+      - id: pins
+        run: |
+          echo "ziren=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["baseline"]["ziren"])' "$MANIFEST")" >> "$GITHUB_OUTPUT"
+          echo "formal=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["baseline"]["ziren_formal"])' "$MANIFEST")" >> "$GITHUB_OUTPUT"
+      - name: Ziren at the baseline
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.pins.outputs.ziren }}
+          path: .fv/pin
+      - name: ziren-formal
+        uses: actions/checkout@v5
+        with:
+          repository: ProjectZKM/ziren-formal
+          path: .fv/formal
+          fetch-depth: 0
+      - name: The baseline commit of ziren-formal is on its main branch
+        run: git -C .fv/formal merge-base --is-ancestor "${{ steps.pins.outputs.formal }}" HEAD
+      - name: The chips at the baseline have the fingerprints recorded as proved
+        run: |
+          (cd .fv/pin && cargo build --locked --release -p zkm-picus)
+          cp "$CARGO_TARGET_DIR/release/zkm-picus" "$RUNNER_TEMP/zkm-picus-pin"
+          python3 crates/fv/picus/scripts/fv_manifest.py --verify-baseline --repo .fv/pin \
+            --picus "$RUNNER_TEMP/zkm-picus-pin" --formal-sources .fv/formal/sources.json
+      - name: An edit to a chip changes that chip's fingerprint and no other
+        run: python3 crates/fv/picus/scripts/test_fv_manifest.py --mutations

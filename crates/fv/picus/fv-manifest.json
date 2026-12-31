@@ -1,0 +1,1889 @@
+{
+ "baseline": {
+  "ziren": "72bd054ca8af9a10e1ec6cf0308d4f8842c3b26e",
+  "ziren_formal": "2d13ef155dabd6b7e60883094225fdff1c1f78da"
+ },
+ "chips": {
+  "AddSub": {
+   "fingerprint": "15328531ba6d1dec04c74b03b5cede343261253e3286e3c76e7d0355bab6c2e8",
+   "modules": {
+    "AddSub__is_add": {
+     "constraints": "1526093224f24569a5b3b2c086f75dc56f5b69d9992741857fb8070479422d07",
+     "ports": "d478b8e3245dc3cdf8faf489984153f576e40e123bedec5c60bc304535db3438",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "AddSub__is_sub": {
+     "constraints": "cda896fbaa96b941dfdbe8799368d2100982340381fd909007d6cd3c62229863",
+     "ports": "d2199cbdf843386a0b57b244013e5cc5afdf3ee58839539acefb67891efca66b",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "68aa75d1c372fa895c9503d9ebe9ec9fd0893c889b38d2075cb96b0f79157e66",
+     "ports": "3b6ba42ddfbdeafeaaa9429e75fb32ce333623456009462a9009c1c20feaf8a5",
+     "statements": "b15dd781c6e07ba90be282455e0280e9a01cd2aba2403fa1a944862df735e4d7",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "ba42305a3933eb2bb945e58fc42a505ec98af2f63e2632ac361bd08ad96c37ce"
+  },
+  "AddSubImm": {
+   "fingerprint": "3e95972d7d8778b4b007234e36c81755bdb93e8504d0bab8cafb54875dbb9714",
+   "modules": {
+    "AddSubImm__is_add": {
+     "constraints": "33e3df199c157b44aace5f2214124e10a996a8cc565b2a112d7ad07964339492",
+     "ports": "7cdb67ae79a804087087dd8a3a1c57108213eae5dc68518f69fd4c4eeaa12848",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "AddSubImm__is_sub": {
+     "constraints": "3cc27ff6a82d4eedf9ff0f2321245c2c4316f9ac307188635754a89e573f2f38",
+     "ports": "6ba819e7933f5effb9262af0621d9105a29fa381dc1dc3b8ac31899c09a95fb4",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "d3546191027d7f18c3a0f7a0b4c48f6e9fe85bdf58bce1a854fbf4dc1667175b",
+     "ports": "3b6ba42ddfbdeafeaaa9429e75fb32ce333623456009462a9009c1c20feaf8a5",
+     "statements": "b15dd781c6e07ba90be282455e0280e9a01cd2aba2403fa1a944862df735e4d7",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "abd77a4b8b7a87345a71c40e47bba3aad6793a1d57779ae3b10a9bb5c3dbabb9"
+  },
+  "Bitwise": {
+   "fingerprint": "339bb28e6c08623a51e0bd7291175320ec4d05a72b6bef8ee4e8cd02e23ba138",
+   "modules": {
+    "Bitwise__is_and": {
+     "constraints": "3778cca07f376e912568afd2ccd5a1fc349a834c52234f233b37803083f18d27",
+     "ports": "eae66203aafa9a2ff7709aea478ff8b0726c18b6da46b75660575941493a15a9",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Bitwise__is_nor": {
+     "constraints": "c6374dc0d3341cabc330bd24e7f8cb3d312dec4ede9bd451a3f898513d439513",
+     "ports": "97769009a11f6d1f448775f13ab36cea3dfbe2b68d527b1d7f667f77c2f498fd",
+     "statements": "7d1ca78abff49dbc58c41501aa7f509191d5ba19807afd969219e917620ccf90",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Bitwise__is_or": {
+     "constraints": "6d2349d2f4234136d9a25d7c748068ca2e7b1ee7a0178bae24f3c53ba6913ef3",
+     "ports": "2210ce09ee95ee41289ecc199510c5dd031414d97e02b8ecc0365646bc051ca8",
+     "statements": "118d3a3e0d80295d6430bc4337c387d03cc8481163c43d5ae97c879211ac4fde",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Bitwise__is_xor": {
+     "constraints": "4d1a6469d48c0def13d1772a6c266cfa8932123fb448056ac0af80c12178276c",
+     "ports": "4423219f2ba711c223ed195e67e8d7a6d424f273d9ec84c983985215205eb3de",
+     "statements": "cd24db125c22a0e3e7eabc0478f7fd0b94837718d912ea2714badcc7a41844e2",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_nor": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_or": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_xor": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "b08749065928f747a4aba1662c7387ef10c67c9b49c788d7704c883bb688b7fe",
+     "ports": "35891594f92cf717aac8d9e1ae173668733a6be89614efc101b7d7e5ac60a893",
+     "statements": "b75fdaa64858bbbd4cf987fbf6da5798aebd171ec3705f5b4f4f0d7a1ba08455",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "0d6147de79c07992e3c65fc8ce12abc47f3b2a2ad7608f279daad6b9b4d40665"
+  },
+  "BitwiseImm": {
+   "fingerprint": "ffc6a429f53236c881785a1c0ad3ac5a44a3a9f93f22b83518ec0023fba3a032",
+   "modules": {
+    "BitwiseImm__is_and": {
+     "constraints": "212cebc4bb3a87fbae14788f01f868756a9f10feca12db34a0605b0864164274",
+     "ports": "f46f79525d7acd631decf49a66212232e1ae735b178699de5a92b642566ed740",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "BitwiseImm__is_or": {
+     "constraints": "3fdbfc8a52b4bf88f0fab6a80c6fb600ce87b7d64cc65426ae49b0476a1eaf19",
+     "ports": "6ba819e7933f5effb9262af0621d9105a29fa381dc1dc3b8ac31899c09a95fb4",
+     "statements": "118d3a3e0d80295d6430bc4337c387d03cc8481163c43d5ae97c879211ac4fde",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "BitwiseImm__is_xor": {
+     "constraints": "8f1ebcc4dd45052c010231e69b4c19db859ba64a983958329e23f03bc2e32687",
+     "ports": "7cdb67ae79a804087087dd8a3a1c57108213eae5dc68518f69fd4c4eeaa12848",
+     "statements": "cd24db125c22a0e3e7eabc0478f7fd0b94837718d912ea2714badcc7a41844e2",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_or": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_xor": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "a432246b24355c49193a30e7926a16489b23eb3a469746c6e5368ecb6f71fefb",
+     "ports": "15dfc02e526dcfe8fc7c3543f5dcfbe72f4f5b881e91af2ecffcc77c0f064f09",
+     "statements": "952d87355bc75c3674f91b13653a1358e9efbd097cd5a6470c7ea77a86077a11",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "c2dfba74a508b76e5717d97cae42c58b91f1feb4f671d03583d8fa70a79cc04a"
+  },
+  "Bls12381AddAssign": {
+   "fingerprint": "0de338af6c64b45b4d08447f8a79d756452ff95d8700d1e3deb489366bbf6437",
+   "modules": {
+    "Bls12381AddAssign": {
+     "constraints": "d9b19b5116fa52597265e0ef1c24536611273d40febc93b799031507f37388fa",
+     "ports": "8b59e3d0326ea4a1c9dd6248d297155d2da3343e59c03ba5fd3bb427c30b2d1b",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "d449e1a0794b97172a8da4dca1a05e1dc325f2e2363a5c935cdf3203fd758a60"
+  },
+  "Bls12381Decompress": {
+   "fingerprint": "db7dabbf269d82281744f9d5e929f62efd808c9d6ff1f3fa6d460aa52a10c504",
+   "modules": {
+    "Bls12381Decompress": {
+     "constraints": "666a9d7cf270fc31da079842a86a94fa89f4cfce7700a401df2e8d1023805df8",
+     "ports": "74b41e2563de90723784776af1b1fdb359ee9c8f3fd0ea1233d78100c11817d7",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "dc960845540c04d6bcce9a95d741572f78d4232223fcd4eb66a97d65e408994f"
+  },
+  "Bls12381DoubleAssign": {
+   "fingerprint": "cde78612f58d84df82dc5c1e89314ca1bf169ae0472a68c0ea41293a73f8ca55",
+   "modules": {
+    "Bls12381DoubleAssign": {
+     "constraints": "c49bc7bfee7856cf95e2ca7ec6c407b857c61ac8f226a0f1bd190249600647a1",
+     "ports": "16b00a1404921cbfd52912828a2ae975e76225600b9c9c569669f25e96a91d86",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "5d50e54e42e69bb5c21bbbdb46c87da15f9f6f20cff0f8bf3c3024a2c788533f"
+  },
+  "Bls12381FpOpAssign": {
+   "fingerprint": "168a4a81f4928045481644b85327b178224a309edc9338a730548defecc5ed42",
+   "modules": {
+    "Bls12381FpOpAssign__is_add": {
+     "constraints": "b4b0a22cf1584f34975de3ce72699a8544b69adf3002eeb3b8437d7fa16ab07b",
+     "ports": "4341ac0f2f0e31b4d31fb1d072a197ae0b434646efd68e262fc55e027f100d5a",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Bls12381FpOpAssign__is_mul": {
+     "constraints": "8ae329eb4e16f0515227d17cf2cdb61bc2f33af8ecb2fd482b97a3e96b17b859",
+     "ports": "b1fed90b9ee662df60603d97153b6273a9bd41127a290972d8ebbeff584c8da4",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "1989d3b82eaf42905c9d85febc008142bd209fb12ce20837537d1fc7a7826cfd",
+     "ports": "2ab7affabdfa3b8055d67e2045ea2c5dd51483176cdf0f085d6ad66d2940feb4",
+     "statements": "b24a0e2873378c88af6869129257d167167920c1447be71a5c6fb22e442b5a8f",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "27554067f90b0150bd031d00d63889d7bf9676610e93d71eb14b00b45bc8958c"
+  },
+  "Bls12831Fp2AddSubAssign": {
+   "fingerprint": "3d6999f732df3c1c0241262ffbc064fdd919ae60f714745aab2f620d6a394342",
+   "modules": {
+    "Bls12831Fp2AddSubAssign": {
+     "constraints": "71f147270dec3cd39e757222a758d4ff4f511061c9fef1c1b2b85f9acb856e4b",
+     "ports": "38b2400464eb777a0be96cbde1ec5fbb7aa43284460077993f8b5105b6cf7b2f",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "83de247a9e46d4b8f162cba443e1fc2af1a94277859f5f8d1042295a7861fed5"
+  },
+  "Bls12831Fp2MulAssign": {
+   "fingerprint": "bb8936e1317a8ddc823408f1fc2f4f32a0ece728ed91c74ac21becd667b8fda4",
+   "modules": {
+    "Bls12831Fp2MulAssign": {
+     "constraints": "15cf4731839905c5be9b5601fa79e13a6aeb151b8e5c07925066dd3120e32d67",
+     "ports": "a6efbb841c924365c6b3cb63e6a4fd4129e28840407ea49f2706cc94ea4b15c0",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "bd586027706456a72ada631408f27835818db5dd4728c37212be42ff16a29401"
+  },
+  "Bn254AddAssign": {
+   "fingerprint": "2521ee3bd498a1dfc01c100ce4d0b679b2dd00dde91b61d3d6e297fe97986830",
+   "modules": {
+    "Bn254AddAssign": {
+     "constraints": "2a9c04645f8d113e2b1af2c425df9f8b77e64427543fb56b555e142a20727556",
+     "ports": "67928eabfc14076d214dab411a1d2382704b904971b14ca5070d82be16a3e488",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "8619841f21deb73bcbc45b0b96420a629afc97038a2f9bc00dacc959f7033282"
+  },
+  "Bn254DoubleAssign": {
+   "fingerprint": "aa41ad58c609d3150b89a38757043d1bac4dfd33d7cfaeca6c3599814cd2ec90",
+   "modules": {
+    "Bn254DoubleAssign": {
+     "constraints": "b6f99b488382a03ede91045c5bafd7cae5407183031863d6c57505b3e605b50a",
+     "ports": "6b7cffacb1469c4f98b74c377fa3df6a07fa650b94ddf655cd8f7b30319a5feb",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "6b8abe55b47759cdc83b39eea0d1b8452ac8bbdc3677d0026d7b4644c97b4ffe"
+  },
+  "Bn254Fp2AddSubAssign": {
+   "fingerprint": "7c7b4e61d58b54d5ecfe2ca2619b38c2183c8ae4be2f39178f1961dfe3d119a2",
+   "modules": {
+    "Bn254Fp2AddSubAssign": {
+     "constraints": "ddbaf2d8bb82c23fbe54ec44d30e2cd300b6a3ce42de29d828c1b7015014a99a",
+     "ports": "0cdf3b195a1eda457ec5602bfa2acd6f9bf3cf81b188ecaf5314a1718af148ea",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "7c4d2a6681cf44dfba8c07902e147bd7436ad69fe5c2e4b1c51dc9e5e96e3836"
+  },
+  "Bn254Fp2MulAssign": {
+   "fingerprint": "24372569949493629330f12ff4ef78d6670d334c84d35e30b25df8504df6e50a",
+   "modules": {
+    "Bn254Fp2MulAssign": {
+     "constraints": "26a5ef0f3a12a32a25fcc7e8594a95bea420237631f9a2e4f8b8d5d0250a3861",
+     "ports": "3be25ba411ca710cc92e2e3d0572521ee21867ce49a71221690dc0d0b9970f91",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "32d418c256ffd5ba280f08e0927d404d04178a3bfaebe96226e53eb07f1140ea"
+  },
+  "Bn254FpOpAssign": {
+   "fingerprint": "1447790d3c10b1f4a89928133204b08d213b670ec604af1be04a2d08647637ea",
+   "modules": {
+    "Bn254FpOpAssign__is_add": {
+     "constraints": "2c9a3ae499617147955e03f01b30fab9f0802d6ac7a4410b16de1e2771721acb",
+     "ports": "7e0d4fdb5501a714e7ba7faf9ff427207386fbca99415f1b9d9ffb7e0a7e7833",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Bn254FpOpAssign__is_mul": {
+     "constraints": "5752a46438ba87ed1f9f81cac268adca0582e1a7da50428a3459f8bb33f3026f",
+     "ports": "cdd8216cd7a06dba063e430b201c0a6e8d8b16a4d0650da1232e695cc2277972",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "3702e1057aaff683c1814e7ecb405a3af899c9b07940e02b4e587ec571472559",
+     "ports": "2ab7affabdfa3b8055d67e2045ea2c5dd51483176cdf0f085d6ad66d2940feb4",
+     "statements": "b24a0e2873378c88af6869129257d167167920c1447be71a5c6fb22e442b5a8f",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "bca6e581b539c19b943f668ce9c712ca6aa1a8057371976286af011f03986220"
+  },
+  "Branch": {
+   "fingerprint": "284ddeba7f2152100e287b08ebeb0773c2bca6412c6e876173d4e4ca3e4f3a16",
+   "modules": {
+    "Branch__is_beq": {
+     "constraints": "f0906d989bb1510fa8a72c3a090bd3b1bdce2520df75e800c58002c260fb65d8",
+     "ports": "48f7bbe5f3737d62a1b8efb1941e8589774f873c015f5a558fc9afa8d334de77",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Branch__is_bgez": {
+     "constraints": "b9d807ee1b14814b76a48c0e660e5a902a6d1ad0b166182528f92adfc748ef25",
+     "ports": "bae36b480572b4cc69e4cadc637894bd52905ea7bf8441e2f244989b978fcbb8",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Branch__is_bgtz": {
+     "constraints": "67b6bb3fc7d39585eec4cae977a874620c4550de0fff8d0c21d0905732bf6c07",
+     "ports": "df9c2ec0254dbc942828dcbe9ef197ca271172167310640aeb5e969b60d28455",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Branch__is_blez": {
+     "constraints": "33a87e517081afe8040726a874169cbdedc8eb7b276e218e2d56aba012a0aa58",
+     "ports": "05151bfb7512fde6e39ea42b09745e2c2ed32953b1e64240a18a06b88c58305b",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Branch__is_bltz": {
+     "constraints": "aad39a0bff4c972eeea7b172a89c7fc0349dc36cdcbabc8c468b0b2571b0ef81",
+     "ports": "e69206d8611a958a1428a7a895d84e181b5b8709ea96ea1c87fff41d8f62e307",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Branch__is_bne": {
+     "constraints": "4123f032db7701789105d4d56b279e4f4a4d22856b7930cab649921fa79a528c",
+     "ports": "180d541f206427a033872170321e19d12f9d3f757f7cd1b427629b26e443e2f3",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "8b943344c6f763b83db30ba46c77f33c708bbced378b013ae19eaf57e4c320af",
+     "ports": "8c8fcd0f60941724acb2bf1b5d4fd4a42fba7c216d4bf880b84d435a7642df47",
+     "statements": "fafa59fe79c80e4c32bc4a89f007d808f5a4bde69fdc267aee490278f8ecca2a",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "92c2f202bf3cb66cc1b3c9e82c7f8293fb2650a303f9ff7c49e1ad17d84f43ba"
+  },
+  "Byte": {
+   "fingerprint": "4750d1a22beadb00c85dbd9a7ebe4e4d409e65ccf9a054abce8359c3561d6377",
+   "modules": {
+    "Byte": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    }
+   },
+   "picus": "7ba8a685ef3677683b896c607978216737f81a3999983fb1475815a1b93ddcdc"
+  },
+  "CloClz": {
+   "fingerprint": "bc8778d4d708095f7cca3c555038e6376cbbbdf749539c3d2eb85363735b5d84",
+   "modules": {
+    "CloClz__is_clz": {
+     "constraints": "4f3d9e2538533e7a19d2fd789f8e985151ebf269043b7bd68aea9deeac1d33d5",
+     "ports": "27d54b7037bbc29363127da67875c8a935db6561919ed2122ff726e231b40976",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "28804dfb0cfe142fbea9c4ecf697740f399d6c5676ca3080051f0ea634dbaf6e",
+     "ports": "571790c9f71bc7ba3a1517f6208b06ad89642ddf9965d051dd95d85afaa7b037",
+     "statements": "77a350e6fa5892cd5c5cf29b7ee82602b895bb61a5c0e08759a9f4a45f70cc1f",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "4d86e74885086d490b6472fd83cf15b47fc98eb626cdeaf519c861435bd16f6e"
+  },
+  "DivRem": {
+   "fingerprint": "c19b73604a475193e6db621c2148d66f7a24ab0b9f3955fe0f0506043185150b",
+   "modules": {
+    "DivRem__is_div": {
+     "constraints": "6a24afe7b3fcbf23cadcab2103031e34c660f219d010d0ccce16cec37e40e27b",
+     "ports": "2b0037a89eabd5a59cf77ef35ffae7b488624f8fb20ff03882b88c4a1d50d174",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "DivRem__is_divu": {
+     "constraints": "83de423e18c99dbcab1ec98b6d69b8704d4f32153f2087c1b42d22226be389da",
+     "ports": "720c3e7f7c39c7b3f5dc8d13cdc1cef75519a87a0ad5ebfe37d7a94388ef1767",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "DivRem__is_mod": {
+     "constraints": "e5a001a940c11b6fc15160b0436dcf3cae3690fc8ca1ad2fd90c30911053f133",
+     "ports": "fb8e40a9dd3851da316b4286929d2da3a9d70cedc78ae6f9722b6ef51ab02b0f",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "DivRem__is_modu": {
+     "constraints": "13b8e0ca07745e7070b95e386ed709b96082a8acb3c8ef7a856f6ca04131ce9b",
+     "ports": "cc0a4539cb4c7e4a4017005b63309bed7520bd985a366eef5c874f7edb4b4972",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "629f9533da4b99eb559792ad7e7be01edf107d42389f2f4f0b35d046c842cd52",
+     "ports": "23fbf821a07c8fad28940715b51808e8668e8103d63229b10b3eaaca5e401aa3",
+     "statements": "43cb12bc6468a03ab9135eb78ed2c66a25e414ab860a5e66b19dcd6ca58f0a82",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "8b5de859396c4563d6385525e3e8c945fd62628b4303619e0688fe8a15b25450"
+  },
+  "EdAddAssign": {
+   "fingerprint": "6f889b80671e471480fc88304eddd151dd7418a392091c3315e813e159985e79",
+   "modules": {
+    "EdAddAssign": {
+     "constraints": "678037d001451cf441650e21500f252bbf48607bc058dc9eee7cecd8548073db",
+     "ports": "34e3069348d72e27de3a0f9637dca0811f0e7b0d8582686a2e84c33fb072ccda",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "98859f457b95e312cefa657e9825d09079b6e882a45029c5aed0311251151a08"
+  },
+  "EdDecompress": {
+   "fingerprint": "73c24b024861ae04c9c11c5bb794694c359fe9c1316d9e189795c75cc0c687c3",
+   "modules": {
+    "EdDecompress": {
+     "constraints": "9651b52f5506296ff971aa22656c4d3f663501aae2a2022d04f048b833a6bd87",
+     "ports": "410d58095e43f6bd68b911be709d38da0b097f417edc48a2b1c061266da2f5ba",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "00d85d3ea78af0c2a666a3db34b01670dd00887a885454511ec82eca0b453cc9"
+  },
+  "Jump": {
+   "fingerprint": "b03f6419e72009ec62e2471abe02571bed852076d7445a3edea5aa4616b2242f",
+   "modules": {
+    "Jump__is_jump": {
+     "constraints": "9fd03e2ce1c0d16041eaf79f147b8a22a30e0ab5b2edace6993c4d25a19ac596",
+     "ports": "06d49dd6da1872230b8c6ba1eed36b785d68480cf16945905cae4389418db5a5",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Jump__is_jumpdirect": {
+     "constraints": "fd17bf9fdd7b50e22f246968de7f42c9cc4c616a4cd092981c31888146248c05",
+     "ports": "5c47b4bc881902529ce26cd1feb810c34ba95e7eb9221f64e29c78d18f77824a",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Jump__is_jumpi": {
+     "constraints": "11080ae733c388bd509d58996563797045aee5a9ff27e3472327dcce29f5ef02",
+     "ports": "4bce46ed03a7221c33f48052a5f3fad4edc6cf5ccfdd68ee10f25270e2d5a0ef",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "83b89595d94469fbdb3401bdfcbc814ee62fecbb8ea151ae884acd3087efe890",
+     "ports": "ae24c7a20810686a0e27b261e4b02db75883e642a59883405577240059124c79",
+     "statements": "98cc716cc8b374017a61d25587ba084bdf2588ca58c448af0e8c12fd170d45f9",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "3ef4bb112c2ba15f2add769df3114d43d0704f8f963c9f7f569b4213a63437f6"
+  },
+  "KeccakSponge": {
+   "fingerprint": "e55772ca0359e0559c59b74041b77bf290998d9bd71251385ac9509867979c07",
+   "modules": {
+    "KeccakSponge__flags_0": {
+     "constraints": "a391771a044998bb564ec0a6971c2ff90daadb7ac91551e8e6086701205888d4",
+     "ports": "562254290053d2c98fe3882a529a246b1437c4bbc5dfa9085ecb823f9f4380b9",
+     "statements": "f9e18184dad2608fc0dfa62671a7895c5464e1d1c8e3727ce8a253def700dae4",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "KeccakSponge__flags_1": {
+     "constraints": "a9fa9d4a862ec9fad515461db33eff59671d477d15023e598bd404049d40d97f",
+     "ports": "3c35bf47318c78a77bb5d8451a4290eca57a218d50e44a74dc1ced9cc534788a",
+     "statements": "f9e18184dad2608fc0dfa62671a7895c5464e1d1c8e3727ce8a253def700dae4",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "KeccakSponge__flags_2": {
+     "constraints": "4c54eff73e6a86e5951be024ca32f77755d08c588260a800a7398a7b717f371b",
+     "ports": "69566c3e766d89f03a354b28222aef969384a4d1d8c23bb71a4aacb15883bbaa",
+     "statements": "f9e18184dad2608fc0dfa62671a7895c5464e1d1c8e3727ce8a253def700dae4",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "KeccakSponge__flags_3": {
+     "constraints": "e5a3f4f2d0a47a6182ce35a75cbe8641a1e0dbbfe612b3c686bf3489234f613c",
+     "ports": "258208ec6662633701dd4808640b361e662cabb3754e00a803d215f2e2599510",
+     "statements": "f9e18184dad2608fc0dfa62671a7895c5464e1d1c8e3727ce8a253def700dae4",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "KeccakSponge__flags_4": {
+     "constraints": "3763cf413a24ffe2e2cea13596643850ee8af0198236439b9e5926fd72b84715",
+     "ports": "30d8d688227882760717bdf15a7501b295a722bd4d892329bddef002895d8fcc",
+     "statements": "f9e18184dad2608fc0dfa62671a7895c5464e1d1c8e3727ce8a253def700dae4",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "KeccakSponge__flags_5": {
+     "constraints": "4dc1feaca03b96dacf2e8aa1b52a3f90de11ee75cb5236ed20c3508a11994932",
+     "ports": "c68e91be637b1885f907dafd428c28cc4400118a02f295609ee960f4cdd4115e",
+     "statements": "f9e18184dad2608fc0dfa62671a7895c5464e1d1c8e3727ce8a253def700dae4",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "6a21b83bf9b973b26bbf4d920ae9a1e55686135f013843bf1d4fb9e02919296d",
+     "ports": "8916f843cf5c152fe8b386a69206508da2d38e41a5b1f59bbdbd1dae0b584de6",
+     "statements": "13ef5cb4f9f28d38472833a1cee5efcd6209641b6631ec3d129eeb867dc93e80",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "b00f9eb6dfb2d4d916de97e4dfdef68d3764b924cb56c53c9139e706ce5f8f54"
+  },
+  "KeccakSpongeControl": {
+   "fingerprint": "00cbd6882bf77c22a7bd33b12802e68186a2fec42497fb65ee0746a06ba2c9b3",
+   "modules": {
+    "KeccakSpongeControl": {
+     "constraints": "50f9ed7fc35484f1fa4faf3f5e5142f03b18a6bd00f6b9af48a35b7e49855fc6",
+     "ports": "7a09f30441de93be7f36be5e5d27d45f591e5b94cf3cef1d81742e7df7aa15bf",
+     "statements": "cd24db125c22a0e3e7eabc0478f7fd0b94837718d912ea2714badcc7a41844e2",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_xor": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    }
+   },
+   "picus": "2388700a17cec6151e7edc6cccc9147c6bea350c9bc9d96f7a114a0a9e204322"
+  },
+  "LoadNarrow": {
+   "fingerprint": "c9f0bd6d1f00eb54585f405604e8602cecf1761303b629f41b938005386853cb",
+   "modules": {
+    "LoadNarrow__is_lb": {
+     "constraints": "9408140de9edd7b0e5f87ae95fb58e9feed630bf4696a6149b4c378fcc11f422",
+     "ports": "bc1dd2ab002196842fda2c44a12c5327df13a137d4846247d36301a0d3d9ffb0",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "LoadNarrow__is_lbu": {
+     "constraints": "afb4e23bfe0b2cff5ae00316e2eab52029511f1e6082077ead055876224eb03a",
+     "ports": "5c8ed1f2fc84dbcdb4496f4b84b946304239bca70ce62e0fbc9e9ac0ef269685",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "LoadNarrow__is_lh": {
+     "constraints": "1b194f4a4e18fb7bb4c13edc177512dabb3acec42a334a018900640637095ab1",
+     "ports": "655a093505a300d25f2dbe4e588a3d0719782f86948c3530bd3accba6f1f6b41",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "LoadNarrow__is_lhu": {
+     "constraints": "ead73c2e590271813c57bec47ac2da6812e660b90f0c176586bb395c5624f40f",
+     "ports": "e6cde79d131632e2035511e2e4ff44fe98a1a54e271e6f22102296e068380fd5",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "1c4c9d155a308bc7c58f6ebac35ec3e6d36237c6a6f0936fdb59ed016173be22",
+     "ports": "54b70766eafcdadcbfb70f546cc1c443c2a416a57bae6cf3f8d337c94458d0d4",
+     "statements": "29eb1b72136b288b00eefa339089faa839fd87218bf0e924eab601de056ff128",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "83ddebdfd4c1376bd46dc2846681d93542d3274fdf6a54904b8015a9ecd38666"
+  },
+  "LoadWord": {
+   "fingerprint": "7c0a2525c10d973c0364a2eccf283ef1db6fcbe6613890665e7c2bcc15e55f65",
+   "modules": {
+    "LoadWord__is_ll": {
+     "constraints": "5217e876918601fb470a56acdc24c39f1d6cf7e8aa4c34db1269024104f40dc2",
+     "ports": "731558efcece6f9697f464d4f7a009bc9dbeef3fb6d8541d8f2a4721867ba59a",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "LoadWord__is_lw": {
+     "constraints": "fbb33eb6d21e4c27fbea0cb5c2ce2aa1f94c41f7888fb53bb0b3e5fb56e4adca",
+     "ports": "5eaace33cdda4a399b8ac8a30c2ccd9909c1fa0502ce7ed85bb4e8aba6bf8f6f",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "3cfc155ab3b7a31bc8aeb5d3ecc89af0b1dff70b3eaddac29043f47e86edc031",
+     "ports": "36a401df1705eb1c47cde1073d737e1a78f2484659df1d87ae7381066564249b",
+     "statements": "0a681c8cfe8da2ead8c0bb6e5145923e5b742f5d20b12ec6e8227faaa3873d96",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "742af5ada80450348cc148a651fd5c8a2128d825927be7cdc69818a588c8d796"
+  },
+  "Lt": {
+   "fingerprint": "8fc48ba7f9cc9c45ae063f8931939f57f557deeb7a0c03af6f32df7a67fad152",
+   "modules": {
+    "Lt__is_slt": {
+     "constraints": "f5c5a2e5ec4b09d7ca9a789030539027ef53f7714111ab76e50411dc558e1dfb",
+     "ports": "32d39673a118656a5aa0d14c8dd47f565e9b5855333f55517a370b3c7115ed77",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Lt__is_sltu": {
+     "constraints": "5233b78116a9e81691c69c8dd9ac4eeb113906e1593c87876ca6833d1160c98c",
+     "ports": "2ddb6f0befd99558c533a2e0cf80f8f6b896f764466a26a774323236161fc691",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "17976c72aa1f01be7d99d381080beac0e5b895de12c82222e6dceb57ab086ccc",
+     "ports": "a85317259b889b83c8f59723dc4256a7212d0d073b84e0845e39b8d19155e3cd",
+     "statements": "fea5962c1194340d4f7df6507af2c071b3dece98a2ae3d69b79990be072f7833",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "80bc5cab1c8272d4ccea8e2b188a15c9de35acf2a0fd61e017d18d28f5f5dc3b"
+  },
+  "LtImm": {
+   "fingerprint": "3bff951b13a9d065f7ec44139cb455332dada66fefcbd53888b3328bc200910f",
+   "modules": {
+    "LtImm__is_slt": {
+     "constraints": "3a8a50ad118fd913867cfcf2fb29df981d6fb9ae81b36bb1658a28fb65c4155e",
+     "ports": "f302a344e528f5b5542910e258a7c73ff9dfa2c11f5462c3424752cc2ec7674a",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "LtImm__is_sltu": {
+     "constraints": "d1e84a4f73f310a92416f0da908555db0e81bf2ce2172a5d732a56d14d92dc39",
+     "ports": "c6be2c46b429c74a4b2dd8e3fd5442ec7447551e4e8b8a61f4861e28b179157f",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "223d35baaa624b8203ab8d2c165b446141f94fd7975dff1c791da9c0e42e4a0b",
+     "ports": "a85317259b889b83c8f59723dc4256a7212d0d073b84e0845e39b8d19155e3cd",
+     "statements": "fea5962c1194340d4f7df6507af2c071b3dece98a2ae3d69b79990be072f7833",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "773f9e61c85ff940ce43acc92808f4baa645ec304d4fd9b51c339aa80e36737a"
+  },
+  "MemoryBump": {
+   "fingerprint": "7b613cb5bb9a389bd34cb2b0c413a3981615ad3f55150029e4f4a8d17b1e6d1b",
+   "modules": {
+    "MemoryBump": {
+     "constraints": "6d9b30ca3e5949e6b7ef453d1dc14c86f039cb0545183e5a90b7db4b413e36be",
+     "ports": "ceef5bd85604d400bfda80c4c9776320d5c81cc3c70d4792e53cd19804beb4a1",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "22a737f1c7c52439441c87b40044a93fd8ea6c0a2496a8e032b97439ab817ce0"
+  },
+  "MemoryGlobalFinalize": {
+   "fingerprint": "b7c529330cb199baa38548646aa9e693595064685636c802f34f3be010bb3993",
+   "modules": {
+    "MemoryGlobalFinalize": {
+     "constraints": "2befd12575033ae1ac8e206c0d64a87509977bcee295c0c57dc20cf2bc3c97f4",
+     "ports": "fa2bb98a79c245cca4a67bbb1f7e7676bea6429a2fb76f4161b61c41735b6c6c",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "92ebdef1a7c5bfc0da29560ccd31411f8907bf0ef1f5dd1e747ba095e6f09867"
+  },
+  "MemoryGlobalInit": {
+   "fingerprint": "6d987f0a6dbc53222a675784aec5049a437809d67ba9037f93f8b305026d7253",
+   "modules": {
+    "MemoryGlobalInit": {
+     "constraints": "48235fe5a9c39940dc10baec376b39a4e26416ac60841cd369741ba37a9a2fd6",
+     "ports": "a6fef106aba8d511f28a61289baa72d7aa2239d1de28f040a2a4521581794780",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "67c8ece04bff766d4588ba5ba7fbddd7e46cb1b66fe57ffaef7117ba37008c64"
+  },
+  "MemoryImage": {
+   "fingerprint": "51224704e4f957e37b5153a02471df1ec538be04488efd8985beb637f7093a7c",
+   "modules": {
+    "MemoryImage": {
+     "constraints": "1086a4096d82ea1edff7ece2922901cfb067b0d6c002ee4decdc98bfca1da8d4",
+     "ports": "7275ae10e04fbc4603b7c7d2dcbaf2194f4aca77ab20cc333ce3f123abf27d78",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "454fb66ab5e3cd089583bc09b60c7a38787f4d78079b49aeb8f90d602cbd4fca"
+  },
+  "MemoryLocal": {
+   "fingerprint": "1656aa4e643707ae4b7f38865d59118e46f5d90b4fed4a1b1d7d73e28eb5792f",
+   "modules": {
+    "MemoryLocal": {
+     "constraints": "191b347a27b906ccd11f72b1ed903f776fb57e4260c9cbc62aba50eb7dfe1af7",
+     "ports": "8906874c169f1d33f30799f663d8f387d373d54df744625b9e75d198871cc61c",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "b5393044e25315f9b8bdd9761a71c2160104d6125b14c473aec8527c3019936e"
+  },
+  "MemoryProgram": {
+   "fingerprint": "7cd45877a15099b11a6c89e9aac45e89b32142bd1b6292d4c017c3412491cad3",
+   "modules": {
+    "MemoryProgram": {
+     "constraints": "38e2e45d70446e755ee306d8b5af6752479f2b26b700100c2ad328dff19c0a9a",
+     "ports": "78b51ca4c8f204b877e62872a93e013a1330552c5c6d4d1ec2ad73f7ee62d66f",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "96aba38fd6e47a46f1c494a048a11e5386020bf227271f55d4a7df66bc6d19e9"
+  },
+  "MemoryUnaligned": {
+   "fingerprint": "06452fe0c27febcf6fd355f26e8fa975a99b4a8a6751614029a6071ac7cdc842",
+   "modules": {
+    "MemoryUnaligned__is_lwl": {
+     "constraints": "b8e88cd654a3a912f3f435ad50a72e4b901a15f9bbd9722c2015befb2fadaf38",
+     "ports": "e5460c918ef40baba1b96f260dc1fa7a75331d6d2fa0d462a8efd8519967b3a2",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MemoryUnaligned__is_lwr": {
+     "constraints": "e6a0a90848b6b46bcf1839be913f98ccad4cdbae38be05e8c87b285eb1947425",
+     "ports": "a6e8700aa5e609d9eb0dd3e40f5f36aa918d194d9bc855fa49150f8c428b8fb9",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MemoryUnaligned__is_swl": {
+     "constraints": "82bffc86c5f14d3514eb676bcd8e87dfd0c15717699a9575bc297ad01e731d26",
+     "ports": "499c06d42e734c15ac55ce6cda07478480b43f6eb78317c55317201aedcc7eee",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MemoryUnaligned__is_swr": {
+     "constraints": "0f8b5e1bda39e0fd962f68fb32cfb4b8675879ece222b74b47c9aa033b68fafc",
+     "ports": "daec58e59934746295def6180776075a708f1b49d9731a1f4a519c4f0d056861",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "361d25c186e2ae5acfbabf6691f18e7e3233648c89d0acd1a037fc0454d399c7",
+     "ports": "55ef24d27313ecc3989c04ef7b3155ed3aabdb350b17dbfa73948eaa23942e0f",
+     "statements": "d2b511db35adf076ac6fe4c16d1197cd7f3f920badce44644b59f7dd9847819a",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "cd24474ee63259a9bca0c25a57555b5a6580b5c8151b3266ac92995853da88c0"
+  },
+  "MiscInstrs": {
+   "fingerprint": "20c2554eff4b225d2a75d724c9b68fadbe25ed2e3236ab8cfa9402afd99f627d",
+   "modules": {
+    "MiscInstrs__is_ext": {
+     "constraints": "61b70978e8ff0e25d1870abb433e9d55e0c740064aa06bb4d94e515100c36878",
+     "ports": "50872008481a16fdca7097b438d034d4aeb931a820ff2c3f1a0899aabc2aea1b",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MiscInstrs__is_ins": {
+     "constraints": "9155817c2d30e00653886e387504d0f61a07ecf22d7c5605934970b6d3d188d1",
+     "ports": "db6008214360349fc557c99e1e9d71b91b23480e4403ba63a9c20b23bec2cf89",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MiscInstrs__is_madd": {
+     "constraints": "88c6a6d89664f1f3036f0fea50767f4c78adbb706d1360405bb34dc45bb89b12",
+     "ports": "d119f15017c6644986c2324af543564fccca365a2bc80834fdea641faa1d7b01",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MiscInstrs__is_maddu": {
+     "constraints": "49671e77ce53c14506e27404fc246024690c692cf0d61eef4a1332d73e772520",
+     "ports": "720f262967e471566479c4ca2de2b661c40e1aa88cf8343339585ac3320768c1",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MiscInstrs__is_msub": {
+     "constraints": "f34409fc98e1c5cd7fabcd584f4ff101fcd74ea12ff772cc40832243b89e95a7",
+     "ports": "d0eb0973066150c9e332f5191861d37b9d7cf60c8720e7eaf06da170d9f3dae0",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MiscInstrs__is_msubu": {
+     "constraints": "a7e9ad3eb284a2c7e426c38492923400b5771d39249466e91fe5a1e9c26f7925",
+     "ports": "41be605e4e11c2fc6d60cadd09e11cb58ba6a70273f4231cca634bee0f30fcbd",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MiscInstrs__is_sext": {
+     "constraints": "ac42c9dceb8fa0e5847f63587d70f54ab246dcff2f93c8ca733e4a3a1863e6a5",
+     "ports": "0c561f269ff9c2a05d5d21439a8124881e9eb2481adf038a976778387f51507f",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MiscInstrs__is_teq": {
+     "constraints": "6dfe883e87a68e46940166fa5e67ee89f6a94ce1ecfd3fddc2b1434aae3764b7",
+     "ports": "6f1cef1b373697502c0ff53efa1a836fe770e09def159a6cfb260a8ab21843a7",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_shr_carry": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "c2f876ea58513253fc730e4d92fa5825e8aedf2a80a8c6f7cdd3328415334012",
+     "ports": "512c7f67b08496b56b2d6d88cef5b2632542894f71925ea16ab0fd3ddf2d377a",
+     "statements": "60162b4639e7b6f00d5d013e0a6d8e9fca4b7d1fa13ef4d566bfc07d0e043471",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "3fbd5b4c29ea44f0f3a249a23b00788ebd7c18c1a7fb68636fa2d6abea7dd93c"
+  },
+  "MovCond": {
+   "fingerprint": "d97ed5887580d59adea6d1f6198ddab2e4ddd8b512fd304c55c27146f71b3bb5",
+   "modules": {
+    "MovCond__is_meq": {
+     "constraints": "87db256eb404fca5591c6e4dac798c475161291732af89d16d5fb35884204f14",
+     "ports": "4f388c86ae84b79b65e297a3e84793ba13d98c99ef0557d6d524ac123f021da6",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MovCond__is_mne": {
+     "constraints": "ffc03c55454631068c7b5476597767e6e1f9ca70c9d1bf8dca3c20d745d109cb",
+     "ports": "a3b8732317c3f0d6b9c31a1cfa38b7f82fddc173f87b058abca456e1cc5b68eb",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "MovCond__is_wsbh": {
+     "constraints": "73dc3f49c004af64f62862ca528ecc2a5c93d9fcbbc6f7461adce5583a8b3718",
+     "ports": "8433e84f4c308af2796f8ca9c15629786b3e9bc8763cd1d6c6124dd5574d52cd",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "ee30992a5de986d480015ff772a5b2da61d0042a462afcfb821ec17b7a329f24",
+     "ports": "54402fe0df4238d024097c5aacb7f7200ac3b273a68e690618a319ced725f138",
+     "statements": "3ad250b1af337f8ad926dc90b24b4da647e6a7a6e7895880fbeb4d9d086a6a2d",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "8e6ff5111f4081e352cc8f438bf4a675f403927eb31a6b353e86a4c2bac5b6be"
+  },
+  "Mul": {
+   "fingerprint": "b23905c9eabbcd3f11fc6d5dbf8a1d18043ac3688d41674b05e48c3303e23650",
+   "modules": {
+    "Mul__is_mul": {
+     "constraints": "60abc41ffaac7dccd378cfbffaf1f17887e6f7db2bc6c5730511532855c7bb48",
+     "ports": "68da51a6d670ad3d39da1d631aeaef6bf539a67be9c9b7eb8449c7621cf69f7b",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Mul__is_mult": {
+     "constraints": "c018558f6189e69df9a10437442b1cde2f20a270272c852fe412bb41f0142dfe",
+     "ports": "c130880aaec2caea6fb20b4a264500290857ea0a669bf7f82083db91a5725e76",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "Mul__is_multu": {
+     "constraints": "141dca5e68e8673c9decb8d099f8750283bcd627285c3055b2ac9f73345baaa8",
+     "ports": "4c2788b2578346e6db9fd4658166b0928289b9cec45568de3e91cd79030e38f9",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "04e7e289c18d99cd40dac578572368b1c5acf2ae92d41f7fba3a4143c613d189",
+     "ports": "0ab4ead5dc5bf202c4ed2519cda3ebb75a92fc03e1bd27ae5055d26723df64d2",
+     "statements": "03d955e09b7731d2ee2d550ed840178ba651d66516750696347a814e45074e79",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "7a87a659507f88de12e0621daf32fa857762e0ce68c6b2b7c4628f27e885c34e"
+  },
+  "Poseidon2Permute": {
+   "fingerprint": "80428326802f90e2c1bf3fda57e18930e939ef123e88248c611bca6cf4e66776",
+   "modules": {
+    "Poseidon2Permute": {
+     "constraints": "56afa9263bf68ff1b1e17c552823a8f52c7d2affb27f41214fbeef7681ecb045",
+     "ports": "eb3f8286af3848cadee07d73a42cccddf99fe3f2a54ded55bf8a6cd5f045f4c7",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "d87775e67e39ada1d2caaf4b859c3ee285a6b7380d4d7ec0bd03e606efaf742c"
+  },
+  "Program": {
+   "fingerprint": "641d272cda94887089361b6cc506e857121c9b4dcf524350a1c9f4d04cf224e4",
+   "modules": {
+    "Program": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    }
+   },
+   "picus": "4995cd788105eae1197a45be63ab53ed1928fc872d048adbec5b62e1aa64607f"
+  },
+  "Range": {
+   "fingerprint": "76f39015997aa7418c268de9fd45a841cdbcd5f4b2e72d0b3877fee0adbdc633",
+   "modules": {
+    "Range": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    }
+   },
+   "picus": "a38c5ab86052f89a5fab6bb99600101412ce9b402f7ee9fe81e4734bbf767301"
+  },
+  "Secp256k1AddAssign": {
+   "fingerprint": "bdf470b9d9a7d7e80fc9d1201d3f68ded510518db327648644d7dbd849c04050",
+   "modules": {
+    "Secp256k1AddAssign": {
+     "constraints": "285698acac2f464a94bcd466dd39b825b6fe2ee3e6999d762a6353b8d3aefeb8",
+     "ports": "67928eabfc14076d214dab411a1d2382704b904971b14ca5070d82be16a3e488",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "6e937c47b5fce14ef47b05d991a5c461034b0c2254c671450e4393ff68fbb506"
+  },
+  "Secp256k1Decompress": {
+   "fingerprint": "8c190b7e170b05111941cdbdab28c0bc9962091af0f9110b7a2ddb365b30eea5",
+   "modules": {
+    "Secp256k1Decompress": {
+     "constraints": "4da0ebb4982a6aef2aadebe9178754cd20993c9c669be53789700d0b9105da2a",
+     "ports": "284b0e0700401fdde857fbcb19b4da9111e229f8f192f729cb35deeb94957643",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "1e827466a77e73e6ff58b1bf0f1f1d4de53d7ecc051f0b3dc16003ecaed91be9"
+  },
+  "Secp256k1DoubleAssign": {
+   "fingerprint": "b28b3e4e67f158a8a058a14f17b218a05f300cc6ec2407ce5df583608f599afc",
+   "modules": {
+    "Secp256k1DoubleAssign": {
+     "constraints": "495c57c9b00afa3b323ba5a2ad8b00c4e3de90c5554e39e2e7f3f2ace791115b",
+     "ports": "6b7cffacb1469c4f98b74c377fa3df6a07fa650b94ddf655cd8f7b30319a5feb",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "c6075d3f6bc04596c8ee9e61f4aa1b3f5b4df25272cbdc6275ac4b02ac0427f0"
+  },
+  "Secp256r1AddAssign": {
+   "fingerprint": "6ec24f952f7737129433823d561dc55e6984a4314302bc395d6e8178170a1bc9",
+   "modules": {
+    "Secp256r1AddAssign": {
+     "constraints": "62b9d7831cf217a3cdc933b6408b8d7f1f40caf65f0ca0938293ca5252124877",
+     "ports": "7fbb5434043e8f4b605a644ab570ee141725cb6aaf46030af6263ba2f8fb6f20",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "21e2ae519f1c1c6a3f55c8dcc7a8fc33288853da2c81b886f9b712a98c2f3d7f"
+  },
+  "Secp256r1Decompress": {
+   "fingerprint": "e870d1ae1a630849762bb4ed62ee8ddc0524db1ebdf5a36a8946489da36c1c8e",
+   "modules": {
+    "Secp256r1Decompress": {
+     "constraints": "fd5c70911e0b18955c0d2e6ad74bf29b60d62d52597e5c4fe82de1565f3c3846",
+     "ports": "468da27ed71da88f153c3f4de23e60e1a1b04fc77d415cadc693c8c8665649bb",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "7f9ec13d17372f29bac017e6a9be8c59e310b10d0484cf6643c2e35aa0b294cd"
+  },
+  "Secp256r1DoubleAssign": {
+   "fingerprint": "9930a51a79d7df2319b953784357ce472055d0c24468aa2862b11072cdf77391",
+   "modules": {
+    "Secp256r1DoubleAssign": {
+     "constraints": "006e5dfcf07dd1fa27ef3f57d4f2538fa2bc89bd781179f8aeed4f46cd33c919",
+     "ports": "e38a8f5cc6b65ba129d724eabbcefb8faf580328364f79563ad72511aec42b30",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "dd9d824d42b786a9f4771b7cef9de199779f8b2d85bbd22afb5854a21e0bc360"
+  },
+  "ShaCompress": {
+   "fingerprint": "33ca8da68456135f7bd3b8fefd0160bb30045cf7c52c089c28ec5489ea12c233",
+   "modules": {
+    "ShaCompress__is_compression": {
+     "constraints": "bd715b3aa73bd9b41a73e0132507ee5ec243bd6a3dbd08f07d11bd90f88f70b8",
+     "ports": "b384936b9ee40babb5eaa2ee6dd2fcd2dc083cf5d55b5409eb506ac04cd00ab8",
+     "statements": "b55e26b685cd9fceb218cb74cdd72114d60e2f0de33deefc35df2c1e22cbf59c",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "ShaCompress__is_finalize": {
+     "constraints": "06acd5ce3f919d601fbf3c52e325f3f928d1ff64416e9f7d777ee67311cf37d9",
+     "ports": "864e655bd2a5ebec3dd61f20b86653cc444a83095ba15c5c5b38fb4fc6ef0d86",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "ShaCompress__is_initialize": {
+     "constraints": "41a0adf74e8dc0bf81df98194f3d69a823003a2d6b01899b86084b988fe0cab6",
+     "ports": "e96df62319ae513ab1de2d54cd1b68b4fc9dff9433c4a7ed8cdddf9644484c72",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_shr_carry": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_xor": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "e7a0b49cb7467cacdb380c0382cf3607052df386c41b66ab216ca869189fe7bd",
+     "ports": "f89be6ed5c7ba90d2b6a9188f506b535d739106e1f3b89aa4fe015fdca7d618a",
+     "statements": "ad24a535e63bed5c2a9cd91bc8342f04bf3fde3fe9f62b917c4f9a8f91ac76c9",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "61daab3f05b79e69347937e033f3c96af28119aecc3d2f4f0994dd50e578ea0b"
+  },
+  "ShaCompressControl": {
+   "fingerprint": "93a9c98ec091f77e56c32da8f205dd0b9a8dd359a3ff7ac883d5fd8ed544aa8d",
+   "modules": {
+    "ShaCompressControl": {
+     "constraints": "1d28855a936e28c2945cddae9b74c8bdaba608192856ca8107cd1d1f85958d32",
+     "ports": "c974c0447a4e402b4f1b75136532c14dd2965372747d5a2d93efe437fd2fcef6",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "666039c3e2d849693a0cfa9c64208c3c702dc307834ac6858196fc63f5a5d7de"
+  },
+  "ShaExtend": {
+   "fingerprint": "c85cd7a66c5eafa38666b1154620ed064696ee11e5b3b460555050a195304e3d",
+   "modules": {
+    "ShaExtend": {
+     "constraints": "b80ade3c8bd684985cd88b6f7973b37cc10233b487f6fb4a2a756bdeebface27",
+     "ports": "2c18d2ae668c0539de226bc5b4dcaf9359f113b699c73dca5b160a82241d195d",
+     "statements": "8c9f6bef503affee9b34882c6b30b0bd9b250d3d4090702b4b7e0c6474915878",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_shr_carry": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_xor": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    }
+   },
+   "picus": "0f4374083de8fd9a20051e6b5aac5d5dc344c533b95cdfa3fbe8f55258998692"
+  },
+  "ShaExtendControl": {
+   "fingerprint": "877eb155418dcb4140d858a4d8157d3ecdd1efb5e868636db3335410786ead42",
+   "modules": {
+    "ShaExtendControl": {
+     "constraints": "3f6c1a568b3e9da3805e8ed10b1133d9fb7e6f754b5ded48b49bc50c286985ce",
+     "ports": "f49d46c0a0a30711481db777e40b7ed006de8fca3201686544de29f57c1f07fb",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "53b57f6e8e7ebe78813af300a492b68be29937488e334544ee35a026ed851e05"
+  },
+  "ShiftLeft": {
+   "fingerprint": "27f68de8de8353b6fe301e3e07e8276a4ee42fd2898af38c39fcb4cfffaf0961",
+   "modules": {
+    "ShiftLeft": {
+     "constraints": "a3cc95ec38d59be8f6d645936b8913ffaf8bca65c18d1785f5e046808504a5c7",
+     "ports": "6cd7006073782793a5e9471ffc18bfb0ee3a6e2d23355fff9ff81251c3aeb9b3",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "94978ea41ae988af81220ad9f3a01c958e53aec88c25b07999a788b251f86136"
+  },
+  "ShiftLeftImm": {
+   "fingerprint": "f675ebd2e69c3e045a90fd49993435f21392b1d8005f6622e56f4c9d33a7c450",
+   "modules": {
+    "ShiftLeftImm": {
+     "constraints": "8bd17f297a9b6cf8a03fdb3d10e5235329ecc129d70c5c5fd9962dbad9a481c3",
+     "ports": "20f8b33e05c183869cbfa3026461e60912532f76c74e5187d47b38e9aa43b0d4",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "18c2fabcd9be793ae34724dea96251bca8abd618f14cb15a096d105ca3a3c50e"
+  },
+  "ShiftRight": {
+   "fingerprint": "503d1e81a543bd8468dde99e804fc14b6ae7baec7f34dd0c10119bb58c2391b9",
+   "modules": {
+    "ShiftRight__is_ror": {
+     "constraints": "53b858c3be3c4aa6f4c2723d7dd4934d8f425e077c235db2c548f85d45ef5b1e",
+     "ports": "d68d197d922f9c73e008dc66a57ae35b59a5a0f4b19c86413cbdadaec2e7853a",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "ShiftRight__is_sra": {
+     "constraints": "f7798dd3b0708e432c27b996b5b3069bf385e1f3e14c66d920e15cde3a2e4d81",
+     "ports": "9dabc7a84d3ec80d02b28c248742ac1cb3c929637e6953aee132c0892ef4651e",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "ShiftRight__is_srl": {
+     "constraints": "6247c5c3d006ac4c6c55170d573675ffd6fd61e93e5638f83e0b374be77ce8ae",
+     "ports": "1bc1e7644139a8c07d226198deea6bab03eaf1550f9a60e2bccdbe8bdf8978a3",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_shr_carry": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "36c2b7fe2bf5c25e15e1d4a53790a2fe2f224c75269304aa5bd843aeddffcf59",
+     "ports": "ea8538287995b3b0ea8e7707485e41f75961d688703c60b8591d8f52c843f8c4",
+     "statements": "2222b997fb2d4dc77f550e36b7fbfd8ca64cd2a0fe9ab3f3b8508c77f2703021",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "bb21aa794b9e3f10dfa5782b2ab2d19203f4b45422b4df8408a1686ddb341539"
+  },
+  "ShiftRightImm": {
+   "fingerprint": "468148a1de1610f829f5941f829046a9ff13451e3da39e13fc249354b484d224",
+   "modules": {
+    "ShiftRightImm__is_ror": {
+     "constraints": "23a6df20449bcff5139033bd84a89e3938bd0c8774cd5ded62f078beb84f4020",
+     "ports": "1ac5e81932943249de56a41cd250652b8c1d70f2d63f2431d18791f6ecf475a8",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "ShiftRightImm__is_sra": {
+     "constraints": "818ed4fcbebabb0b66e3840ef68b9b00096ac5347f9552bf284ab43faf782244",
+     "ports": "98f41b40a1ac76c9cc115c4031d98090c8c9668c106a006c67fcd810a92e403f",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "ShiftRightImm__is_srl": {
+     "constraints": "a4a5a4743a30d2568035aa9d6cee3486ee00b6f2a5ac4dfc4958c9fbc8ac9f96",
+     "ports": "a19dbc1a049e0e1e68d1524f5d518306481bf49295945c1e5af83057368ef1ff",
+     "statements": "58429c70943010a8332f9f708ecd15ea3aa0007f67cee04bc7a5b4459390ce59",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_shr_carry": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "94bda766f650a55268c607db6ba846244ef5bef97233941602e44bdffb989421",
+     "ports": "ea8538287995b3b0ea8e7707485e41f75961d688703c60b8591d8f52c843f8c4",
+     "statements": "2222b997fb2d4dc77f550e36b7fbfd8ca64cd2a0fe9ab3f3b8508c77f2703021",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "27c6df602aa60d2c2b5b5c411c5fa0d8c22e7b41e4aef5de91d5b43ed16404bf"
+  },
+  "StoreNarrow": {
+   "fingerprint": "ee91cf938a997b20926a7252d1705de88b69ef0f38f5cf6194576d073ca1f702",
+   "modules": {
+    "StoreNarrow__is_sb": {
+     "constraints": "09a266d20239ce14edb44545b681c374f0dcf11233ea75649a5a72de27ed918e",
+     "ports": "48f98afe03d692b7ad773514796a0c96cf55e851a6ca1d75a5b19e7cfe213991",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "StoreNarrow__is_sh": {
+     "constraints": "9f910720b009b1d1af2e7a6436cf0e93db1d59a7981b9da1e9a75e1aae4d021e",
+     "ports": "2aabc2c189b73f1ae0fa8c9aac9ad838608c5b7d6061616c78cc9cf7daef41ef",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "749051d7b8709a4c6f4eab7dbd660867ccfdec345b3081e4ceee6ac191c76032",
+     "ports": "26319b00a765dd2611fd54224f619481ce42700d1c8fda47c04fd756f4de8d4d",
+     "statements": "4b0e5c9b71b975bc88a230b86110b896f36ef8366d0b92513c602b713f4ea43a",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "e201320aa8ea21936d5d2946c17f836a9011f125b277a47cfb01a6b7ed7f1d0a"
+  },
+  "StoreWord": {
+   "fingerprint": "66a037dedbde08122067581f422926938f827f0b082e5e9293bca382f156d57b",
+   "modules": {
+    "StoreWord__is_sc": {
+     "constraints": "f8152f422a49516b3d0cb880f60f6e9e97671fc212fef1b23fcb1c2250c05114",
+     "ports": "8f48743f22917a3af2449e9f387695f514bb4ef7ed661aa0ee61b850423ed49e",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "StoreWord__is_sw": {
+     "constraints": "4c6db3d545dc5e1223e72c14c7244e139be335638d07987a585913bf281c466c",
+     "ports": "ce815c27ee7e7442887aaa08718a0e7da8614cf114cd61e53b2f50824753b9f5",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "bba47a74eda3176d3107838a62072728f782b0f8d7fa1705a42ee9e991853c2e",
+     "ports": "36a401df1705eb1c47cde1073d737e1a78f2484659df1d87ae7381066564249b",
+     "statements": "0a681c8cfe8da2ead8c0bb6e5145923e5b742f5d20b12ec6e8227faaa3873d96",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "3f09e70b5f1aac88123c67c13a884c5b40b3aae0ac67a9970e54a373b41dd61d"
+  },
+  "SysLinux": {
+   "fingerprint": "daa74d4d68f25f1a29f84449678bae767d4d60b2235683f0a0c8fe30b027fc90",
+   "modules": {
+    "SysLinux": {
+     "constraints": "d1ee9bc5953b9e27b365fc83fd761331d3f47bb2cb3ba88984e4090bd052f04d",
+     "ports": "6c2763a77889cb347403c9f235602b258dc8a0c211821cd86748686625cd3055",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "d9b0eb12ccdef637529eb6306d43923d88f55c23ff50d5dbbb1a9cfaab1a3ec2"
+  },
+  "SyscallCore": {
+   "fingerprint": "32208dbefa9340440030337837ba864dc32cad7287d18b3feca52e7661269f6b",
+   "modules": {
+    "SyscallCore": {
+     "constraints": "d989963a6c12771c4019fd43f777be53cc42c03b64cbd7a8d4ff9e62f2e64fa7",
+     "ports": "a5ef62f73cc47745fe94ac4921d6318d6056940749e15bfa2753426ac96fd653",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "055547d4a09098b0841f625e1e5dca94aa25502ad4e2b097b480081b2555dc25"
+  },
+  "SyscallInstrs": {
+   "fingerprint": "daef203bd7f8aa9e0136e2c925b8642e8d0edeb944221a01a089cc2cc4de3f46",
+   "modules": {
+    "SyscallInstrs": {
+     "constraints": "e6e480fb9d079abd7bfe8753abb97ef15dfb4485b6d6852723cc1cd7531b6ad9",
+     "ports": "712a5ac81d558588c36c5e7d9cdf6e7460eef1b0221fde0ce774bcc87ce1d976",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "0b02ed4791914bed819d057d5584b4fa99f685379d34200bc5f60d38cb2334f1"
+  },
+  "SyscallPrecompile": {
+   "fingerprint": "3ef3e095976c8dded60b614e4b681d83d86102c35283de3de35c72f6afcb9bec",
+   "modules": {
+    "SyscallPrecompile": {
+     "constraints": "a0869b12028f74216707f093cc2abee06dd222f9a59bcd24107805519179e22e",
+     "ports": "5f19c5a1836647183c8655083b92d40964b3ae16c690305fb1e39df7fb13649d",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "f876d32c456d371754cd9c2cf76f96b335923ee21cc398e06ee5f5fbc37e1582"
+  },
+  "U256AddSub": {
+   "fingerprint": "0e007381ba54a2bf3208dab5f6a0f584517ff1bc20d6ed2aad81680a13b345d9",
+   "modules": {
+    "U256AddSub__is_add": {
+     "constraints": "ed064ff7b4a7a69a09d040660928102affbdab13b195adf9cc3481df2bb260b6",
+     "ports": "73e57b066fb205d3399ebfd959419cab17a843e346643ec977c7834885358d4d",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256AddSub__is_sub": {
+     "constraints": "183cd8ddeeae17db35e23e5bd256e6ed7c2eec88685c5a30b818b7f836c698ac",
+     "ports": "5c45f5c737a27802945255ddaa9b812c4802a847265060927d6cf37d57a6ccb2",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "efebc4c422a0575c0afc613da89b897f6b61b111e7dbd61f34d963975e2667a9",
+     "ports": "803719bafb2d0e8ff25a0e9529fa6d1600200e9f665c35d638dd94f2cfff4a7b",
+     "statements": "ed42f98a91b90412b31286e1ccbb40c61990bef854eec5b06a6fe91c747b44dd",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "c012ee46772562339673d7b94df8db99472ba699277c9b97fbeba48abda4f381"
+  },
+  "U256Bitwise": {
+   "fingerprint": "08e868fd019f0616c1a783481065cbac338ea6b1173110d5aafea719989a0e69",
+   "modules": {
+    "U256Bitwise__is_and": {
+     "constraints": "fd7beb3951bdaa46a41e044707922698bf4335ad4791fa2624d6808f684e6bc9",
+     "ports": "1d4538a5caceae9a50c367308c25180b1ad95d1aa997f29a21a07a517fca7905",
+     "statements": "b0eca102c3e483e1dafb13adf65ff63247f00c4dd2240669b49d52b8a4cc80dc",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Bitwise__is_not": {
+     "constraints": "233962dee39b6e4f3895cc434408b4f69d3a125f1b1a10d0d9e750e1fd114f6e",
+     "ports": "dace9c94c1c6e40ca9f0b41c78e7d26528df99084e8c0c8602164b1ca4256c9a",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Bitwise__is_or": {
+     "constraints": "83c8c129344048286de5404b58b989df0a21a8de192e431ba66cbf12ecd73a83",
+     "ports": "ed2aa553397fc1463c27f022b0e8c6a96f5a0d4e9a659281d20b3176d886d4f5",
+     "statements": "118d3a3e0d80295d6430bc4337c387d03cc8481163c43d5ae97c879211ac4fde",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Bitwise__is_xor": {
+     "constraints": "3c3225810b76ef1a14165a6bf537e8c2b53e96742190bc27a8197926ff100bc6",
+     "ports": "ece05278cef121cba30f5940e4cfbb09b4a1ed4744c84c57204a1df9bf42cbbc",
+     "statements": "cd24db125c22a0e3e7eabc0478f7fd0b94837718d912ea2714badcc7a41844e2",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "byte_and": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_or": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "byte_xor": {
+     "constraints": "582e4db3bdf41edd0dd4342c3dc1a982b6c76497e01d8a876beceab62b901c1e",
+     "ports": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "statements": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+     "theorems": []
+    },
+    "top": {
+     "constraints": "9b94327156441d45bb33f1c45305b68c084a4dee7f14e49290d7d16efb437480",
+     "ports": "434632870ef23b00fd866da796b23bdbf843ba5237d747d34010129c744ccde4",
+     "statements": "64a60212e580c564ab0ec8e3bc6828075361b6f09c22e3b4b21aed8153ad5559",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "a89f03e0c337bbcd09dd0ceb350e6b9ce0db4783a1fe133f87c29768e34c2598"
+  },
+  "U256Compare": {
+   "fingerprint": "731b4bce018d1eb11727862d0567ad59d3357fa3e26e0b961c55797abbdce694",
+   "modules": {
+    "U256Compare__is_eq": {
+     "constraints": "55e1278c87c12a6d5d873110d12ef96539053710df761b348f20e1301e69c6e4",
+     "ports": "971a6580808bf73b60900e052cfb0a1c8c2fcf40ad766de6f7a5e06eda9774f8",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Compare__is_gt": {
+     "constraints": "4dce7816e2093175a8ea40d4641b1c3f7ae914748a3e179045c980e0d282087a",
+     "ports": "d677ba2d5b25ca254802ca0cf5f7f1e604efc136cb424cf9dee81a2d9ea07e2a",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Compare__is_iszero": {
+     "constraints": "4447f584523f5dc241f8e9eb9e720d90141bdfe14d17398560332a40e99b6ea8",
+     "ports": "898ce2b7ecbb62db59345034ce9cbe801eb787090226161fa894b18d791ae432",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Compare__is_lt": {
+     "constraints": "b257a6e3badcccbb0dac294209c8932bdf88959205dcce2e861985222bd1da6f",
+     "ports": "5c3637c394e4db6894232eaa1453be2ddc3e602dca6934ec16470820c590f2e8",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Compare__is_sgt": {
+     "constraints": "dcfcfa3e5bfa629947947fc67458a411d80df0b43f6514f48596cc0acdcf12f7",
+     "ports": "18daeb024a7f907d2399fadf99031640a368b6a0425687c14c5ea273869c2cf3",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Compare__is_slt": {
+     "constraints": "8137d6cbeb302512c1aa1b35dfeb4b63038f779b1dc1b82740a240e079d5dbad",
+     "ports": "f180c1955b22dc9ccb5891e7f6d874610fa28bfbf50d44ed7f7ae1c18db11105",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "f23231ea90691ec7befae43d2454ed63865c6b3ced5713f5195884f191f37b2b",
+     "ports": "1335ab10bca79ffbef894e21b42df4229f8f1a4e506f3c1b3c1641286e6e0612",
+     "statements": "7d1149b05f176dd385ddf2782afee965ceb75bfde40d673c34cc3fe14f210c62",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "0cea36a881962f7fa5089093d1c8704f6420fc76a04bc86334633d451e29e536"
+  },
+  "U256Copy": {
+   "fingerprint": "8f5ea8941617b77136e79fd6c22dc124fcd565d497fc72119f8c6b2d63a6dafd",
+   "modules": {
+    "U256Copy": {
+     "constraints": "758377163ac4d566d53fa323a39963ca7ed78b76131efbbac699c8e0d5ec76f8",
+     "ports": "eab4a767bcb1d84ab1d2d65a987351828d6d2f3d7351f25b37ece8f6a05e8fd4",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "499cb1b1ebd120969d2b720c83aed41752593fb1db11ab2758709ecd1497d5b4"
+  },
+  "U256RevCopy": {
+   "fingerprint": "41fc093b1cbc4becc1dbf8d24732395d332c96c1c2df4f96ab0c60773faf7b62",
+   "modules": {
+    "U256RevCopy": {
+     "constraints": "758377163ac4d566d53fa323a39963ca7ed78b76131efbbac699c8e0d5ec76f8",
+     "ports": "5e488550bdcb0690c5a2a97fc0c84968559014759205882103a3303a82d6fef4",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "8507a5f52287e7423bdb7e94e9bd28695faca8ea27c4f9557e0fd88ab98739a2"
+  },
+  "U256Set": {
+   "fingerprint": "3cc2f1611cbdcdc6ad1742054f398e6306d4b0077e2d26663d4a3c605f4d5375",
+   "modules": {
+    "U256Set": {
+     "constraints": "308274141712fe6d4e76912ef06320d680bdd7480bc8cbd9400c5a1401536e55",
+     "ports": "0b5c59b9004ddccd68d5fce1cc4d6daf5beb364f4a1955e5ad0b0e5c1a9008ae",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "e67c41b14743c9716a9840ee6d19f554182ac3a32a8e1f96f2ac619767dfa44f"
+  },
+  "U256Shl": {
+   "fingerprint": "825bda90d0bd0cd5e0c0ba82beb01cd0b6d0d29857e5259b4789db3b0d177295",
+   "modules": {
+    "U256Shl__is_plain": {
+     "constraints": "7a631787912549b148caca94ffad081451c93bfd8e690da975cc61df18778e63",
+     "ports": "98f57453dae0df0f8d182f6510fb2558166091a9449a422904f116470e75fcf3",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "f4713d5b714fdce250765181851091e3e8eb4c80ba8c0c863f68e930b5be1c84",
+     "ports": "803719bafb2d0e8ff25a0e9529fa6d1600200e9f665c35d638dd94f2cfff4a7b",
+     "statements": "ed42f98a91b90412b31286e1ccbb40c61990bef854eec5b06a6fe91c747b44dd",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "2cef64f1528c9108e455aafb4fd5dd7f1521e8a3e7173226a4642d3c6e008768"
+  },
+  "U256Shr": {
+   "fingerprint": "febed4fe723ef0b9a661d5c5d98282329ffa0bc7c4289aa05b66ff7da744563d",
+   "modules": {
+    "U256Shr__is_plain": {
+     "constraints": "f6a8a2fa9d057bd120f5e8ef969c2f704bb453daad4f8db8503238ae3ed23222",
+     "ports": "ca5a8827617f8560a57ecb825444864f7cd4049da73330089e57b453f7b6364c",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "U256Shr__is_sar": {
+     "constraints": "beb4db3f03a826f6f2fc10fb9be65fec28f66a77c000d532aa7b8d7fefe9ffff",
+     "ports": "b314a723284d79c61c37d996ecdb47ce678a06949e7758cf31a77d99d340c0b4",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    },
+    "top": {
+     "constraints": "fcd99d14091c12088a94bbc7a8c60156b455d851128108a6cc237e3a424c577e",
+     "ports": "803719bafb2d0e8ff25a0e9529fa6d1600200e9f665c35d638dd94f2cfff4a7b",
+     "statements": "ed42f98a91b90412b31286e1ccbb40c61990bef854eec5b06a6fe91c747b44dd",
+     "theorems": [
+      "postconditions"
+     ]
+    }
+   },
+   "picus": "f3da662d509ee756247ef9df3d5202678bb59942bf5698d0520c368683b42b5b"
+  },
+  "U256Swap": {
+   "fingerprint": "84b92fdb3fbe81c8e1151011e33ca805243073efa5019252f858c5f405b1b64b",
+   "modules": {
+    "U256Swap": {
+     "constraints": "758377163ac4d566d53fa323a39963ca7ed78b76131efbbac699c8e0d5ec76f8",
+     "ports": "6b9434b8d0ebddc6ff90d0f6a298c4a7a9887243e387a7dfc4ffc3daa8edcece",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "3adb76b5efc6a018098f7c6996648d9e87e6b27f0a999e47ce8a91015a737cd5"
+  },
+  "U256XU2048Mul": {
+   "fingerprint": "eb7642e379376136c514d3d239cc71dfd4132503df06516770f2703f1b22a7b4",
+   "modules": {
+    "U256XU2048Mul": {
+     "constraints": "7b14ecce75eb6eedd9d7408c89a8b37e2c4b7b261742a608a17fdf1353ee0386",
+     "ports": "8c37b872fa1ef4f11640ef98a57a4f5794ad77f15ff9706cd8f63fd4bb524eab",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "7eb682c4f2dc37cefda81fd0804d4a6302a51853e3c26a4ee4cdc8d88f77c233"
+  },
+  "Uint256MulMod": {
+   "fingerprint": "67515a1455520023e464556d5c934dced6b8f5fc471d21acde1f516c42c77d9e",
+   "modules": {
+    "Uint256MulMod": {
+     "constraints": "f4b2275f407fdef0e4739480012f2413439c3107a6a08481a9591757f09e22c6",
+     "ports": "bc822048ee0631943dce9cc20db8dcf7e874ce0f908927f7c3808476a62fe789",
+     "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
+     "theorems": [
+      "deterministic"
+     ]
+    }
+   },
+   "picus": "5d1fa1f239684c827008b5d6e712d3f1233004006b1460ead01a0a5c2aeb8806"
+  }
+ },
+ "extractor": [
+  "--all",
+  "--chip CloClz --shrcarry-summary precise"
+ ],
+ "format": "ziren-fv-manifest/1",
+ "prelude": "4f1d63a5b5aaf63d5781e8ae590a02789011b6d2778ea26ecdadd71e74cb4a53",
+ "stale": {}
+}
