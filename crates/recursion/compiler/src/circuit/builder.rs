@@ -262,6 +262,18 @@ impl<C: Config<F = KoalaBear>> CircuitV2Builder<C> for Builder<C> {
                 }
 
                 self.assert_ext_eq(reconstructed_ext, ext);
+
+                // The reconstruction multiplies each limb by an extension
+                // element, which reads the limb's whole block, and a hinted
+                // block is written as it is given. A base-field addition
+                // reads its operands as single felts, so it holds the upper
+                // coordinates of each limb's block to zero; with all `D`
+                // limbs in the base field the reconstruction has one
+                // solution. The sums themselves are not used.
+                for pair in felts.chunks(2) {
+                    let sum: Felt<C::F> = self.uninit();
+                    self.push_op(DslIr::AddF(sum, pair[0], pair[pair.len() - 1]));
+                }
             }
         }
 

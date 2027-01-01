@@ -1247,6 +1247,95 @@ mod tests {
         test_operations(builder.into_operations());
     }
 
+    /// The shrink and wrap programs decompose an extension element with a
+    /// hint and a monomial reconstruction. The program below reads the first
+    /// limb only, as the height derivations of the shard verifier do, and
+    /// compares it with a second hinted felt.
+    ///
+    /// The honest decomposition verifies. A decomposition whose first limb is
+    /// off by one and whose second limb is the extension element that makes
+    /// the reconstruction hold again is not a decomposition over the base
+    /// field, and it does not verify: every limb is read as a single felt.
+    #[test]
+    fn a_shrink_ext2felt_limb_outside_the_base_field_is_rejected() {
+        use zkm_recursion_core::{air::Block, RawProgram};
+
+        let mut builder = crate::ir::Builder::<AsmConfig<F, EF>>::new(
+            zkm_primitives::types::RecursionProgramType::Shrink,
+        );
+        let ext = builder.hint_ext_v2();
+        let first = builder.hint_felt_v2();
+        let felts = builder.ext2felt_v2(ext);
+        builder.assert_felt_eq(felts[0], first);
+        let mut compiler = super::AsmCompiler::<AsmConfig<F, EF>>::default();
+        let program = Arc::new(compiler.compile(builder.into_operations()));
+
+        // The same instructions with the decomposition taken from the witness
+        // stream: it writes the same addresses in the same order, so the
+        // record it leaves is a record of `program` with limbs of our choice.
+        let free_limbs = Arc::new(RecursionProgram::new(
+            RawProgram::from_linear(
+                program
+                    .iter_instructions()
+                    .map(|instruction| match instruction {
+                        Instruction::HintExt2Felts(instr) => Instruction::Hint(HintInstr {
+                            output_addrs_mults: instr.output_addrs_mults.to_vec(),
+                        }),
+                        other => other.clone(),
+                    })
+                    .collect(),
+            ),
+            program.total_memory,
+            Vec::new(),
+            None,
+        ));
+
+        let verifies = |first: F, limbs: [EF; D]| -> bool {
+            let mut runtime = Runtime::<F, EF, Poseidon2InternalLayerKoalaBear<16>>::new(
+                free_limbs.clone(),
+                KoalaBearPoseidon2::new().perm,
+            );
+            runtime.witness_stream = [ext_value(), EF::from(first)]
+                .into_iter()
+                .chain(limbs)
+                .map(|x| Block::from(x.as_basis_coefficients_slice()))
+                .collect();
+            runtime.run().unwrap();
+            let mut record = runtime.record;
+            record.program = program.clone();
+
+            let machine = RecursionAir::<_, 3>::compress_machine(KoalaBearPoseidon2::default());
+            let (pk, vk) = machine.setup(&program);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_test_machine(vec![record], machine, pk, vk)
+            }));
+            matches!(result, Ok(Ok(_)))
+        };
+        fn ext_value() -> EF {
+            EF::from_basis_coefficients_slice(&rand_felt4_iter(0x1DB5).next().unwrap()).unwrap()
+        }
+
+        let value = ext_value();
+        let coefficients: [F; D] = value.as_basis_coefficients_slice().try_into().unwrap();
+        assert!(verifies(coefficients[0], coefficients.map(EF::from)));
+
+        // first limb + 1, and the second limb absorbs the difference:
+        // (c_0 + 1) + X * (c_1 - 1/X) + ... = value.
+        let basis = |i: usize| <EF as BasedVectorSpace<F>>::ith_basis_element(i).unwrap();
+        let mut limbs = coefficients.map(EF::from);
+        limbs[0] += EF::ONE;
+        limbs[1] -= basis(1).inverse();
+        assert_eq!(
+            (0..D).map(|i| basis(i) * limbs[i]).sum::<EF>(),
+            value,
+            "the changed limbs still reconstruct the element"
+        );
+        assert!(
+            !verifies(coefficients[0] + F::ONE, limbs),
+            "a limb outside the base field was accepted"
+        );
+    }
+
     macro_rules! test_assert_fixture {
         ($assert_felt:ident, $assert_ext:ident, $should_offset:literal) => {{
             use std::convert::identity;
