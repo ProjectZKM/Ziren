@@ -84,6 +84,11 @@ func BuildPlonkBn254(dataDir *C.char) {
 	zkm.BuildPlonk(dataDirString)
 }
 
+//export BuildPlonkBn254UnsafeDev
+func BuildPlonkBn254UnsafeDev(dataDir *C.char) {
+	zkm.BuildPlonkUnsafeDev(C.GoString(dataDir))
+}
+
 //export VerifyPlonkBn254
 func VerifyPlonkBn254(dataDir *C.char, proof *C.char, vkeyHash *C.char, committedValuesDigest *C.char, vkRoot *C.char) *C.char {
 	dataDirString := C.GoString(dataDir)

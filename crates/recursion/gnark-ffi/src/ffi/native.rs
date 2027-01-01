@@ -185,6 +185,12 @@ pub fn build_plonk_bn254(data_dir: &str) {
     build(ProofSystem::Plonk, data_dir, "")
 }
 
+/// [`build_plonk_bn254`] with parameters whose secret the build draws, for tests only.
+pub fn build_plonk_bn254_unsafe_dev(data_dir: &str) {
+    let data_dir = CString::new(data_dir).expect("CString::new failed");
+    unsafe { bind::BuildPlonkBn254UnsafeDev(data_dir.as_ptr() as *mut c_char) }
+}
+
 pub fn prove_plonk_bn254(data_dir: &str, witness_path: &str) -> PlonkBn254Proof {
     match prove(ProofSystem::Plonk, data_dir, witness_path, "") {
         ProofResult::Plonk(proof) => unsafe { PlonkBn254Proof::from_raw(proof) },

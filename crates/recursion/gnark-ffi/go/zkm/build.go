@@ -8,7 +8,6 @@ import (
 	"github.com/ProjectZKM/zkm-recursion-gnark/zkm/trusted_setup"
 	"github.com/consensys/gnark-crypto/ecc"
 	fr "github.com/consensys/gnark-crypto/ecc/bn254/fr"
-	"github.com/consensys/gnark-crypto/kzg"
 	groth16 "github.com/consensys/gnark/backend/groth16"
 	"github.com/consensys/gnark/backend/plonk"
 	"github.com/consensys/gnark/constraint"
@@ -16,12 +15,10 @@ import (
 	"github.com/consensys/gnark/frontend"
 	"github.com/consensys/gnark/frontend/cs/r1cs"
 	"github.com/consensys/gnark/frontend/cs/scs"
-	"github.com/consensys/gnark/test/unsafekzg"
 	"io"
 	"log"
 	"os"
 	"path/filepath"
-	"strings"
 	"sync"
 )
 
@@ -59,11 +56,18 @@ func restoreEnv(key string, value string, present bool) {
 	}
 }
 
+// BuildPlonk builds the PLONK artifacts in dataDir with the Aztec Ignition SRS.
 func BuildPlonk(dataDir string) {
-	withBuildConfig(dataDir+"/"+constraintsJsonFile, false, func() { buildPlonk(dataDir) })
+	withBuildConfig(dataDir+"/"+constraintsJsonFile, false, func() { buildPlonk(dataDir, false) })
 }
 
-func buildPlonk(dataDir string) {
+// BuildPlonkUnsafeDev builds the PLONK artifacts in dataDir with parameters whose
+// secret this process draws. Proofs under these keys show nothing: for tests only.
+func BuildPlonkUnsafeDev(dataDir string) {
+	withBuildConfig(dataDir+"/"+constraintsJsonFile, false, func() { buildPlonk(dataDir, true) })
+}
+
+func buildPlonk(dataDir string, unsafeDev bool) {
 
 	// Read the file.
 	witnessInputPath := dataDir + "/" + plonkWitnessPath
@@ -88,79 +92,13 @@ func buildPlonk(dataDir string) {
 		panic(err)
 	}
 
-	// Download the trusted setup.
-	var srs kzg.SRS = kzg.NewSRS(ecc.BN254)
-	var srsLagrange kzg.SRS = kzg.NewSRS(ecc.BN254)
-	srsFileName := dataDir + "/" + srsFile
-	srsLagrangeFileName := dataDir + "/" + srsLagrangeFile
-
-	srsLagrangeFile, err := os.Create(srsLagrangeFileName)
+	// Read or download the trusted setup.
+	srs, srsLagrange, err := trusted_setup.PlonkSRS(dataDir+"/"+srsFile, unsafeDev, scs)
 	if err != nil {
-		log.Fatal("error creating srs file: ", err)
 		panic(err)
 	}
-	defer srsLagrangeFile.Close()
-
-	if !strings.Contains(dataDir, "dev") {
-		if _, err := os.Stat(srsFileName); os.IsNotExist(err) {
-			fmt.Println("downloading aztec ignition srs")
-			trusted_setup.DownloadAndSaveAztecIgnitionSrs(174, srsFileName)
-
-			srsFile, err := os.Open(srsFileName)
-			if err != nil {
-				panic(err)
-			}
-			defer srsFile.Close()
-
-			_, err = srs.ReadFrom(srsFile)
-			if err != nil {
-				panic(err)
-			}
-
-			srsLagrange = trusted_setup.ToLagrange(scs, srs)
-			_, err = srsLagrange.WriteTo(srsLagrangeFile)
-			if err != nil {
-				panic(err)
-			}
-		} else {
-			srsFile, err := os.Open(srsFileName)
-			if err != nil {
-				panic(err)
-			}
-			defer srsFile.Close()
-
-			_, err = srs.ReadFrom(srsFile)
-			if err != nil {
-				panic(err)
-			}
-
-			srsLagrange = trusted_setup.ToLagrange(scs, srs)
-			_, err = srsLagrange.WriteTo(srsLagrangeFile)
-			if err != nil {
-				panic(err)
-			}
-		}
-	} else {
-		srs, srsLagrange, err = unsafekzg.NewSRS(scs)
-		if err != nil {
-			panic(err)
-		}
-
-		srsFile, err := os.Create(srsFileName)
-		if err != nil {
-			panic(err)
-		}
-		defer srsFile.Close()
-
-		_, err = srs.WriteTo(srsFile)
-		if err != nil {
-			panic(err)
-		}
-
-		_, err = srsLagrange.WriteTo(srsLagrangeFile)
-		if err != nil {
-			panic(err)
-		}
+	if err := trusted_setup.WriteSRS(dataDir+"/"+srsLagrangeFile, srsLagrange); err != nil {
+		panic(err)
 	}
 
 	// Generate the proving and verifying key.
