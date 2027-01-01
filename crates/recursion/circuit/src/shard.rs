@@ -535,6 +535,13 @@ impl<P> JaggedShardVerifier<P> {
             chip_height_bits,
             None,
         );
+        if HV::observes_main_commitment() {
+            let commitment = evaluation_proof
+                .original_commitments
+                .last()
+                .expect("the opening carries the commitment of the main round");
+            challenger.observe(builder, *commitment);
+        }
 
         let _ = num_pv_elts;
 

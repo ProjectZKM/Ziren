@@ -252,6 +252,12 @@ pub trait WhirRing: StarkGenericConfig {
         commit: &<Self::WhirMmcs as p3_commit::Mmcs<crate::jagged_pcs::JaggedVal>>::Commitment,
     ) -> [crate::jagged_pcs::JaggedVal; 8];
 
+    /// Whether the transcript also absorbs the main commitment itself, right
+    /// after the shard prologue that absorbs its [`Self::digest_felts`]. A
+    /// configuration whose felts do not determine the commitment up to a
+    /// collision of its hash sets it.
+    const OBSERVES_MAIN_COMMITMENT: bool = false;
+
     /// Ring-native jagged WHIR commit: build the WHIR commit over
     /// this ring's [`Self::WhirMmcs`] — no free-fn indirection.
     /// Inner (`KoalaBearPoseidon2`) commits over the Poseidon2-KoalaBear

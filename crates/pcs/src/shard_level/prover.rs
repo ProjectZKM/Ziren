@@ -249,6 +249,7 @@ where
 ///
 /// ```text
 ///   observe  [h*], pv, (C_r)_r, C_main, n, (h_i, |name_i|, name_i)_{i<n}   prologue
+///   observe  [root of the main round]
 ///   LogUp-GKR, ending in the openings g_i(ζ)
 ///   sample   α, β
 ///   zerocheck at the cube {0,1}^m, λ drawn inside, reducing to z*
@@ -257,7 +258,9 @@ where
 /// ```
 ///
 /// with `h_i` the raw row count of chip `i`, `m = max_log_row_count` and `C_r`
-/// the commitments of the trace rounds before the main round, in order.
+/// the commitments of the trace rounds before the main round, in order. The
+/// root is observed by the configurations that set
+/// [`crate::WhirRing::OBSERVES_MAIN_COMMITMENT`].
 /// Everything the shard contributes arrives on `data`. A device prover runs
 /// the same sequence over resident traces and must emit the same bytes.
 #[allow(clippy::too_many_arguments)]
@@ -341,6 +344,7 @@ where
             chips,
             shared_trace_mles,
         );
+        observe_main_commitment::<SC>(challenger, &precomputed_commit.commit.original_commitment);
     }
     let zk_rows = crate::shard_level::zk::ring_has_random_rows::<SC>();
     #[cfg(feature = "zk")]
@@ -772,6 +776,21 @@ pub fn observe_transcript_prologue_with_global<SC, A>(
         for byte in name_bytes.bytes() {
             challenger.observe(Val::<SC>::from_u64(byte as u64));
         }
+    }
+}
+
+/// Observes the commitment of the main round after the prologue, on a
+/// configuration that sets [`crate::WhirRing::OBSERVES_MAIN_COMMITMENT`]; on
+/// the others the prologue's felts bind it and nothing is observed.
+pub fn observe_main_commitment<SC>(
+    challenger: &mut SC::Challenger,
+    commitment: &crate::WhirRingCommitment<SC>,
+) where
+    SC: StarkGenericConfig + crate::WhirRing,
+    SC::Challenger: CanObserve<crate::WhirRingCommitment<SC>>,
+{
+    if SC::OBSERVES_MAIN_COMMITMENT {
+        challenger.observe(commitment.clone());
     }
 }
 
