@@ -456,6 +456,7 @@ fn run_global_leaf(
 mod e2e;
 mod global_round;
 mod go_deferred;
+mod hinted_felts;
 mod program_cache;
 mod shapes_vk;
 mod soundness;

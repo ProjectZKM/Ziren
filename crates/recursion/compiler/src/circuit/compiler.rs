@@ -57,6 +57,9 @@ pub struct AsmCompiler<C: Config> {
     pub consts: HashMap<Imm<C::F, C::EF>, Address<C::F>>,
     /// Map each "physical" address to its read count.
     pub addr_to_mult: VecMap<C::F>,
+    /// The addresses of the hinted felts, for
+    /// [`RecursionProgram::hinted_felts`].
+    pub hinted_felts: Vec<Address<C::F>>,
 }
 
 impl<C: Config> AsmCompiler<C>
@@ -436,6 +439,14 @@ where
         }))
     }
 
+    /// Records `felts`, which an instruction just hinted.
+    fn record_hinted_felts(&mut self, felts: &[Felt<C::F>]) {
+        for felt in felts {
+            let addr = felt.read_ghost(self);
+            self.hinted_felts.push(addr);
+        }
+    }
+
     fn hint(&mut self, output: &[impl Reg<C>]) -> Instruction<C::F> {
         Instruction::Hint(HintInstr {
             output_addrs_mults: output.iter().map(|r| (r.write(self), C::F::ZERO)).collect(),
@@ -568,7 +579,8 @@ where
                 f(self.poseidon2_permute(data.0, data.1))
             }
             DslIr::CircuitV2HintBitsF(output, value) => {
-                f(self.hint_bit_decomposition(value, output))
+                f(self.hint_bit_decomposition(value, &output));
+                self.record_hinted_felts(&output);
             }
             DslIr::CircuitV2CommitPublicValues(public_values) => {
                 f(self.commit_public_values(&public_values))
@@ -577,9 +589,15 @@ where
             DslIr::PrintV(dst) => f(self.print_f(dst)),
             DslIr::PrintF(dst) => f(self.print_f(dst)),
             DslIr::PrintE(dst) => f(self.print_e(dst)),
-            DslIr::CircuitV2HintFelts(output) => f(self.hint(&output)),
+            DslIr::CircuitV2HintFelts(output) => {
+                f(self.hint(&output));
+                self.record_hinted_felts(&output);
+            }
             DslIr::CircuitV2HintExts(output) => f(self.hint(&output)),
-            DslIr::CircuitExt2Felt(felts, ext) => f(self.ext2felts(felts, ext)),
+            DslIr::CircuitExt2Felt(felts, ext) => {
+                f(self.ext2felts(felts, ext));
+                self.record_hinted_felts(&felts);
+            }
             DslIr::CircuitV2Ext2Felt(felts, ext) => f(self.ext2felts_constrained(felts, ext)),
             DslIr::CircuitV2PrefixSumChecks(data) => {
                 let (zero, one, accs, field_accs, x1, x2) = *data;
@@ -726,7 +744,9 @@ where
         }
         final_seq_blocks.extend(top_seq_blocks);
         let seq_blocks = zkm_recursion_core::runtime::RawProgram { seq_blocks: final_seq_blocks };
-        RecursionProgram::new(seq_blocks, total_memory, final_traces, None)
+        let mut program = RecursionProgram::new(seq_blocks, total_memory, final_traces, None);
+        program.hinted_felts = std::mem::take(&mut self.hinted_felts);
+        program
     }
 
     /// Compile a TracedVec of DSL ops into a `Vec<SeqBlock<Instruction<F>>>`.
@@ -1245,6 +1265,31 @@ mod tests {
             }
         }
         test_operations(builder.into_operations());
+    }
+
+    /// A hinted felt that only extension arithmetic reads is reported; one
+    /// that a base-field instruction reads as well is not, and neither is one
+    /// that nothing reads or a hinted extension element.
+    #[test]
+    fn a_hinted_felt_read_only_as_a_block_is_reported() {
+        let blocks_only = |base_read: bool| {
+            let mut builder = AsmBuilder::<F, EF>::default();
+            let _unread = builder.hint_felt_v2();
+            let felt = builder.hint_felt_v2();
+            let ext = builder.hint_ext_v2();
+            let product: Ext<_, _> = builder.eval(ext * felt);
+            builder.assert_ext_ne(product, ext);
+            if base_read {
+                let _: Felt<_> = builder.eval(felt + felt);
+            }
+            let program = super::AsmCompiler::<AsmConfig<F, EF>>::default()
+                .compile(builder.into_operations());
+            (program.hinted_felts.clone(), program.hinted_felts_read_as_blocks_only())
+        };
+        let (hinted, reported) = blocks_only(false);
+        assert_eq!(hinted.len(), 2);
+        assert_eq!(reported, hinted[1..]);
+        assert!(blocks_only(true).1.is_empty());
     }
 
     /// The shrink and wrap programs decompose an extension element with a

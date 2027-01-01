@@ -159,7 +159,7 @@ impl<C: ZKMProverComponents> ZKMProver<C> {
 
     /// The compact shrink program over a dummy compressed proof of the root's
     /// shape: the program of every compact shrink.
-    fn dummy_compact_shrink_program(
+    pub(crate) fn dummy_compact_shrink_program(
         &self,
     ) -> Result<
         std::sync::Arc<zkm_recursion_core::RecursionProgram<KoalaBear>>,
