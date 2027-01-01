@@ -669,6 +669,7 @@ impl<HVOuter> RecursiveStackedWhirVerifier<HVOuter> {
                             commitment,
                         );
                         for (row, &lp) in leaf.values.iter().zip(&lambda_powers_per_round[ri]) {
+                            assert_eq!(row.len(), 1usize << last_ff, "whir final row width");
                             for (a, &s) in acc.iter_mut().zip(row.iter()) {
                                 *a += SymbolicExt::from(lp) * s;
                             }
@@ -945,6 +946,31 @@ mod tests {
             9,
             zkm_pcs::whir::jagged::whir_config_for_fold_schedule(9, &[2, 3], 4),
             |_| {},
+        );
+    }
+
+    /// A one-round schedule: the final queries open the stripe commitments
+    /// directly, so the final stage consumes base-field stripe rows.
+    #[test]
+    fn whir_circuit_roundtrip_single_round_schedule() {
+        run_whir_circuit_roundtrip_with(
+            9,
+            zkm_pcs::whir::jagged::whir_config_for_fold_schedule(9, &[5], 4),
+            |_| {},
+        );
+    }
+
+    /// With a one-round schedule, a stripe row opened by a final query must
+    /// have exactly `2^folding_factor` entries, as in the per-round stage.
+    #[test]
+    #[should_panic(expected = "whir final row width")]
+    fn whir_circuit_rejects_wrong_final_row_width() {
+        run_whir_circuit_roundtrip_with(
+            9,
+            zkm_pcs::whir::jagged::whir_config_for_fold_schedule(9, &[5], 4),
+            |host| {
+                host.round_query_openings[0].leaves[0].values[0].pop();
+            },
         );
     }
 
