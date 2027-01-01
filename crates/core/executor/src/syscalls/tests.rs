@@ -19,8 +19,9 @@ use super::SyscallCode;
 use crate::{
     minimal_trace::MinimalTrace,
     programs::tests::{
-        exit_outside_unconstrained_program, poseidon2_word_program, syscall_in_delay_slot_program,
-        two_operand_call_program, unconstrained_in_delay_slot_program,
+        exit_outside_unconstrained_program, pointer_call_program, poseidon2_word_program,
+        syscall_in_delay_slot_program, two_operand_call_program,
+        unconstrained_in_delay_slot_program,
     },
     tracing_vm::drive_tracing_vm_parallel,
     ExecutionError, ExecutionRecord, Executor, ExecutorMode, Program, Register,
@@ -295,14 +296,38 @@ fn field_products_with_an_oversized_quotient_are_refused() {
     }
 
     let one = BigUint::one();
-    let double = |x: &BigUint, modulus: &BigUint| {
-        assert!(x >= modulus);
-        let program = two_operand_call_program(BN254_DOUBLE as u32, &to_words(&[x, &one], 8), &[]);
-        let mut instructions = program.instructions.clone();
-        // The second argument of a doubling is zero.
-        let a1 = instructions.iter().rposition(|i| i.op_a == 5).unwrap();
-        instructions[a1].op_c = 0;
-        run_in_every_mode(&Program::new(instructions, program.pc_start, program.pc_base))
-    };
-    assert_eq!(double(&max, &Bn254BaseField::modulus()), refused(BN254_DOUBLE, 8));
+    let program = pointer_call_program(BN254_DOUBLE as u32, &to_words(&[&max, &one], 8), 0);
+    assert!((&max * &max) >> 256 >= Bn254BaseField::modulus());
+    assert_eq!(run_in_every_mode(&program), refused(BN254_DOUBLE, 8));
+}
+
+/// Runs the decompression `code` of `coordinate` with the sign bit `sign`, and gives the first
+/// eight words of the coordinate it writes.
+fn decompress(
+    code: SyscallCode,
+    coordinate: &BigUint,
+    sign: u32,
+    words: usize,
+) -> Result<[u32; 8], String> {
+    let point = to_words(&[&BigUint::zero(), coordinate], words);
+    let registers = run_in_every_mode(&pointer_call_program(code as u32, &point, sign))?;
+    Ok(registers[16..24].try_into().unwrap())
+}
+
+/// The Ed25519 points with x = 0, whose negative is themselves, and those with y = 0, of order
+/// 4: the chip proves both signs of each.
+#[test]
+fn ed25519_points_of_small_order_are_decompressed() {
+    let p = Ed25519BaseField::modulus();
+    for y in [BigUint::one(), &p - 1u32] {
+        for sign in [0, 1] {
+            assert_eq!(decompress(SyscallCode::ED_DECOMPRESS, &y, sign, 8).unwrap(), [0; 8]);
+        }
+    }
+    let [even, odd] = [0, 1].map(|sign| {
+        let x = decompress(SyscallCode::ED_DECOMPRESS, &BigUint::zero(), sign, 8).unwrap();
+        BigUint::from_slice(&x)
+    });
+    assert_eq!((&even * &even + 1u32) % &p, BigUint::zero());
+    assert_eq!(even + odd, p);
 }

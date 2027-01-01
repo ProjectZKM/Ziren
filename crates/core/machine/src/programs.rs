@@ -303,20 +303,33 @@ pub mod tests {
     /// `$16..$23`.
     #[must_use]
     pub fn two_operand_call_program(code: u32, x: &[u32], y: &[u32]) -> Program {
-        let (x_ptr, y_ptr) = (0x2000_0000, 0x2000_0400);
+        let y_ptr = 0x2000_0400;
         let mut instructions = Vec::new();
-        for (ptr, words) in [(x_ptr, x), (y_ptr, y)] {
-            for (i, word) in words.iter().enumerate() {
-                instructions.push(li(8, *word));
-                let addr = ptr + 4 * i as u32;
-                instructions.push(Instruction::new(Opcode::SW, 8, 0, addr, false, true));
-            }
-        }
-        instructions.extend([li(2, code), li(4, x_ptr), li(5, y_ptr), syscall()]);
+        store_words(&mut instructions, y_ptr, y);
+        instructions.extend(pointer_call_program(code, x, y_ptr).instructions);
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    /// A program that writes `words` at `0x2000_0000`, makes the call `code` with that pointer
+    /// and `a1`, and loads the first eight words there to `$16..$23`.
+    #[must_use]
+    pub fn pointer_call_program(code: u32, words: &[u32], a1: u32) -> Program {
+        let ptr = 0x2000_0000;
+        let mut instructions = Vec::new();
+        store_words(&mut instructions, ptr, words);
+        instructions.extend([li(2, code), li(4, ptr), li(5, a1), syscall()]);
         for i in 0..8 {
-            let addr = x_ptr + 4 * u32::from(i);
+            let addr = ptr + 4 * u32::from(i);
             instructions.push(Instruction::new(Opcode::LW, 16 + i, 0, addr, false, true));
         }
         Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    fn store_words(instructions: &mut Vec<Instruction>, ptr: u32, words: &[u32]) {
+        for (i, word) in words.iter().enumerate() {
+            instructions.push(li(8, *word));
+            let addr = ptr + 4 * i as u32;
+            instructions.push(Instruction::new(Opcode::SW, 8, 0, addr, false, true));
+        }
     }
 }
