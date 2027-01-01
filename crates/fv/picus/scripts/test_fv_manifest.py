@@ -18,6 +18,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -236,8 +237,8 @@ class Manifest(unittest.TestCase):
         self.assertEqual(run("--verify-baseline", "--from-dir", self.edit,
                              "--manifest", self.manifest)[0], 1)
         # Undoing the edit clears the entry.
-        rc, _ = run("--update", "--reason", "revert", "--from-dir", self.base,
-                    "--manifest", self.manifest)
+        rc, out = self.update(self.base)
+        self.assertEqual(rc, 0, out)
         self.assertEqual(fv.load(self.manifest)["stale"], {})
         self.assertEqual(fv.load(self.manifest)["chips"], was["chips"])
 
@@ -249,14 +250,102 @@ class Manifest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("Mul: chip removed", out)
         self.assertIn("New: new chip", out)
-        run("--update", "--reason", "Mul replaced by New", "--from-dir", self.dir / "other",
-            "--manifest", self.manifest)
+        rc, out = self.update(self.dir / "other")
+        self.assertEqual(rc, 0, out)
         now = fv.load(self.manifest)
         self.assertEqual(sorted(now["stale"]), ["Mul", "New"])
         self.assertIsNone(now["stale"]["New"]["proved_fingerprint"])
         self.assertEqual(fv.well_formed(now), [])
         self.assertEqual(run("--verify-baseline", "--from-dir", self.base,
                              "--manifest", self.manifest)[0], 0)
+
+        rc, out = self.update(self.base)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(fv.load(self.manifest), fv.load(self.original))
+
+    def update(self, tree, ref="ziren-formal#12"):
+        return run("--update", "--reason", "edit", "--formal-ref", ref,
+                   "--manifest", self.manifest, "--from-dir", tree)
+
+    def test_require_formal_reference_including_manual_updates(self):
+        rc, out = run("--update", "--reason", "edit", "--from-dir", self.edit,
+                      "--manifest", self.manifest)
+        self.assertEqual(rc, 2, out)
+        self.assertIn("--formal-ref", out)
+        for ref in ("", " ", "other#1", "ziren-formal#0", fv.FORMAL + "/issues/3/more"):
+            rc, out = self.update(self.edit, ref)
+            self.assertEqual(rc, 2, out)
+            self.assertIn("--formal-ref", out)
+            self.assertEqual(self.manifest.read_text(), self.original.read_text())
+        self.assertEqual(self.update(self.edit, fv.FORMAL + "/pull/42")[0], 0)
+        data = fv.load(self.manifest)
+        del data["stale"]["Lt"]["changes"][0]["ziren_formal"]
+        fv.dump(data, self.manifest)
+        rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("ziren-formal issue or PR", out)
+
+    def test_shared_prelude_invalidates_every_chip_independently(self):
+        tree = write(self.dir / "shared", chips())
+        prelude = tree / "lean/ZirenDet/Basic.lean"
+        prelude.write_text("changed\n")
+        self.assertEqual(self.update(tree, fv.FORMAL + "/issues/5")[0], 0)
+        report = self.dir / "report.json"
+        rc, out = run("--check", "--from-dir", tree, "--manifest", self.manifest,
+                      "--against", self.original, "--report", report)
+        self.assertEqual(rc, 0, out)
+        self.assertIn("3 stale", out)
+        data = json.loads(report.read_text())
+        self.assertEqual(data["stale"], sorted(chips()))
+        self.assertEqual(data["new_formal_refs"], [fv.FORMAL + "/issues/5"])
+        self.assertEqual(run("--verify-baseline", "--from-dir", self.base,
+                             "--manifest", self.manifest)[0], 0)
+        rc, out = run("--verify-baseline", "--from-dir", tree, "--manifest", self.manifest)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("Basic.lean", out)
+        # Add a chip change. Restoring just Basic.lean must leave that change visible.
+        edited = self.edit / "lean/ZirenDet/Basic.lean"
+        original = edited.read_bytes()
+        edited.write_bytes(prelude.read_bytes())
+        self.assertEqual(self.update(self.edit)[0], 0)
+        self.assertEqual(len(fv.stale_chips(fv.load(self.manifest))), 3)
+        edited.write_bytes(original)
+        self.assertEqual(self.update(self.edit)[0], 0)
+        self.assertEqual(fv.stale_chips(fv.load(self.manifest)), ["Lt"])
+        self.assertNotIn("stale_prelude", fv.load(self.manifest))
+
+    def test_only_new_references_need_resolution(self):
+        self.assertEqual(self.update(self.edit)[0], 0)
+        before = self.dir / "before.json"
+        before.write_bytes(self.manifest.read_bytes())
+        (self.edit / "lean/ZirenDet/Basic.lean").write_text("changed\n")
+        self.assertEqual(self.update(self.edit, "ProjectZKM/ziren-formal#15")[0], 0)
+        report = self.dir / "report.json"
+        rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest,
+                      "--against", before, "--report", report)
+        self.assertEqual(rc, 0, out)
+        self.assertEqual(json.loads(report.read_text())["new_formal_refs"],
+                         ["ProjectZKM/ziren-formal#15"])
+
+    def test_history_cannot_be_rewritten(self):
+        (self.edit / "lean/ZirenDet/Basic.lean").write_text("changed\n")
+        self.assertEqual(self.update(self.edit)[0], 0)
+        for which in ("Lt", "prelude"):
+            for field in ("history", "fingerprint", "removed"):
+                with self.subTest(which=which, field=field):
+                    data = fv.load(self.manifest)
+                    table, key = ((data, "stale_prelude") if which == "prelude" else
+                                  (data["stale"], which))
+                    if field == "history":
+                        table[key]["changes"][0]["reason"] = "rewritten"
+                        base = self.manifest
+                    elif field == "fingerprint":
+                        table[key]["proved_fingerprint"] = "0" * 64
+                        base = self.original
+                    else:
+                        del table[key]
+                        base = self.original
+                    self.assertTrue(fv.policy(fv.load(base), data))
 
     def test_hand_edits_are_refused(self):
         was = fv.load(self.original)
@@ -266,14 +355,14 @@ class Manifest(unittest.TestCase):
         rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest,
                       "--against", self.original)
         self.assertEqual(rc, 1)
-        self.assertIn("Lt: fingerprint changed but the chip is not listed under `stale`", out)
-        # A moved baseline is allowed, and reported.
+        self.assertIn("Lt: fingerprint changed without a stale entry", out)
+        # An unverified baseline change cannot reset stale entries.
         run("--rebaseline", "--ziren", B, "--ziren-formal", A, "--from-dir", self.edit,
             "--manifest", self.manifest)
         rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest,
                       "--against", self.original)
-        self.assertEqual(rc, 0)
-        self.assertIn("The baseline moves", out)
+        self.assertEqual(rc, 1)
+        self.assertIn("a baseline change requires", out)
         # A stale entry without a reason, and a fingerprint that is not the hash of its modules.
         bad = json.loads(self.original.read_text())
         bad["stale"]["Lt"] = {"proved_fingerprint": "0" * 64, "changes": [{"reason": " "}]}
@@ -284,14 +373,120 @@ class Manifest(unittest.TestCase):
         self.assertIn("Lt: a stale chip needs a stated reason", out)
         self.assertIn("Mul: `fingerprint` is not the hash of its modules", out)
         # A stale entry dropped while the chip still differs from what was proved.
-        run("--update", "--reason", "r", "--from-dir", self.edit, "--manifest", self.original)
+        run("--update", "--reason", "r", "--formal-ref", "ziren-formal#1",
+            "--from-dir", self.edit, "--manifest", self.original)
         dropped = fv.load(self.original)
         dropped["stale"] = {}
         self.manifest.write_text(json.dumps(dropped))
-        errors, _ = fv.policy(fv.load(self.original), fv.load(self.manifest))
+        errors = fv.policy(fv.load(self.original), fv.load(self.manifest))
         self.assertEqual(len(errors), 1)
         self.assertIn("removed from `stale`", errors[0])
         self.assertEqual(was["stale"], {})
+
+
+class Baseline(unittest.TestCase):
+    """Exercise Git pins and the actual JSON reader with small local repositories."""
+
+    def commit(self, repo):
+        def git(*args):
+            subprocess.run(["git", "-c", "user.name=test", "-c", "user.email=test@example.org",
+                            "-c", "commit.gpgSign=false", *args], cwd=repo, check=True)
+
+        git("init", "-q")
+        git("add", ".")
+        git("commit", "-qm", "test")
+        return fv.git_head(repo)
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name)
+        self.pin = write(root / "ziren", {"Add": [module("Add__is_add"), module("top").replace(
+            "theorem deterministic", "theorem postconditions")]})
+        self.formal = root / "formal"
+        self.batch = self.formal / fv.BATCH
+        self.batch.mkdir(parents=True)
+        self.name = "ZirenDet.Chips.Add.Add_is_add.deterministic"
+        self.rev = self.commit(self.pin)
+        fv.dump({"ProjectZKM/Ziren": {"rev": self.rev}}, self.formal / "sources.json")
+        self.result = {"status": "pass", "axioms": ["propext"]}
+        self.first = {"results": {self.name: self.result}, "generated": "1" * 64}
+        self.second = {"results": {}, "generated": "1" * 64}
+        self.selector = {"name": "ZirenDet.Chips.Add.top.postconditions", "accepted": None,
+                         "direct": {"status": "rejected", "axioms": ["sorryAx"]},
+                         "regenerated": {"status": "accepted", "exit_code": 0,
+                                         "statement_matches": True, "axioms": []}}
+        self.transfer = {"current_rev": self.rev, "selectors": {"Add": self.selector}}
+        self.manifest, self.base = root / "manifest.json", root / "base.json"
+        run("--rebaseline", "--manifest", self.base, "--ziren", A, "--ziren-formal", B,
+            "--from-dir", self.pin)
+        self.publish()
+
+    def publish(self):
+        for name, data in [("current", self.first), ("second", self.second),
+                           ("transfer", self.transfer)]:
+            fv.dump(data, self.batch / f"{name}.json")
+        rev = self.commit(self.formal)
+        self.assertEqual(run("--rebaseline", "--manifest", self.manifest, "--ziren", self.rev,
+                             "--ziren-formal", rev, "--from-dir", self.pin)[0], 0)
+
+    def check(self, bootstrap=False):
+        args = [] if bootstrap else ["--against", self.base]
+        # Replace only the Rust compilation and extraction, keeping Git and policy checks live.
+        with patch.object(fv, "build", return_value=self.pin / "picus/Add.picus"), \
+                patch.object(fv, "extract", return_value=self.pin):
+            return run("--check", "--manifest", self.manifest, "--from-dir", self.pin,
+                       "--baseline-repo", self.pin, "--formal-repo", self.formal, *args)
+
+    def test_exact_commits_and_committed_records(self):
+        # An uncommitted file cannot supply or replace the proof record.
+        (self.formal / "sources.json").write_text("{}")
+        for bootstrap in (False, True):
+            rc, out = self.check(bootstrap)
+            self.assertEqual(rc, 0, out)
+            self.assertIn("2 declarations match", out)
+        self.commit(self.formal)
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("--formal-repo must be checked out", out)
+
+    def test_wrong_ziren_checkout(self):
+        (self.pin / "extra").touch()
+        self.commit(self.pin)
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("--repo is at", out)
+
+    def test_formal_does_not_pin_ziren(self):
+        fv.dump({"ProjectZKM/Ziren": {"rev": A}}, self.formal / "sources.json")
+        self.publish()
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("does not pin Ziren", out)
+
+    def test_missing_and_duplicate_receipts(self):
+        self.second["results"][self.name] = self.result
+        self.publish()
+        self.assertIn("duplicate replay receipt", self.check()[1])
+        self.second["results"].clear()
+        self.first["results"].clear()
+        self.publish()
+        rc, out = self.check(bootstrap=True)
+        self.assertEqual(rc, 1, out)
+        self.assertIn("missing replay receipt", out)
+
+    def test_reject_bad_audit_and_failed_selector(self):
+        self.result["axioms"] = ["sorryAx"]
+        self.publish()
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("failed proof or axiom audit for " + self.name, out)
+        self.result["axioms"] = []
+        self.selector["regenerated"]["statement_matches"] = False
+        self.publish()
+        rc, out = self.check()
+        self.assertEqual(rc, 1, out)
+        self.assertIn("failed proof or axiom audit for " + self.selector["name"], out)
 
 
 # (file under crates/core/machine/src/alu, text to replace, replacement, the chip that must change)

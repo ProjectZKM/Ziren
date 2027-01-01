@@ -1,12 +1,13 @@
 #!/usr/bin/env python3
 """fv_manifest.py: fingerprint what `zkm-picus` extracts from every chip, and pin it.
 
-    fv_manifest.py --check [--against BASE_MANIFEST]    compare this checkout with the manifest
-    fv_manifest.py --update --reason TEXT [--formal-ref URL]
+    fv_manifest.py --check [--against BASE_MANIFEST] [--baseline-repo PIN --formal-repo FORMAL]
+                                                        compare this checkout with the manifest
+    fv_manifest.py --update --reason TEXT --formal-ref REF
                                                         rewrite the manifest after a chip change
     fv_manifest.py --rebaseline --ziren REV --ziren-formal REV
                                                         ziren-formal replayed its proofs at REV
-    fv_manifest.py --verify-baseline --repo PIN_CHECKOUT [--formal-sources sources.json]
+    fv_manifest.py --verify-baseline --repo PIN_CHECKOUT --formal-repo FORMAL_CHECKOUT
                                                         do the proofs' fingerprints match the pin?
 
 The determinism proofs of the chips live in ProjectZKM/ziren-formal, which pins one Ziren commit
@@ -22,15 +23,15 @@ and, per chip, the SHA-256 of its `.picus` program.  The text is hashed as gener
 variable changes the fingerprint, because the proofs name the variables.  Nothing in the output
 depends on the checkout path, and every map is written sorted.
 
-`stale` lists the chips whose fingerprint differs from the one ziren-formal proved, each with the
-proved fingerprint and the stated reason of every change.  A chip that is not listed has, at this
-commit, the fingerprint it had at `baseline.ziren`; `--verify-baseline` checks that claim against
-a checkout of that commit.
+A chip in `stale` differs from its baseline fingerprint. A change to the shared prelude makes
+every chip stale until the prelude is restored or the proofs are replayed. The two histories
+are independent. CI checks both against the pinned extraction and the recorded Lean audits.
 
 The script needs `zkm-picus` and Python 3.9; it reads nothing under `crates/fv/lean4`.
 Exit status: 0 unchanged, 1 a fingerprint or the policy differs, 2 bad usage or unreadable input.
 """
 import argparse
+import copy
 import hashlib
 import json
 import os
@@ -46,6 +47,11 @@ HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 MANIFEST = HERE.parent / "fv-manifest.json"
 FORMAL = "https://github.com/ProjectZKM/ziren-formal"
+
+FORMAL_REF = re.compile(
+    rf"(?:{re.escape(FORMAL)}/(?:issues|pull)/|(?:ProjectZKM/)?ziren-formal#)[1-9][0-9]*")
+BATCH = "Projects/Ziren/ZkmCoreMachine/Legacy/Batch"
+ALLOWED_AXIOMS = {"propext", "Quot.sound", "Classical.choice"}
 
 # One run for every chip, then the chips whose proofs are written against other options.
 RUNS = (
@@ -97,10 +103,18 @@ def blocks(lines):
     return [[l.rstrip() for l in b] for b in out]
 
 
+def lean_ident(title):
+    """Match lean_ident in src/lean.rs and check against the actual generated namespace."""
+    name = re.sub(r"[^a-zA-Z0-9]+", "_", title).strip("_")
+    return "M_" + name if not name or name[0].isdigit() else name
+
+
 def scan_module(chip, title, body):
     if not body or not body[0].startswith("namespace "):
         raise Unreadable(f"{chip}: module `{title}` does not open a namespace")
     name = body[0].split()[1]
+    if name != lean_ident(title):
+        raise Unreadable(f"{chip}: unexpected namespace {name} for module {title}")
     if f"end {name}" not in body:
         raise Unreadable(f"{chip}: module `{title}` is not closed by `end {name}`")
     body = body[1:body.index(f"end {name}")]
@@ -244,19 +258,37 @@ def dump(manifest, path):
 def well_formed(manifest):
     """Problems of the manifest alone: a hand edit that left it inconsistent."""
     problems = []
+    if set(manifest["baseline"]) != {"ziren", "ziren_formal"}:
+        problems.append("expected only the two baseline commits")
     for key in ("ziren", "ziren_formal"):
-        if not re.fullmatch(r"[0-9a-f]{40}", str(manifest.get("baseline", {}).get(key))):
+        rev = manifest["baseline"].get(key)
+        if not isinstance(rev, str) or not re.fullmatch(r"[0-9a-f]{40}", rev):
             problems.append(f"baseline.{key} is not a full commit id")
     for chip, entry in manifest["chips"].items():
         if entry["fingerprint"] != chip_fingerprint(entry):
             problems.append(f"{chip}: `fingerprint` is not the hash of its modules")
-    for chip, entry in manifest["stale"].items():
-        now = manifest["chips"].get(chip, {}).get("fingerprint")
-        if now == entry.get("proved_fingerprint"):
-            problems.append(f"{chip}: listed as stale with the proved fingerprint")
-        changes = entry.get("changes") or []
-        if not changes or not all(str(c.get("reason") or "").strip() for c in changes):
-            problems.append(f"{chip}: a stale chip needs a stated reason for every change")
+    if manifest.get("extractor") != [" ".join(run) for run in RUNS]:
+        problems.append("extractor options differ from the manifest")
+    entries = [(chip, manifest["chips"].get(chip, {}).get("fingerprint"), entry)
+               for chip, entry in manifest["stale"].items()]
+    if "stale_prelude" in manifest:
+        entries.append(("prelude", manifest["prelude"], manifest["stale_prelude"]))
+    for label, now, entry in entries:
+        original = entry["proved_fingerprint"]
+        if original == now or (original is None and label == "prelude"):
+            problems.append(f"{label}: invalid stale fingerprint")
+        elif original is not None and not re.fullmatch(r"[0-9a-f]{64}", original):
+            problems.append(f"{label}: invalid proved fingerprint")
+        changes = entry.get("changes")
+        if not isinstance(changes, list) or not changes:
+            problems.append(f"{label}: missing change history")
+            continue
+        for change in changes:
+            reason, ref = change.get("reason"), change.get("ziren_formal")
+            if not isinstance(reason, str) or not reason.strip():
+                problems.append(f"{label}: a stale chip needs a stated reason for every change")
+            if not isinstance(ref, str) or not FORMAL_REF.fullmatch(ref):
+                problems.append(f"{label}: every change needs a valid ziren-formal issue or PR")
     return problems
 
 
@@ -295,6 +327,18 @@ def proved(manifest):
     return {chip: fp for chip, fp in out.items() if fp is not None}
 
 
+def formal_refs(manifest):
+    entries = [*manifest["stale"].values(), manifest.get("stale_prelude", {})]
+    return {change["ziren_formal"] for entry in entries for change in entry.get("changes", [])}
+
+
+def stale_chips(manifest):
+    stale = set(manifest["stale"])
+    if "stale_prelude" in manifest:
+        stale.update(manifest["chips"])
+    return sorted(stale)
+
+
 def say(text, level=None):
     """Print; as a workflow annotation too when GitHub Actions is listening."""
     print(text, flush=True)
@@ -309,8 +353,8 @@ The determinism proofs in ziren-formal are checked against the fingerprints in
 If the change is intended:
   1. cargo build --release -p zkm-picus
      python3 crates/fv/picus/scripts/fv_manifest.py --update \\
-         --reason "<why the constraints changed>" [--formal-ref <issue or PR in ziren-formal>]
-     and commit the manifest in this pull request. The chips are then listed under `stale`.
+         --reason "<why the constraints changed>" --formal-ref "ziren-formal#<number>"
+     and commit the manifest in this pull request. A changed prelude affects every chip.
   2. Open or link the matching update in {formal}: the proofs of these chips
      have to be replayed at the new Ziren commit, and its pin moved.
 If the change is not intended, the edit altered a chip's constraints: undo it."""
@@ -324,25 +368,35 @@ def check(args):
     if manifest.get("prelude") != now["prelude"]:
         problems.append("the generated prelude ZirenDet/Basic.lean changed (every chip imports it)")
     diff = differences(manifest["chips"], now["chips"])
+    stale = stale_chips(manifest)
+    base = load(args.against) if args.against else None
+    verified = False
+    if args.baseline_repo and not problems:
+        # Never reuse a PR binary or --from-dir as evidence for the pinned commit.
+        pin = copy.copy(args)
+        pin.repo, pin.picus, pin.work, pin.from_dir = args.baseline_repo, None, None, None
+        pin.report = None
+        verified = verify_baseline(pin) == 0
+        if not verified:
+            problems.append("baseline verification failed")
+    if base is not None:
+        problems.extend(policy(base, manifest, verified))
     if args.report:
-        Path(args.report).write_text(json.dumps({"changed": diff, "problems": problems},
-                                                indent=1, sort_keys=True) + "\n")
+        refs = formal_refs(manifest) if not problems else set()
+        report = {"changed": diff, "problems": problems, "stale": stale,
+                  "new_formal_refs": sorted(refs - (formal_refs(base) if base else set()))}
+        Path(args.report).write_text(json.dumps(report, indent=1, sort_keys=True) + "\n")
     if diff or problems:
         status = 1
-        lines = [f"{len(diff)} chip(s) no longer match the formal-verification manifest:"]
+        lines = ["Formal-verification manifest check failed."]
         lines += [f"  {chip}: {'; '.join(what) or 'fingerprint'}" for chip, what in diff.items()]
         lines += [f"  manifest: {p}" for p in problems]
-        lines += ["", INSTRUCTIONS.format(manifest=rel(args.manifest), formal=FORMAL)]
+        if diff or manifest["prelude"] != now["prelude"]:
+            lines += ["", INSTRUCTIONS.format(manifest=rel(args.manifest), formal=FORMAL)]
         say("\n".join(lines), "error")
-    if args.against:
-        errors, notes = policy(load(args.against), manifest)
-        for note in notes:
-            say(note, "warning")
-        if errors:
-            status = 1
-            say("\n".join(["The manifest changed against the rules:"] +
-                          [f"  {e}" for e in errors]), "error")
-    stale = sorted(manifest["stale"])
+    if "stale_prelude" in manifest:
+        say("The generated Basic.lean differs from the baseline. Every chip needs replay.",
+            "warning")
     if status == 0:
         say(f"{len(now['chips'])} chips match the manifest "
             f"(baseline Ziren {manifest['baseline']['ziren'][:12]}, "
@@ -353,38 +407,37 @@ def check(args):
     return status
 
 
-def policy(base, head):
-    """What a pull request may do to the manifest: BASE is the target branch's, HEAD its own.
-
-    A fingerprint may change only if the chip ends up listed as stale with a reason, or back at
-    its proved fingerprint.  Moving the baseline is the one way to clear the list; it is reported,
-    and `--verify-baseline` (nightly) checks it against the pinned commit."""
-    errors, notes = [], []
+def policy(base, head, verified=False):
+    """Preserve the baseline and append-only histories, except on a verified baseline move."""
     if base["baseline"] != head["baseline"]:
-        notes.append(
-            f"The baseline moves from Ziren {base['baseline']['ziren'][:12]} / ziren-formal "
-            f"{base['baseline']['ziren_formal'][:12]} to {head['baseline']['ziren'][:12]} / "
-            f"{head['baseline']['ziren_formal'][:12]}: check that ziren-formal pins that Ziren "
-            "commit and replayed its proofs there.")
-        return errors, notes
-    for chip in differences(base["chips"], head["chips"]):
-        entry = head["stale"].get(chip)
-        now = head["chips"].get(chip, {}).get("fingerprint")
-        if entry is None:
-            if chip in base["stale"] and now == base["stale"][chip].get("proved_fingerprint"):
-                continue        # back at the proved fingerprint
-            errors.append(f"{chip}: fingerprint changed but the chip is not listed under `stale`")
-        elif len(entry["changes"]) <= len(base["stale"].get(chip, {}).get("changes", [])):
-            errors.append(f"{chip}: fingerprint changed without a new entry in `stale.changes`")
-    for chip, entry in base["stale"].items():
-        if chip not in head["stale"] and \
-                head["chips"].get(chip, {}).get("fingerprint") != entry.get("proved_fingerprint"):
-            errors.append(f"{chip}: removed from `stale` although its fingerprint is not the "
-                          "proved one")
-        elif chip in head["stale"] and \
-                head["stale"][chip].get("proved_fingerprint") != entry.get("proved_fingerprint"):
-            errors.append(f"{chip}: `proved_fingerprint` changed without a new baseline")
-    return errors, notes
+        return [] if verified else ["a baseline change requires --baseline-repo and --formal-repo"]
+
+    errors = []
+
+    def transition(label, before, after, old, new):
+        original = old["proved_fingerprint"] if old else before
+        if new is None:
+            if after != original:
+                errors.append(f"{label}: removed from `stale` before restoration" if old else
+                              f"{label}: fingerprint changed without a stale entry")
+            return
+        if new["proved_fingerprint"] != original:
+            errors.append(f"{label}: changed proved fingerprint without a new baseline")
+        history = old["changes"] if old else []
+        changes = new["changes"]
+        if changes[:len(history)] != history:
+            errors.append(f"{label}: changed the existing history")
+        if before != after and len(changes) <= len(history):
+            errors.append(f"{label}: fingerprint changed without a new history entry")
+
+    transition("prelude", base["prelude"], head["prelude"],
+               base.get("stale_prelude"), head.get("stale_prelude"))
+    for chip in sorted(set(base["chips"]) | set(head["chips"]) |
+                       set(base["stale"]) | set(head["stale"])):
+        transition(chip, base["chips"].get(chip, {}).get("fingerprint"),
+                   head["chips"].get(chip, {}).get("fingerprint"),
+                   base["stale"].get(chip), head["stale"].get(chip))
+    return errors
 
 
 def git_head(repo):
@@ -402,20 +455,28 @@ def update(args):
     if not (args.reason or "").strip():
         raise Unreadable("--update changes " + (", ".join(diff) or "the prelude") +
                          ": state why with --reason")
+    if not FORMAL_REF.fullmatch(args.formal_ref or ""):
+        raise Unreadable("--update needs --formal-ref with a ziren-formal issue or PR "
+                         "(e.g. ziren-formal#123)")
     change = {"reason": args.reason.strip(), "ziren_formal": args.formal_ref,
               "ziren_parent": git_head(args.repo)}
-    stale = manifest["stale"]
-    for chip in diff:
-        old = manifest["chips"].get(chip, {}).get("fingerprint")
-        new = now["chips"].get(chip, {}).get("fingerprint")
-        entry = stale.setdefault(chip, {"proved_fingerprint": old, "changes": []})
-        if new is not None and new == entry["proved_fingerprint"]:
-            del stale[chip]
+
+    def record(entries, key, old, new):
+        entry = entries.setdefault(key, {"proved_fingerprint": old, "changes": []})
+        if new == entry["proved_fingerprint"]:
+            del entries[key]
         else:
             entry["changes"].append(change)
+
+    if manifest["prelude"] != now["prelude"]:
+        record(manifest, "stale_prelude", manifest["prelude"], now["prelude"])
+    for chip in diff:
+        record(manifest["stale"], chip, manifest["chips"].get(chip, {}).get("fingerprint"),
+               now["chips"].get(chip, {}).get("fingerprint"))
     manifest["chips"], manifest["prelude"] = now["chips"], now["prelude"]
     dump(manifest, args.manifest)
     say(f"updated {rel(args.manifest)}: {', '.join(diff) or 'prelude'}")
+    stale = stale_chips(manifest)
     if stale:
         say(f"stale until ziren-formal replays them: {', '.join(sorted(stale))}")
     return 0
@@ -434,34 +495,93 @@ def rebaseline(args):
     dump(manifest, args.manifest)
     say(f"wrote {rel(args.manifest)}: {len(now['chips'])} chips, baseline Ziren {args.ziren[:12]}, "
         f"ziren-formal {args.ziren_formal[:12]}. Run --verify-baseline on a checkout of "
-        f"{args.ziren[:12]} before committing.")
+        f"{args.ziren[:12]} with --formal-repo at {args.ziren_formal[:12]} before committing.")
     return 0
 
 
+def formal_json(repo, rev, path):
+    """Read the committed blob, independent of working-tree changes."""
+    done = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=repo, capture_output=True)
+    if done.returncode:
+        raise Unreadable(f"missing {path} at ziren-formal {rev}")
+    return json.loads(done.stdout)
+
+
+def audit_receipts(repo, baseline, chips):
+    """Match every extracted declaration to one successful audit in the pinned repository."""
+    rev, pin = baseline["ziren_formal"], baseline["ziren"]
+    if git_head(repo) != rev:
+        return [f"--formal-repo must be checked out at {rev}"]
+    sources = formal_json(repo, rev, "sources.json")
+    if sources["ProjectZKM/Ziren"]["rev"] != pin:
+        return [f"ziren-formal {rev} does not pin Ziren {pin}"]
+    first, second, transfer = [formal_json(repo, rev, f"{BATCH}/{name}.json")
+                               for name in ("current", "second", "transfer")]
+    if (transfer["current_rev"] != pin or first["generated"] != second["generated"]
+            or not re.fullmatch("[0-9a-f]{64}", first["generated"])):
+        return ["the replay receipts disagree on the input revision or generated files"]
+
+    expected = {f"ZirenDet.Chips.{chip}.{lean_ident(title)}.{thm}"
+                for chip, entry in chips.items() for title, mod in entry["modules"].items()
+                for thm in mod["theorems"]}
+    problems, seen = [], set()
+
+    def record(name, result, passed):
+        if name in seen:
+            problems.append(f"duplicate replay receipt for {name}")
+        seen.add(name)
+        axioms = result.get("axioms")
+        if not passed or not isinstance(axioms, list) or not set(axioms) <= ALLOWED_AXIOMS:
+            problems.append(f"failed proof or axiom audit for {name}")
+
+    for batch in (first, second):
+        for name, result in batch["results"].items():
+            record(name, result, result["status"] == "pass")
+    for chip, entry in transfer["selectors"].items():
+        # Some historical scripts are negative controls. Only the selected proof counts.
+        method = entry["accepted"] if entry["accepted"] is not None else "regenerated"
+        result = entry[method]
+        record(entry["name"], result, entry["name"] == f"ZirenDet.Chips.{chip}.top.postconditions"
+               and result["status"] == "accepted" and result["exit_code"] == 0
+               and result["statement_matches"] is True)
+    problems.extend(f"missing replay receipt for {name}" for name in sorted(expected - seen))
+    problems.extend(f"unexpected replay receipt for {name}" for name in sorted(seen - expected))
+    if not problems:
+        say(f"{len(seen)} declarations match audited receipts at ziren-formal {rev[:12]}")
+    return problems
+
+
 def verify_baseline(args):
-    """Extract a checkout of `baseline.ziren` and compare with what the manifest says was proved."""
+    """Check both commits. Offline --from-dir compares fingerprints only."""
     manifest = load(args.manifest)
     problems = well_formed(manifest)
-    head = git_head(args.repo)
-    pin = manifest["baseline"]["ziren"]
-    if not args.from_dir and head != pin:
-        problems.append(f"--repo is at {head}, the baseline is {pin}")
-    if args.formal_sources:
-        try:
-            pinned = json.loads(Path(args.formal_sources).read_text())["ProjectZKM/Ziren"]["rev"]
-        except (OSError, ValueError, KeyError) as e:
-            raise Unreadable(f"cannot read the Ziren pin from {args.formal_sources}: {e!r}")
-        if pinned != pin:
-            problems.append(
-                f"ziren-formal now pins Ziren {pinned}; replay finished there means: "
-                f"`--rebaseline --ziren {pinned} --ziren-formal <its commit>` here")
-    then = {chip: entry["fingerprint"] for chip, entry in current(args)["chips"].items()}
+    baseline = manifest["baseline"]
+    pin = baseline["ziren"]
+    if not args.from_dir:
+        head = git_head(args.repo)
+        if head != pin:
+            problems.append(f"--repo is at {head}, the baseline is {pin}")
+        if not args.formal_repo:
+            problems.append("baseline verification requires --formal-repo")
+    if problems:
+        say("\n".join(problems), "error")
+        return 1
+
+    extracted = current(args)
+    if args.formal_repo:
+        problems.extend(audit_receipts(args.formal_repo, baseline, extracted["chips"]))
+    else:
+        say("Offline fingerprint comparison only. No proof receipts checked.", "warning")
+    prelude = manifest.get("stale_prelude", {}).get("proved_fingerprint", manifest["prelude"])
+    if extracted["prelude"] != prelude:
+        problems.append("the recorded prelude differs from Basic.lean at the baseline")
+    then = {chip: entry["fingerprint"] for chip, entry in extracted["chips"].items()}
     claimed = proved(manifest)
     wrong = sorted(c for c in set(then) | set(claimed) if then.get(c) != claimed.get(c))
-    stale = sorted(manifest["stale"])
+    stale = stale_chips(manifest)
     if args.report:
         Path(args.report).write_text(json.dumps(
-            {"baseline": manifest["baseline"], "stale": stale, "mismatch": wrong,
+            {"baseline": baseline, "stale": stale, "mismatch": wrong,
              "problems": problems}, indent=1, sort_keys=True) + "\n")
     if wrong or problems:
         lines = [f"The manifest does not describe Ziren {pin[:12]}:"]
@@ -472,9 +592,8 @@ def verify_baseline(args):
         lines += [f"  {p}" for p in problems]
         say("\n".join(lines), "error")
         return 1
-    say(f"{len(then)} chips at Ziren {pin[:12]} have the fingerprints the manifest records as "
-        f"proved; {len(then) - len([c for c in stale if c in then])} of them are unchanged at "
-        f"this commit, {len(stale)} stale" + (f": {', '.join(stale)}" if stale else ""))
+    say(f"Basic.lean and {len(then)} chip fingerprints match Ziren {pin[:12]}. "
+        f"{len(stale)} stale at this commit.")
     return 0
 
 
@@ -502,9 +621,8 @@ def main(argv):
     ap.add_argument("--report", help="--check, --verify-baseline: write the result as JSON")
     ap.add_argument("--reason", help="--update: why the constraints changed")
     ap.add_argument("--formal-ref", help="--update: the issue or pull request in ziren-formal")
-    ap.add_argument("--formal-sources",
-                    help="--verify-baseline: ziren-formal's sources.json, whose Ziren pin must "
-                         "be the baseline")
+    ap.add_argument("--baseline-repo", help="--check: rebuild and verify the pinned Ziren checkout")
+    ap.add_argument("--formal-repo", help="ziren-formal checkout at baseline.ziren_formal")
     ap.add_argument("--ziren", help="--rebaseline: the Ziren commit ziren-formal pins")
     ap.add_argument("--ziren-formal", help="--rebaseline: the ziren-formal commit")
     args = ap.parse_args(argv)
@@ -516,7 +634,7 @@ def main(argv):
         if args.rebaseline:
             return rebaseline(args)
         return verify_baseline(args)
-    except Unreadable as e:
+    except (Unreadable, KeyError, ValueError, TypeError, OSError, subprocess.CalledProcessError) as e:
         print(f"fv_manifest: {e}", file=sys.stderr)
         return 2
 
