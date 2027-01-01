@@ -91,6 +91,7 @@ impl LookupKind {
             LookupKind::State,
             LookupKind::MemoryGlobalInitControl,
             LookupKind::MemoryGlobalFinalizeControl,
+            LookupKind::PrecompileChain,
             LookupKind::MemoryImage,
         ]
     }
