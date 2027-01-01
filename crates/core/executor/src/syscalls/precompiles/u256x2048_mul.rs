@@ -35,6 +35,10 @@ impl Syscall for U256xU2048MulSyscall {
         rt.check_ptr(b_ptr, U2048_NUM_WORDS as u32 * 4)?;
         rt.check_ptr(lo_ptr, U2048_NUM_WORDS as u32 * 4)?;
         rt.check_ptr(hi_ptr, U256_NUM_WORDS as u32 * 4)?;
+        // The factors are read at `clk`, and the two parts of the product written at `clk + 1`.
+        let (u256_bytes, u2048_bytes) = (U256_NUM_WORDS as u32 * 4, U2048_NUM_WORDS as u32 * 4);
+        SyscallContext::check_disjoint((a_ptr, u256_bytes), (b_ptr, u2048_bytes))?;
+        SyscallContext::check_disjoint((lo_ptr, u2048_bytes), (hi_ptr, u256_bytes))?;
 
         let (a_memory_records, a) = rt.mr_slice(a_ptr, U256_NUM_WORDS);
         let (b_memory_records, b) = rt.mr_slice(b_ptr, U2048_NUM_WORDS);

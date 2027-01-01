@@ -27,7 +27,7 @@ use crate::{
     minimal_trace::MinimalTrace,
     programs::tests::{
         exit_outside_unconstrained_program, pointer_call_program, poseidon2_word_program,
-        syscall_in_delay_slot_program, two_operand_call_program,
+        syscall_in_delay_slot_program, two_operand_call_program, u256x2048_mul_program,
         unconstrained_in_delay_slot_program,
     },
     tracing_vm::drive_tracing_vm_parallel,
@@ -444,9 +444,6 @@ fn arguments_outside_a_call_are_refused() {
         let program = pointer_call_program(code as u32, &[1; 32], a1);
         assert_eq!(run_in_every_mode(&program), refused, "{code}");
     }
-    // One pointer for the message schedule and the state.
-    let program = pointer_call_program(SHA_COMPRESS as u32, &[1; 64], 0x2000_0000);
-    assert_eq!(run_in_every_mode(&program), refused);
     // The input length, after the 16 words of the output, in blocks of 36 words.
     for (length, accepted) in [(36, true), (0, false), (35, false)] {
         let mut output = [0; 17];
@@ -475,5 +472,56 @@ fn an_edwards_addition_that_divides_by_zero_is_refused() {
             &to_words(&[&one, &y], 8),
         );
         assert_eq!(run_in_every_mode(&program), Err(format!("{refused:?}")));
+    }
+}
+
+/// Operands a precompile accesses at one clock must not share a word. An operand it reads at `clk`
+/// may be the one it writes at `clk + 1`.
+#[test]
+fn operands_accessed_at_one_clock_must_not_overlap() {
+    use SyscallCode::*;
+    let x_ptr = 0x2000_0000;
+    let refused = |a, b| Err::<(), _>(format!("{:?}", ExecutionError::OverlappingOperands(a, b)));
+    let run = |program: &Program| run_in_every_mode(program).map(|_| ());
+
+    // The message schedule (64 words) and the state (8 words), both read at `clk`.
+    for (h_word, overlaps) in [(0, true), (4, true), (63, true), (64, false)] {
+        let h_ptr = x_ptr + 4 * h_word;
+        let program = pointer_call_program(SHA_COMPRESS as u32, &[1; 72], h_ptr);
+        let expected = if overlaps { refused(x_ptr, h_ptr) } else { Ok(()) };
+        assert_eq!(run(&program), expected, "state at word {h_word}");
+    }
+
+    // The Keccak input (36 words) and its length, 16 words after the output. The output itself
+    // may lie in the input.
+    for (output_word, overlaps) in [(0, true), (19, true), (20, false), (36, false)] {
+        let mut words = [1; 53];
+        words[output_word + 16] = 36;
+        let output_ptr = x_ptr + 4 * output_word as u32;
+        let program = pointer_call_program(KECCAK_SPONGE as u32, &words, output_ptr);
+        let expected = if overlaps { refused(x_ptr, output_ptr + 64) } else { Ok(()) };
+        assert_eq!(run(&program), expected, "output at word {output_word}");
+    }
+
+    // The factors of the 256 by 2048 bit product are read at `clk`, its parts written at
+    // `clk + 1`: one may be written over the factors.
+    let (a, b, lo, hi) = (x_ptr, x_ptr + 0x100, x_ptr + 0x300, x_ptr + 0x500);
+    for (pointers, expected) in [
+        ((a, b, lo, hi), Ok(())),
+        ((a, b, b, a), Ok(())),
+        ((b + 32, b, lo, hi), refused(b + 32, b)),
+        ((b - 28, b, lo, hi), refused(b - 28, b)),
+        ((b - 32, b, lo, hi), Ok(())),
+        ((a, b, lo, lo), refused(lo, lo)),
+        ((a, b, lo, lo + 252), refused(lo, lo + 252)),
+        ((a, b, lo, lo + 256), Ok(())),
+    ] {
+        let program = u256x2048_mul_program(pointers);
+        assert_eq!(run(&program), expected, "{pointers:x?}");
+    }
+
+    // One pointer for both operands of a call that reads at `clk` and writes at `clk + 1`.
+    for code in [UINT256_MUL, BN254_FP_MUL, BN254_FP2_MUL, BN254_FP2_ADD, ED_ADD] {
+        run(&pointer_call_program(code as u32, &[1; 16], x_ptr)).unwrap();
     }
 }

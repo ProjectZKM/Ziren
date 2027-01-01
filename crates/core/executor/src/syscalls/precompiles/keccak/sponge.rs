@@ -38,6 +38,9 @@ impl Syscall for KeccakSpongeSyscall {
             return Err(ExecutionError::InvalidSyscallArgs());
         }
         rt.check_ptr(input_ptr, input_len_u32s.saturating_mul(4))?;
+        // The input and its length, after the output, are read at `clk`; the output is written
+        // at `clk + 1`, over the input if the caller wants.
+        SyscallContext::check_disjoint((input_ptr, input_len_u32s * 4), (result_ptr + 16 * 4, 4))?;
         let blocks = input_len_u32s as usize / GENERAL_BLOCK_SIZE_U32S;
         if blocks > MAX_PERMS_PER_SHARD {
             return Err(ExecutionError::KeccakInputTooLong(blocks, MAX_PERMS_PER_SHARD));

@@ -566,6 +566,11 @@ pub enum ExecutionError {
     #[error("the quotient of the multiplication in {0} does not fit in {1} bytes")]
     ModularQuotientTooLarge(SyscallCode, usize),
 
+    /// Two operands of a precompile that it accesses at one clock share a word. The proof of an
+    /// access requires a later clock than the word's access before it.
+    #[error("the operands at {0:#x} and {1:#x} of a precompile overlap")]
+    OverlappingOperands(u32, u32),
+
     /// The program ended in unconstrained mode.
     #[error("program ended in unconstrained mode")]
     EndInUnconstrained(),

@@ -333,6 +333,17 @@ pub mod tests {
         Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
     }
 
+    /// A program that multiplies the 256-bit number at `a` by the 2048-bit number at `b` and
+    /// writes the low 2048 bits at `lo` and the high 256 bits at `hi`.
+    #[must_use]
+    pub fn u256x2048_mul_program((a, b, lo, hi): (u32, u32, u32, u32)) -> Program {
+        let mut instructions = Vec::new();
+        store_words(&mut instructions, a, &[3; 8]);
+        instructions.extend([li(2, 0x01_01_00_2F), li(4, a), li(5, b), li(6, lo), li(7, hi)]);
+        instructions.push(syscall());
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
     fn store_words(instructions: &mut Vec<Instruction>, ptr: u32, words: &[u32]) {
         for (i, word) in words.iter().enumerate() {
             instructions.push(li(8, *word));

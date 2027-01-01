@@ -55,6 +55,18 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
         }
     }
 
+    /// Refuse two operands, given as pointer and length in bytes, that share a word, for a call
+    /// that accesses both at one clock. Operands accessed at different clocks, one read at `clk`
+    /// and the other written at `clk + 1`, may overlap. Both must have passed
+    /// [`Self::check_ptr`].
+    pub(crate) fn check_disjoint(a: (u32, u32), b: (u32, u32)) -> Result<(), ExecutionError> {
+        if a.0 < b.0 + b.1 && b.0 < a.0 + a.1 {
+            Err(ExecutionError::OverlappingOperands(a.0, b.0))
+        } else {
+            Ok(())
+        }
+    }
+
     /// Refuse a coordinate that is not below `modulus`.
     pub(crate) fn check_canonical(
         element: &BigUint,
