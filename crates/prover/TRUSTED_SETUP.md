@@ -16,6 +16,11 @@ Download the Plonk SRS keys and prepare the directory to generate Groth16 setup 
 make build-circuits
 ```
 
+The PLONK build uses the Aztec Ignition SRS whatever the directory: it reads `srs.bin` there, or
+downloads it, and refuses a file whose points are not the powers of the ceremony's last
+contribution. Only the development builds (`try_build_plonk_bn254_artifacts_dev`) use parameters
+they draw themselves, and print a warning.
+
 The trusted setup process will overwrite the proving key, verifying key, and the relevant
 contracts in the `build/groth16` directory:
 

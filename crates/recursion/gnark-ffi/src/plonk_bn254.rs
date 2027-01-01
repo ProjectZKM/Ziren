@@ -10,7 +10,10 @@ use std::{
 };
 
 use crate::{
-    ffi::{build_plonk_bn254, prove_plonk_bn254, test_plonk_bn254, verify_plonk_bn254},
+    ffi::{
+        build_plonk_bn254, build_plonk_bn254_unsafe_dev, prove_plonk_bn254, test_plonk_bn254,
+        verify_plonk_bn254,
+    },
     witness::GnarkWitness,
     PlonkBn254Proof,
 };
@@ -58,8 +61,27 @@ impl PlonkBn254Prover {
         );
     }
 
-    /// Builds the PLONK circuit locally.
+    /// Builds the PLONK circuit locally, with the Aztec Ignition SRS.
     pub fn build<C: Config>(constraints: Vec<Constraint>, witness: Witness<C>, build_dir: PathBuf) {
+        Self::build_with(constraints, witness, build_dir, build_plonk_bn254);
+    }
+
+    /// Builds the PLONK circuit with parameters whose secret the build draws instead of the Aztec
+    /// Ignition SRS. Proofs under these keys show nothing: for tests only.
+    pub fn build_unsafe_dev<C: Config>(
+        constraints: Vec<Constraint>,
+        witness: Witness<C>,
+        build_dir: PathBuf,
+    ) {
+        Self::build_with(constraints, witness, build_dir, build_plonk_bn254_unsafe_dev);
+    }
+
+    fn build_with<C: Config>(
+        constraints: Vec<Constraint>,
+        witness: Witness<C>,
+        build_dir: PathBuf,
+        build_keys: fn(&str),
+    ) {
         let serialized = serde_json::to_string(&constraints).unwrap();
 
         let constraints_path = build_dir.join("constraints.json");
@@ -72,7 +94,7 @@ impl PlonkBn254Prover {
         let serialized = serde_json::to_string(&gnark_witness).unwrap();
         file.write_all(serialized.as_bytes()).unwrap();
 
-        build_plonk_bn254(build_dir.to_str().unwrap());
+        build_keys(build_dir.to_str().unwrap());
 
         Self::build_contracts(build_dir);
     }

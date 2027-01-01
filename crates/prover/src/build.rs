@@ -36,14 +36,17 @@ use crate::{
 
 pub const PART_STARK_VK_PATH: &str = "part_stark_vk.bin";
 
-/// Tries to build the PLONK artifacts inside the development directory.
+/// Tries to build the PLONK artifacts inside the development directory, with unsafe
+/// development parameters instead of the Aztec Ignition SRS.
 pub fn try_build_plonk_bn254_artifacts_dev(
     template_vk: &StarkVerifyingKey<OuterSC>,
     template_proof: &ShardProof<OuterSC>,
 ) -> PathBuf {
     let build_dir = plonk_bn254_artifacts_dev_dir();
     println!("[zkm] building plonk bn254 artifacts in development mode");
-    build_plonk_bn254_artifacts(template_vk, template_proof, &build_dir);
+    std::fs::create_dir_all(&build_dir).expect("failed to create build directory");
+    let (constraints, witness) = build_constraints_and_witness(template_vk, template_proof);
+    PlonkBn254Prover::build_unsafe_dev(constraints, witness, build_dir.clone());
     build_dir
 }
 
@@ -110,7 +113,7 @@ pub fn dvsnark_bn254_artifacts_dev_dir() -> PathBuf {
 }
 
 /// Build the plonk bn254 artifacts to the given directory for the given verification key and
-/// template proof.
+/// template proof, with the Aztec Ignition SRS whatever the directory.
 pub fn build_plonk_bn254_artifacts(
     template_vk: &StarkVerifyingKey<OuterSC>,
     template_proof: &ShardProof<OuterSC>,
