@@ -353,17 +353,26 @@ fn main() {
                 continue;
             }
         }
+        // In both formats a snippet error must leave both files untouched.
+        let lean_chip = writes_lean.then(|| {
+            lean::render_chip(&program, &chip.name(), &names).unwrap_or_else(|e| {
+                eprintln!("Cannot generate Lean for {}: {e}", chip.name());
+                std::process::exit(1);
+            })
+        });
         if matches!(args.format, Format::Picus | Format::Both) {
             let path = args.picus_out_dir.join(format!("{}.picus", chip.name()));
-            program.write_to_path(&path).unwrap_or_else(|e| panic!("write {path:?}: {e}"));
+            program.write_to_path(&path).unwrap_or_else(|e| {
+                eprintln!("Cannot write {}: {e}", path.display());
+                std::process::exit(1);
+            });
             println!("  wrote {}", path.display());
         }
-        if matches!(args.format, Format::Lean | Format::Both) {
-            let path = lean::write_chip(&program, &chip.name(), &args.lean_out_dir, &names)
-                .unwrap_or_else(|e| {
-                    eprintln!("Cannot generate Lean for {}: {e}", chip.name());
-                    std::process::exit(1);
-                });
+        if let Some(rendered) = lean_chip {
+            let path = rendered.write_to(&args.lean_out_dir).unwrap_or_else(|e| {
+                eprintln!("Cannot write Lean for {}: {e}", chip.name());
+                std::process::exit(1);
+            });
             println!("  wrote {}", path.display());
         }
     }

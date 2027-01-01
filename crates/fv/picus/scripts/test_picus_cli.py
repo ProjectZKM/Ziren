@@ -77,6 +77,35 @@ class PicusCli(unittest.TestCase):
                     self.assertIn(f"cannot read snippet {bad}", log)
                     self.assertEqual(out.read_bytes(), b"previous extraction")
 
+    def test_default_mode_preserves_both_outputs_on_snippet_error(self):
+        for chip, filename in [("CloClz", "CloClz_is_clz.lean"),
+                               ("ShaCompress", "top_postconditions.lean")]:
+            with self.subTest(chip=chip):
+                work = self.root / chip
+                work.mkdir()
+                (work / filename).write_bytes(b"\xff")
+                lean = work / CHIPS / f"{chip}.lean"
+                picus = work / "picus_out" / f"{chip}.picus"
+                self.extract(work, "--chip", chip, snippets=work, status=1)
+                self.assertFalse(lean.exists())
+                self.assertFalse(picus.exists())
+
+                for path in (lean, picus):
+                    path.parent.mkdir(parents=True, exist_ok=True)
+                    path.write_bytes(b"previous extraction")
+                self.extract(work, "--chip", chip, snippets=work, status=1)
+                self.assertEqual(lean.read_bytes(), b"previous extraction")
+                self.assertEqual(picus.read_bytes(), b"previous extraction")
+
+    def test_picus_write_error_preserves_existing_lean(self):
+        lean = self.root / CHIPS / "Lt.lean"
+        lean.parent.mkdir(parents=True)
+        lean.write_bytes(b"previous extraction")
+        (self.root / "picus_out").touch()
+        log = self.extract(self.root, "--chip", "Lt", status=1)
+        self.assertIn("Lt.picus", log)
+        self.assertEqual(lean.read_bytes(), b"previous extraction")
+
     def test_pinned_gadget_and_selector_proofs(self):
         snippets = Path(os.environ.get("PICUS_SNIPPET_DIR", SNIPPETS)).resolve()
         args = ("--chip", "CloClz", "--shrcarry-summary", "precise",

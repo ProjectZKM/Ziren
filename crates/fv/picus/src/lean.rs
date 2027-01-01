@@ -2827,11 +2827,32 @@ pub fn write_chip(
     out_dir: &Path,
     names: &HashMap<usize, String>,
 ) -> io::Result<PathBuf> {
+    render_chip(program, chip, names)?.write_to(out_dir)
+}
+
+/// A complete Lean module, ready to write without reading any more snippets.
+pub struct RenderedChip {
+    ident: String,
+    source: Vec<u8>,
+}
+
+impl RenderedChip {
+    pub fn write_to(self, out_dir: &Path) -> io::Result<PathBuf> {
+        let dir = out_dir.join("ZirenDet").join("Chips");
+        fs::create_dir_all(&dir)?;
+        let path = dir.join(format!("{}.lean", self.ident));
+        fs::write(&path, self.source)?;
+        Ok(path)
+    }
+}
+
+/// Resolve all snippets, including those used only by the last module.
+pub fn render_chip(
+    program: &PicusProgram,
+    chip: &str,
+    names: &HashMap<usize, String>,
+) -> io::Result<RenderedChip> {
     let chip_ident = lean_ident(chip);
-    let dir = out_dir.join("ZirenDet").join("Chips");
-    fs::create_dir_all(&dir)?;
-    let path = dir.join(format!("{chip_ident}.lean"));
-    // Render one chip before replacing its file. A bad snippet can occur in the last module.
     let mut f = Vec::new();
     writeln!(
         f,
@@ -2848,8 +2869,7 @@ pub fn write_chip(
     }
     writeln!(f, "end ZirenDet.Chips.{chip_ident}\n")?;
     writeln!(f, "#print \"PICUS_FILE_DONE\"")?;
-    fs::write(&path, f)?;
-    Ok(path)
+    Ok(RenderedChip { ident: chip_ident, source: f })
 }
 
 /// Writes the shared prelude (`ZirenDet/Basic.lean`) if it is missing, (re)writes the root module
