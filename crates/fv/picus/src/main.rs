@@ -40,9 +40,10 @@ struct Args {
     #[arg(long = "picus-out-dir", value_name = "DIR", value_hint = ValueHint::DirPath, env = "PICUS_OUT_DIR", default_value = "picus_out")]
     pub picus_out_dir: PathBuf,
 
-    /// Root of the Lean project (`ZirenDet.lean` + `ZirenDet/Chips/<Chip>.lean` are written
-    /// under it).  Can be overridden with LEAN_OUT_DIR.
-    #[arg(long = "lean-out-dir", value_name = "DIR", value_hint = ValueHint::DirPath, env = "LEAN_OUT_DIR", default_value = "crates/fv/lean4")]
+    /// Directory for the Lean files (`ZirenDet.lean`, `ZirenDet/Basic.lean` and
+    /// `ZirenDet/Chips/<Chip>.lean` are written under it).  Can be overridden with LEAN_OUT_DIR.
+    /// The `ZirenDet` library they import is in ProjectZKM/ziren-formal, not in this repository.
+    #[arg(long = "lean-out-dir", value_name = "DIR", value_hint = ValueHint::DirPath, env = "LEAN_OUT_DIR", default_value = "lean_out")]
     pub lean_out_dir: PathBuf,
 
     /// Which back ends to write.
@@ -283,6 +284,23 @@ fn main() {
             .collect()
     };
 
+    // `--analyze` without `--derive` writes no file.
+    let writes = !args.analyze || args.derive;
+    let writes_lean = writes && matches!(args.format, Format::Lean | Format::Both);
+    if writes_lean {
+        match lean::snippet_dir() {
+            Some(dir) if !dir.is_dir() => {
+                eprintln!("PICUS_SNIPPET_DIR={} is not a directory", dir.display());
+                std::process::exit(2);
+            }
+            Some(dir) => eprintln!("Lean snippets: {}", dir.display()),
+            None => eprintln!(
+                "Lean snippets: none (PICUS_SNIPPET_DIR is unset). Chip files are written \
+                 without the hand-written gadget and selector proofs."
+            ),
+        }
+    }
+
     zkm_picus::lean::REPLAY_DIAGNOSE
         .store(args.derive_diagnose, std::sync::atomic::Ordering::Relaxed);
     let mut failures = Vec::new();
@@ -346,7 +364,7 @@ fn main() {
             println!("  wrote {}", path.display());
         }
     }
-    if matches!(args.format, Format::Lean | Format::Both) {
+    if writes_lean {
         lean::write_project_files(&args.lean_out_dir).expect("write lean project files");
     }
     if !failures.is_empty() {
