@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use zkm_curves::{CurveType, EllipticCurve};
+use zkm_curves::{params::FieldParameters, AffinePoint, CurveType, EllipticCurve};
 
 use crate::{
     events::{create_ec_double_event, ec_point_bytes, PrecompileEvent},
@@ -30,6 +30,10 @@ impl<E: EllipticCurve> Syscall for WeierstrassDoubleAssignSyscall<E> {
         let span = ec_point_bytes::<E>();
         rt.check_ptr(arg1, span)?;
         let event = create_ec_double_event::<E>(rt, arg1, arg2);
+        // The chip squares the x-coordinate as it is in memory.
+        let x = AffinePoint::<E>::from_words_le(&event.p).x;
+        let modulus = E::BaseField::modulus();
+        SyscallContext::check_quotient(syscall_code, &(&x * &x), &modulus, span as usize / 2)?;
         let syscall_event =
             rt.rt.syscall_event(event.clk, None, rt.next_pc, syscall_code.syscall_id(), arg1, arg2);
         match E::CURVE_TYPE {

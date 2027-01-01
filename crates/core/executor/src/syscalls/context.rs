@@ -7,6 +7,7 @@ use crate::{
 };
 
 use super::SyscallCode;
+use num::BigUint;
 
 /// The lowest address a precompile may access: above the registers and every reserved address
 /// (programs are loaded at `0x10000` and above).  The precompile chips check it.
@@ -51,6 +52,22 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
             Ok(())
         } else {
             Err(ExecutionError::InvalidMemoryAccess(Opcode::SYSCALL, ptr))
+        }
+    }
+
+    /// Refuse a call that reduces `product` by `modulus` when the quotient takes more than
+    /// `bytes` bytes, the quotient columns of its chip. A product with one factor below the
+    /// modulus and the other of at most `bytes` bytes never does.
+    pub(crate) fn check_quotient(
+        code: SyscallCode,
+        product: &BigUint,
+        modulus: &BigUint,
+        bytes: usize,
+    ) -> Result<(), ExecutionError> {
+        if *product < (modulus << (8 * bytes)) {
+            Ok(())
+        } else {
+            Err(ExecutionError::ModularQuotientTooLarge(code, bytes))
         }
     }
 

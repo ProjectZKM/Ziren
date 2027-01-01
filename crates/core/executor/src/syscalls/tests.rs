@@ -3,8 +3,16 @@
 
 use std::sync::Arc;
 
+use num::{BigUint, One, Zero};
 use p3_field::PrimeField32;
 use p3_koala_bear::KoalaBear;
+use zkm_curves::{
+    edwards::ed25519::Ed25519BaseField,
+    params::FieldParameters,
+    weierstrass::{
+        bls12_381::Bls12381BaseField, bn254::Bn254BaseField, secp256k1::Secp256k1BaseField,
+    },
+};
 use zkm_pcs::ZKMCoreOpts;
 
 use super::SyscallCode;
@@ -12,7 +20,7 @@ use crate::{
     minimal_trace::MinimalTrace,
     programs::tests::{
         exit_outside_unconstrained_program, poseidon2_word_program, syscall_in_delay_slot_program,
-        unconstrained_in_delay_slot_program,
+        two_operand_call_program, unconstrained_in_delay_slot_program,
     },
     tracing_vm::drive_tracing_vm_parallel,
     ExecutionError, ExecutionRecord, Executor, ExecutorMode, Program, Register,
@@ -171,4 +179,130 @@ fn exit_unconstrained_outside_a_block_keeps_v0() {
     let registers = run_in_every_mode(&exit_outside_unconstrained_program()).unwrap();
     assert_eq!(registers[2], SyscallCode::EXIT_UNCONSTRAINED as u32);
     assert_eq!(registers[8], SyscallCode::EXIT_UNCONSTRAINED as u32);
+}
+
+/// The values as little-endian words, `words` each.
+fn to_words(values: &[&BigUint], words: usize) -> Vec<u32> {
+    values
+        .iter()
+        .flat_map(|value| {
+            let mut digits = value.to_u32_digits();
+            assert!(digits.len() <= words);
+            digits.resize(words, 0);
+            digits
+        })
+        .collect()
+}
+
+/// The chip holds the quotient of `x * y` by the modulus, 2^256 if that is zero, in 32 bytes.
+#[test]
+fn a_uint256_product_with_a_quotient_over_256_bits_is_refused() {
+    let code = SyscallCode::UINT256_MUL;
+    let run = |x: &BigUint, y: &BigUint, modulus: &BigUint| {
+        let operands = (to_words(&[x], 8), to_words(&[y, modulus], 8));
+        run_in_every_mode(&two_operand_call_program(code as u32, &operands.0, &operands.1))
+    };
+    let (zero, one) = (BigUint::zero(), BigUint::one());
+    let two_256 = &one << 256;
+    let max = &two_256 - 1u32;
+    let order = Secp256k1BaseField::modulus();
+
+    for (x, y, modulus) in [
+        // The modulus 2^256, for any operands.
+        (&max, &max, &zero),
+        (&max, &one, &zero),
+        // Reduced operands, and one reduced operand.
+        (&(&order - 1u32), &(&order - 1u32), &order),
+        (&max, &(&order - 1u32), &order),
+        (&(&order - 1u32), &max, &order),
+        // Reduction by a multiplication by one.
+        (&max, &one, &BigUint::from(3u32)),
+        (&max, &one, &one),
+        (&zero, &max, &one),
+        // Two operands that are not reduced, with the largest quotient that fits.
+        (&max, &max, &max),
+    ] {
+        let effective = if modulus.is_zero() { &two_256 } else { modulus };
+        assert!((x * y) / effective < two_256);
+        let registers = run(x, y, modulus).unwrap();
+        let expected = to_words(&[&((x * y) % effective)], 8);
+        assert_eq!(registers[16..24], expected, "{x} * {y} mod {modulus}");
+    }
+
+    let refused = format!("{:?}", ExecutionError::ModularQuotientTooLarge(code, 32));
+    for (x, y, modulus) in [
+        (&max, &max, &one),
+        // The quotient is 2^256.
+        (&(&one << 255), &BigUint::from(2u32), &one),
+        (&max, &max, &(&max - 1u32)),
+    ] {
+        assert!((x * y) / modulus >= two_256);
+        assert_eq!(run(x, y, modulus), Err(refused.clone()), "{x} * {y} mod {modulus}");
+    }
+}
+
+/// The field, Edwards addition and point doubling chips multiply their operands as they are in
+/// memory: two operands over the modulus can have a quotient that does not fit, and one
+/// reduced operand never does.
+#[test]
+fn field_products_with_an_oversized_quotient_are_refused() {
+    use SyscallCode::*;
+    let run = |code: SyscallCode, x: &[&BigUint], y: &[&BigUint], words: usize| {
+        let operands = (to_words(x, words), to_words(y, words));
+        run_in_every_mode(&two_operand_call_program(code as u32, &operands.0, &operands.1))
+    };
+    let refused = |code, words| {
+        Err::<[u32; 32], _>(format!(
+            "{:?}",
+            ExecutionError::ModularQuotientTooLarge(code, 4 * words)
+        ))
+    };
+
+    for (fp_mul, fp2_mul, modulus, words) in [
+        (BN254_FP_MUL, BN254_FP2_MUL, Bn254BaseField::modulus(), 8),
+        (BLS12381_FP_MUL, BLS12381_FP2_MUL, Bls12381BaseField::modulus(), 12),
+    ] {
+        let max = (BigUint::one() << (32 * words)) - 1u32;
+        let (top, zero) = (&modulus - 1u32, BigUint::zero());
+        assert!((&max * &max) / &modulus >= (BigUint::one() << (32 * words)));
+
+        let registers = run(fp_mul, &[&max], &[&top], words).unwrap();
+        assert_eq!(registers[16..24], to_words(&[&((&max * &top) % &modulus)], words)[..8]);
+        assert_eq!(run(fp_mul, &[&max], &[&max], words), refused(fp_mul, words));
+
+        run(fp2_mul, &[&max, &max], &[&top, &top], words).unwrap();
+        for (x, y) in [
+            ([&max, &zero], [&max, &zero]),
+            ([&zero, &max], [&zero, &max]),
+            ([&max, &zero], [&zero, &max]),
+            ([&zero, &max], [&max, &zero]),
+        ] {
+            assert_eq!(run(fp2_mul, &x, &y, words), refused(fp2_mul, words));
+        }
+    }
+
+    let p = Ed25519BaseField::modulus();
+    let (top, zero) = (&p - 1u32, BigUint::zero());
+    let max = (BigUint::one() << 256) - 1u32;
+    run(ED_ADD, &[&top, &top], &[&top, &top], 8).unwrap();
+    for (x, y) in [
+        ([&max, &zero], [&zero, &max]),
+        ([&zero, &max], [&zero, &max]),
+        ([&max, &max], [&zero, &zero]),
+        ([&zero, &zero], [&max, &max]),
+    ] {
+        assert_eq!(run(ED_ADD, &x, &y, 8), refused(ED_ADD, 8));
+    }
+
+    let one = BigUint::one();
+    let double = |x: &BigUint, modulus: &BigUint| {
+        assert!(x >= modulus);
+        let program = two_operand_call_program(BN254_DOUBLE as u32, &to_words(&[x, &one], 8), &[]);
+        let mut instructions = program.instructions.clone();
+        // The second argument of a doubling is zero.
+        let a1 = instructions.iter().rposition(|i| i.op_a == 5).unwrap();
+        instructions[a1].op_c = 0;
+        run_in_every_mode(&Program::new(instructions, program.pc_start, program.pc_base))
+    };
+    assert_eq!(double(&max, &Bn254BaseField::modulus()), refused(BN254_DOUBLE, 8));
 }

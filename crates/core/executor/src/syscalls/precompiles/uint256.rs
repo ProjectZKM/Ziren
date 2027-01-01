@@ -37,12 +37,11 @@ impl Syscall for Uint256MulSyscall {
         let uint256_y = BigUint::from_bytes_le(&words_to_bytes_le_vec(&y));
         let uint256_modulus = BigUint::from_bytes_le(&words_to_bytes_le_vec(&modulus));
 
-        let result: BigUint = if uint256_modulus.is_zero() {
-            let modulus = BigUint::one() << 256;
-            (uint256_x * uint256_y) % modulus
-        } else {
-            (uint256_x * uint256_y) % uint256_modulus
-        };
+        let effective_modulus =
+            if uint256_modulus.is_zero() { BigUint::one() << 256 } else { uint256_modulus };
+        let product = uint256_x * uint256_y;
+        SyscallContext::check_quotient(syscall_code, &product, &effective_modulus, 32)?;
+        let result = product % effective_modulus;
 
         let mut result_bytes = result.to_bytes_le();
         result_bytes.resize(32, 0u8);

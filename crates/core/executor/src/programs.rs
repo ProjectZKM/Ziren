@@ -305,4 +305,26 @@ pub mod tests {
         ];
         Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
     }
+
+    /// A program that writes `x` at `0x2000_0000` and `y` at `0x2000_0400`, makes the call
+    /// `code` with the two pointers and loads the first eight words at `0x2000_0000` to
+    /// `$16..$23`.
+    #[must_use]
+    pub fn two_operand_call_program(code: u32, x: &[u32], y: &[u32]) -> Program {
+        let (x_ptr, y_ptr) = (0x2000_0000, 0x2000_0400);
+        let mut instructions = Vec::new();
+        for (ptr, words) in [(x_ptr, x), (y_ptr, y)] {
+            for (i, word) in words.iter().enumerate() {
+                instructions.push(li(8, *word));
+                let addr = ptr + 4 * i as u32;
+                instructions.push(Instruction::new(Opcode::SW, 8, 0, addr, false, true));
+            }
+        }
+        instructions.extend([li(2, code), li(4, x_ptr), li(5, y_ptr), syscall()]);
+        for i in 0..8 {
+            let addr = x_ptr + 4 * u32::from(i);
+            instructions.push(Instruction::new(Opcode::LW, 16 + i, 0, addr, false, true));
+        }
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
 }

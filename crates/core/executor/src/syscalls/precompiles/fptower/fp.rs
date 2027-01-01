@@ -42,6 +42,11 @@ impl<P: FpOpField> Syscall for FpOpSyscall<P> {
         let (y_memory_records, y) = rt.mr_slice(y_ptr, num_words);
 
         let modulus = &BigUint::from_bytes_le(P::MODULUS);
+        if self.op == FieldOperation::Mul {
+            // The chip multiplies the operands as they are in memory.
+            let product = BigUint::from_slice(&x) * BigUint::from_slice(&y);
+            SyscallContext::check_quotient(syscall_code, &product, modulus, num_words * 4)?;
+        }
         let a = BigUint::from_slice(&x) % modulus;
         let b = BigUint::from_slice(&y) % modulus;
 

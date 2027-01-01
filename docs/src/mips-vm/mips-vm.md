@@ -60,7 +60,7 @@ Every pointer a precompile receives must satisfy, for the `n` bytes the call rea
 - the pointer is at least `0x10000` (`PRECOMPILE_PTR_MIN`);
 - `ptr + n` is at most `0x7f000000` (`PRECOMPILE_PTR_END`).
 
-The executor refuses any other pointer with `InvalidMemoryAccess` before it touches memory, and the precompile's chip proves the same bounds, so no proof exists for such a call. A pointer into the stack guard also fails the run, as for loads and stores. `POSEIDON2_PERMUTE` also requires each of its 16 input words to be below the KoalaBear modulus; the executor refuses another with `ElementNotCanonical`. The spans `n`, per pointer:
+The executor refuses any other pointer with `InvalidMemoryAccess` before it touches memory, and the precompile's chip proves the same bounds, so no proof exists for such a call. A pointer into the stack guard also fails the run, as for loads and stores. `POSEIDON2_PERMUTE` also requires each of its 16 input words to be below the KoalaBear modulus; the executor refuses another with `ElementNotCanonical`. A modular multiplication (`UINT256_MUL`, `*_FP_MUL`, `*_FP2_MUL`, `ED_ADD` and the Weierstrass doublings) requires the quotient of each product by the modulus to fit in as many bytes as an operand, which holds whenever one factor is below the modulus; the executor refuses another call with `ModularQuotientTooLarge`. The spans `n`, per pointer:
 
 | Precompile | Pointer | Bytes |
 | ---------- | ------- | ----- |

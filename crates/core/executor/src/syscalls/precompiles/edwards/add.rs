@@ -1,6 +1,6 @@
 use std::marker::PhantomData;
 
-use zkm_curves::{edwards::EdwardsParameters, EllipticCurve};
+use zkm_curves::{edwards::EdwardsParameters, params::FieldParameters, AffinePoint, EllipticCurve};
 
 use crate::{
     events::{create_ec_add_event, ec_point_bytes, PrecompileEvent},
@@ -35,6 +35,16 @@ impl<E: EllipticCurve + EdwardsParameters> Syscall for EdwardsAddAssignSyscall<E
         rt.check_ptr(arg1, span)?;
         rt.check_ptr(arg2, span)?;
         let event = create_ec_add_event::<E>(rt, arg1, arg2);
+        // The products the chip reduces before any other step.
+        let (p, q) =
+            (AffinePoint::<E>::from_words_le(&event.p), AffinePoint::<E>::from_words_le(&event.q));
+        let modulus = E::BaseField::modulus();
+        for product in
+            [&p.x * &q.y + &q.x * &p.y, &p.y * &q.y + &p.x * &q.x, &p.x * &p.y, &q.x * &q.y]
+        {
+            let bytes = span as usize / 2;
+            SyscallContext::check_quotient(syscall_code, &product, &modulus, bytes)?;
+        }
         let syscall_event =
             rt.rt.syscall_event(event.clk, None, rt.next_pc, syscall_code.syscall_id(), arg1, arg2);
         rt.add_precompile_event(syscall_code, syscall_event, PrecompileEvent::EdAdd(event));

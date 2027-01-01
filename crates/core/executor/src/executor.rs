@@ -561,6 +561,11 @@ pub enum ExecutionError {
     #[error("halt at pc {0:#x} in the delay slot of a taken branch or jump")]
     HaltInDelaySlot(u32),
 
+    /// A modular multiplication whose quotient does not fit the chip's columns, as many bytes as
+    /// its operands have.
+    #[error("the quotient of the multiplication in {0} does not fit in {1} bytes")]
+    ModularQuotientTooLarge(SyscallCode, usize),
+
     /// The program ended in unconstrained mode.
     #[error("program ended in unconstrained mode")]
     EndInUnconstrained(),
