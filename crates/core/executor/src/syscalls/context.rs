@@ -88,7 +88,11 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
         modulus: &BigUint,
         bytes: usize,
     ) -> Result<(), ExecutionError> {
-        if *product < (modulus << (8 * bytes)) {
+        // The bit lengths decide almost every call without an allocation: a product with fewer
+        // bits than `modulus << (8 * bytes)` is below it.
+        let shift = 8 * bytes as u64;
+        let fits = modulus.bits() > 0 && product.bits() < modulus.bits() + shift;
+        if fits || *product < (modulus << (8 * bytes)) {
             Ok(())
         } else {
             Err(ExecutionError::ModularQuotientTooLarge(code, bytes))
