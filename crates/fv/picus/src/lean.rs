@@ -21,9 +21,13 @@
 //!
 //! Abstract helper modules (byte-table operations the extractor does not expand) get an
 //! `opaque rel` and their determinism is a *hypothesis* of every theorem that calls them, never
-//! an axiom.  `picus_det` (defined in `ZirenDet/Basic.lean`) tries the cheap closers and falls
-//! back to `sorry`, so a file always elaborates and the remaining obligations are visible as
-//! `sorry` warnings.
+//! an axiom.  `picus_det` (defined in `ZirenDet/Tactic/Lib.lean`) tries the cheap closers and
+//! falls back to `sorry`, so a file always elaborates and the remaining obligations are visible
+//! as `sorry` warnings.
+//!
+//! The `ZirenDet` library the generated files import, and the snippets [`snippet_dir`] names,
+//! are not in this repository: they live in ProjectZKM/ziren-formal under
+//! `Projects/Ziren/ZkmCoreMachine/ZirenDet`.
 
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -1904,11 +1908,17 @@ fn open_conjuncts_used(
     steps.join("; ")
 }
 
-/// Where hand-written proofs of gadget determinism live, one file per module identifier.
-fn snippet_dir() -> std::path::PathBuf {
-    std::env::var_os("PICUS_SNIPPET_DIR").map(Into::into).unwrap_or_else(|| {
-        std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../lean4/snippets")
-    })
+/// Where hand-written proofs of gadget determinism and of selector shape live, one file per
+/// module identifier: the directory `PICUS_SNIPPET_DIR` names.  There is no default, because the
+/// snippets are kept with the `ZirenDet` library in ProjectZKM/ziren-formal and not in this
+/// repository.  With the variable unset or empty no snippet is read.
+///
+/// A module without a snippet keeps its statements.  Its `gadget_det` lemma is not written, the
+/// replayed steps that would cite it go to the generic tactic chain, and `postconditions` falls
+/// back to `picus_post`.  A step those tactics cannot close prints `PICUS_OPEN` when Lean
+/// elaborates the file and is admitted with `sorry`, so the theorem is then open, not proved.
+pub fn snippet_dir() -> Option<PathBuf> {
+    std::env::var_os("PICUS_SNIPPET_DIR").filter(|dir| !dir.is_empty()).map(Into::into)
 }
 
 /// The hand-written proof for module `ident`, with its placeholders filled: `%OPEN_W%` and
@@ -1917,7 +1927,7 @@ fn snippet_dir() -> std::path::PathBuf {
 /// `gadget_det (w w' : W) (hw : constraints w) (hw' : constraints w') (hin : inputs w = inputs w')`,
 /// a conjunction of equalities `w.v = w'.v` over the columns its gadgets determine.
 fn snippet(ident: &str, vars: &BTreeSet<usize>, chunks: &[usize]) -> Option<String> {
-    let text = std::fs::read_to_string(snippet_dir().join(format!("{ident}.lean"))).ok()?;
+    let text = std::fs::read_to_string(snippet_dir()?.join(format!("{ident}.lean"))).ok()?;
     let text = fill_projections(&text, chunks);
     Some(
         text.replace("%OPEN_W'%", &format!("obtain ⟨{}⟩ := w'", fields_pattern(vars, "y")))
@@ -1933,8 +1943,8 @@ fn snippet(ident: &str, vars: &BTreeSet<usize>, chunks: &[usize]) -> Option<Stri
 /// generated (`stmt`), so a snippet written for another chip, or for an older constraint system,
 /// is never applied.
 fn postconditions_snippet(ident: &str, stmt: &str) -> Option<String> {
-    let text =
-        std::fs::read_to_string(snippet_dir().join(format!("{ident}_postconditions.lean"))).ok()?;
+    let text = std::fs::read_to_string(snippet_dir()?.join(format!("{ident}_postconditions.lean")))
+        .ok()?;
     let at = text.find(stmt)? + stmt.len();
     let end = text[at..].find("theorem postconditions").map_or(text.len(), |e| at + e);
     let proof = text[at..end].trim_end();
@@ -2822,9 +2832,11 @@ pub fn write_chip(
 }
 
 /// Writes the shared prelude (`ZirenDet/Basic.lean`) if it is missing, (re)writes the root module
-/// `ZirenDet.lean` importing the hand-written library, and (re)writes `ZirenDet/Chips.lean`
-/// importing every generated chip file present on disk and the bridges built on them.  Chip files
-/// are generated (`check/regen_all.sh`), not committed, so the root never names one.
+/// `ZirenDet.lean` importing the modules of the hand-written library found under `out_dir`, and
+/// (re)writes `ZirenDet/Chips.lean` importing every generated chip file present on disk and the
+/// bridges built on them.  The library lives in ProjectZKM/ziren-formal, so in a plain output
+/// directory the root imports `ZirenDet.Basic` alone.  Chip files are generated, not committed,
+/// so the root never names one.
 pub fn write_project_files(out_dir: &Path) -> io::Result<()> {
     let basic = out_dir.join("ZirenDet").join("Basic.lean");
     if !basic.exists() {

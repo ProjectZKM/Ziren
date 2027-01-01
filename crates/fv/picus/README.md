@@ -89,9 +89,13 @@ Chip-level hooks on `MachineAir`: `selectors_partition_real_rows()` (stronger `t
 
 ```bash
 cargo run -p zkm-picus -- --list
-cargo run -p zkm-picus -- --chip AddSub --picus-out-dir picus_out --lean-out-dir crates/fv/lean4
-cargo run -p zkm-picus -- --all --format lean --lean-out-dir crates/fv/lean4
+cargo run -p zkm-picus -- --chip AddSub --picus-out-dir picus_out --lean-out-dir lean_out
+cargo run -p zkm-picus -- --all --format lean --lean-out-dir /scratch/chips
+PICUS_SNIPPET_DIR=/path/to/snippets cargo run -p zkm-picus -- --chip DivRem --format lean --derive
 ```
+
+`--picus-out-dir` defaults to `picus_out` and `--lean-out-dir` to `lean_out`, both relative to the
+working directory and ignored by Git. `--analyze` without `--derive` writes no file.
 
 Options: `--assume-selectors-deterministic`, `--shrcarry-summary abstract|precise`,
 `--column-output-mode interactions-only|all-non-inputs-are-outputs`, `--reify-threshold N`
@@ -99,17 +103,52 @@ Options: `--assume-selectors-deterministic`, `--shrcarry-summary abstract|precis
 
 ## Lean
 
-`--format lean` writes into [`crates/fv/lean4`](../lean4), a Lake project pinned to Mathlib
-`v4.33.1`. For every module `M` the generated file contains a witness structure `M.W`,
+`--format lean` writes `ZirenDet/Chips/<Chip>.lean`, the prelude `ZirenDet/Basic.lean` and a
+root `ZirenDet.lean` under `--lean-out-dir`. For every module `M` the generated file contains a
+witness structure `M.W`,
 `M.constraints`, `M.inputs`, `M.outputs`, `M.assumed`, the relation `M.rel`, and a theorem
 `M.deterministic` saying that two satisfying rows agreeing on their inputs agree on their
 outputs. Determinism of the abstract byte-table helpers enters as a hypothesis, never an
 axiom, and the closing tactic leaves a `sorry` when it cannot finish, so files always
 elaborate and open obligations are the `declaration uses 'sorry'` warnings.
 
-That project's [README](../lean4/README.md) covers the theorem shape, the proof automation,
-how to build it on the GPU box, and how to read the open obligations. Builds never run on the
-dev host.
+### Where the Lean library is
+
+The generated files do not build on their own. Each one imports `ZirenDet.Basic`,
+`ZirenDet.Tactic.Replay` and `ZirenDet.Proof.GadgetProofs`, and the generated proofs name lemmas
+of that library (`ZirenDet.bit_cases`, `ZirenDet.GtBytes.gt_bytes_det`,
+`ZirenDet.OneHot.onehot_lin_det`, `ZirenDet.OneHot.onehot2_lin_det`, `Keccak.limb16_inj`). The
+library, the snippets and the check scripts were `crates/fv/lean4` and now live in
+[ProjectZKM/ziren-formal](https://github.com/ProjectZKM/ziren-formal) under
+[`Projects/Ziren/ZkmCoreMachine/ZirenDet`](https://github.com/ProjectZKM/ziren-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet).
+That copy was taken unchanged from Ziren `72bd054c`, and this extractor emits for it. A rename on
+either side breaks the other, so change the two together.
+
+ziren-formal pins one Ziren commit, builds this crate from it, and compiles and audits the
+generated files there. Its [README](https://github.com/ProjectZKM/ziren-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet/README.md)
+lists the checks, and the
+[description moved with the library](https://github.com/ProjectZKM/ziren-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet/lean4/README.md)
+covers the theorem shape, the proof automation and how to read the open obligations. Nothing in
+this repository compiles a Lean file.
+
+### Snippets
+
+Some modules need a hand-written proof: a `gadget_det` lemma that the replayed derivation cites,
+or the proof of a `postconditions` theorem. The extractor reads them from the directory named by
+the environment variable `PICUS_SNIPPET_DIR`, one file `<Module>.lean` or
+`<Module>_postconditions.lean` per module, and splices them into the chip file. The snippets are
+kept in ziren-formal with the library. There is no default directory:
+
+- With `PICUS_SNIPPET_DIR` unset or empty no snippet is read, and the extractor says so on
+  standard error.
+- A value that is not a directory is an error (exit status 2).
+- A module without a snippet keeps the same statements. Its `gadget_det` lemma is not written,
+  the steps that would cite it go to the generic tactic chain, and `postconditions` falls back to
+  `picus_post`. A step those tactics cannot close prints `PICUS_OPEN` when Lean elaborates the
+  file and is admitted with `sorry`. The file still elaborates, and the theorem is then open, not
+  proved.
+
+The statements never depend on the snippets, only the proofs do.
 
 ## Tracking changes to proof inputs
 

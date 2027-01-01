@@ -1,16 +1,24 @@
 #!/usr/bin/env python3
-"""Emit `crates/fv/lean4/ZirenDet/IsaVectors.lean` from `vectors.json`.
+"""gen_lean.py OUT: emit the Lean module `ZirenDet.IsaVectors` from `vectors.json` into the file OUT.
 
 Each vector becomes an `example` that runs the Lean ISA model (`ZirenDet/Spec/Isa.lean`) on the same
 program words and initial memory the oracle and the Rust executor saw, and checks the register
 file, HI/LO and the data window with `decide +kernel`.  `SPEC_LEAN_PER_INSTRUCTION` (default 2)
-caps the examples per instruction to keep the Lean build short; set it to 10 for all 750.
+caps the examples per instruction to keep the Lean build short; set it to 10 for all 770.
+
+The ISA model and the `ZirenDet` library are not in this repository.  They live in
+ProjectZKM/ziren-formal under `Projects/Ziren/ZkmCoreMachine/ZirenDet`, and the generated file is
+checked there by `make check-vm-isa` (`Projects/Ziren/ZkmCoreMachine/Isa/check.py`), which runs
+this script from the Ziren commit it pins.
 """
 import json
 import os
+import sys
 
+if len(sys.argv) != 2:
+    sys.exit("usage: gen_lean.py OUT")
+path = sys.argv[1]
 here = os.path.dirname(os.path.abspath(__file__))
-repo = os.path.abspath(os.path.join(here, "..", "..", "..", "..", ".."))
 per = int(os.environ.get("SPEC_LEAN_PER_INSTRUCTION", "2"))
 d = json.load(open(os.path.join(here, "vectors.json")))
 code = d["code"]
@@ -50,6 +58,5 @@ for v in d["vectors"]:
     out.append("")
     n += 1
 out.append("end ZirenDet.IsaVectors")
-path = os.path.join(repo, "crates", "fv", "lean4", "ZirenDet", "IsaVectors.lean")
 open(path, "w").write("\n".join(out) + "\n")
 print(f"wrote {n} examples to {path}")
