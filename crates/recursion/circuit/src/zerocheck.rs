@@ -399,30 +399,9 @@ where
 
         if let (Some(rho), Some(heights)) = (rho, zk_real_heights) {
             use zkm_pcs::shard_level::univariate_skip::SKIP_SIZE;
-            use zkm_pcs::shard_level::zk::ZK_RANDOM_ROWS;
-            use zkm_recursion_core::D;
             let one = SymbolicExt::<C::F, C::EF>::ONE;
             builder.assert_ext_ne(rho, C::F::ZERO);
-            let mut weights: Vec<Vec<SymbolicFelt<C::F>>> =
-                (0..2 * D).map(|_| Vec::with_capacity(ZK_RANDOM_ROWS)).collect();
-            for (row, skip_weight) in skip_weights.iter().enumerate().take(ZK_RANDOM_ROWS) {
-                let anchor_weight = gkr_point[..SKIP_BITS]
-                    .iter()
-                    .enumerate()
-                    .fold(one, |acc, (i, &x)| acc * if (row >> i) & 1 == 1 { x } else { one - x });
-                for (opening, weight) in [anchor_weight, *skip_weight].into_iter().enumerate() {
-                    let weight: Ext<C::F, C::EF> = builder.eval(weight);
-                    for (c, coordinate) in builder.ext2felt_circuit(weight).into_iter().enumerate()
-                    {
-                        weights[opening * D + c].push(coordinate.into());
-                    }
-                }
-            }
-            let rank: SymbolicFelt<C::F> = determinant(&weights, SymbolicFelt::ZERO, |entry| {
-                let entry: Felt<C::F> = builder.eval(entry);
-                entry.into()
-            });
-            builder.assert_felt_ne(rank, C::F::ZERO);
+            assert_random_rows_full_rank::<C>(builder, &gkr_point[..SKIP_BITS], &skip_weights);
             for (opening, &real) in opened_values.chips.iter().zip(heights) {
                 if opening.main.local.is_empty() {
                     continue;
@@ -663,6 +642,45 @@ fn height_bits<C: CircuitConfig>(height: usize, bit_len: usize) -> Vec<SymbolicE
         .collect()
 }
 
+/// Asserts that the weights of a zk shard's random rows inside their skip
+/// block have full rank (`zkm_pcs::shard_level::zk::random_rows_hide`): the
+/// rows' `eq` weights at `anchor`, the last `SKIP_BITS` coordinates of the
+/// LogUp-GKR point (least significant first), and their Lagrange weights
+/// `skip_weights`, both in base-field coordinates.
+///
+/// The coordinates come from [`CircuitConfig::ext2felt`], which binds them to
+/// the weight they decompose: a coordinate the prover could choose would give
+/// it a matrix of full rank for any challenges.
+fn assert_random_rows_full_rank<C: CircuitConfig>(
+    builder: &mut Builder<C>,
+    anchor: &[SymbolicExt<C::F, C::EF>],
+    skip_weights: &[SymbolicExt<C::F, C::EF>],
+) {
+    use zkm_pcs::shard_level::zk::ZK_RANDOM_ROWS;
+    use zkm_recursion_core::D;
+
+    let one = SymbolicExt::<C::F, C::EF>::ONE;
+    let mut weights: Vec<Vec<SymbolicFelt<C::F>>> =
+        (0..2 * D).map(|_| Vec::with_capacity(ZK_RANDOM_ROWS)).collect();
+    for (row, skip_weight) in skip_weights.iter().enumerate().take(ZK_RANDOM_ROWS) {
+        let anchor_weight = anchor
+            .iter()
+            .enumerate()
+            .fold(one, |acc, (i, &x)| acc * if (row >> i) & 1 == 1 { x } else { one - x });
+        for (opening, weight) in [anchor_weight, *skip_weight].into_iter().enumerate() {
+            let weight: Ext<C::F, C::EF> = builder.eval(weight);
+            for (c, coordinate) in C::ext2felt(builder, weight).into_iter().enumerate() {
+                weights[opening * D + c].push(coordinate.into());
+            }
+        }
+    }
+    let rank: SymbolicFelt<C::F> = determinant(&weights, SymbolicFelt::ZERO, |entry| {
+        let entry: Felt<C::F> = builder.eval(entry);
+        entry.into()
+    });
+    builder.assert_felt_ne(rank, C::F::ZERO);
+}
+
 /// The determinant of the square matrix `a`, without a division (Bird's
 /// algorithm): with `μ(X)` the strict upper triangle of `X` over the diagonal
 /// `μ(X)_ii = −Σ_{k>i} X_kk` and `F(X) = μ(X)·a`,
@@ -805,6 +823,105 @@ mod tests {
             ]),
             -InnerVal::from_u32(11)
         );
+    }
+
+    /// The rank check of a zk shard's random rows reads the coordinates of
+    /// the weights it is given. Random challenges pass it with the
+    /// decompositions of their weights. An anchor of zeros gives every
+    /// coordinate but one the weight zero on every row, and no choice of the
+    /// hinted coordinates, here those of the identity matrix, makes the
+    /// shrink program accept it.
+    #[test]
+    fn a_singular_random_row_matrix_is_rejected_whatever_its_coordinates() {
+        use p3_field::BasedVectorSpace;
+        use zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2;
+        use zkm_pcs::shard_level::univariate_skip::{lagrange_weights, SKIP_BITS, SKIP_SIZE};
+        use zkm_pcs::shard_level::zk::ZK_RANDOM_ROWS;
+        use zkm_recursion_compiler::circuit::{AsmCompiler, CircuitV2Builder};
+        use zkm_recursion_core::instruction::HintInstr;
+        use zkm_recursion_core::machine::RecursionAir;
+        use zkm_recursion_core::{
+            air::Block, Instruction, RawProgram, RecursionProgram, Runtime, D,
+        };
+
+        let mut builder = Builder::<C>::new(zkm_primitives::types::RecursionProgramType::Shrink);
+        let symbolic = |exts: Vec<Ext<F, EF>>| -> Vec<SymbolicExt<F, EF>> {
+            exts.into_iter().map(Into::into).collect()
+        };
+        let anchor = symbolic(builder.hint_exts_v2(SKIP_BITS));
+        let skip_weights = symbolic(builder.hint_exts_v2(SKIP_SIZE));
+        assert_random_rows_full_rank::<C>(&mut builder, &anchor, &skip_weights);
+        let program =
+            std::sync::Arc::new(AsmCompiler::<C>::default().compile(builder.into_operations()));
+
+        // The same instructions with the coordinates taken from the witness
+        // stream: a run leaves a record of `program` with coordinates of our
+        // choice.
+        let free_coordinates = std::sync::Arc::new(RecursionProgram::new(
+            RawProgram::from_linear(
+                program
+                    .iter_instructions()
+                    .map(|instruction| match instruction {
+                        Instruction::HintExt2Felts(instr) => Instruction::Hint(HintInstr {
+                            output_addrs_mults: instr.output_addrs_mults.to_vec(),
+                        }),
+                        other => other.clone(),
+                    })
+                    .collect(),
+            ),
+            program.total_memory,
+            Vec::new(),
+            None,
+        ));
+
+        // `coordinates[row][opening]`, in the order the program takes them.
+        let verifies = |anchor: &[EF], skip: &[EF], coordinates: &[[[F; D]; 2]]| -> bool {
+            let config = KoalaBearPoseidon2::default();
+            let mut runtime =
+                Runtime::<F, EF, _>::new(free_coordinates.clone(), config.perm.clone());
+            runtime.witness_stream = anchor
+                .iter()
+                .chain(skip)
+                .map(|x| Block::from(x.as_basis_coefficients_slice()))
+                .chain(coordinates.iter().flatten().flatten().map(|&x| Block::from(x)))
+                .collect();
+            if runtime.run().is_err() {
+                return false;
+            }
+            let mut record = runtime.record;
+            record.program = program.clone();
+            let machine = RecursionAir::<_, 3>::shrink_machine(config);
+            let (pk, vk) = machine.setup(&program);
+            zkm_pcs::test_harness::run_test_machine(vec![record], machine, pk, vk).is_ok()
+        };
+
+        let element = |seed: u32| {
+            EF::from_basis_coefficients_fn(|i| F::from_u32(seed * 1_000_003 + 7919 * i as u32 + 1))
+        };
+        let skip = lagrange_weights::<F, EF>(element(17));
+        let decomposed = |anchor: &[EF]| -> Vec<[[F; D]; 2]> {
+            (0..ZK_RANDOM_ROWS)
+                .map(|row| {
+                    let eq = anchor.iter().enumerate().fold(EF::ONE, |acc, (i, &x)| {
+                        acc * if (row >> i) & 1 == 1 { x } else { EF::ONE - x }
+                    });
+                    [eq, skip[row]].map(|w| w.as_basis_coefficients_slice().try_into().unwrap())
+                })
+                .collect()
+        };
+        let random: Vec<EF> = (0..SKIP_BITS as u32).map(|i| element(i + 1)).collect();
+        assert!(verifies(&random, &skip, &decomposed(&random)));
+
+        let zeros = [EF::ZERO; SKIP_BITS];
+        assert!(!verifies(&zeros, &skip, &decomposed(&zeros)));
+        let identity: Vec<[[F; D]; 2]> = (0..ZK_RANDOM_ROWS)
+            .map(|row| {
+                core::array::from_fn(|opening| {
+                    core::array::from_fn(|c| F::from_bool(opening * D + c == row))
+                })
+            })
+            .collect();
+        assert!(!verifies(&zeros, &skip, &identity), "a singular matrix was accepted");
     }
 
     /// Construction smoke test: full_geq builds a symbolic

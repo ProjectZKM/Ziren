@@ -239,11 +239,4 @@ impl<C: Config> Builder<C> {
 
         result
     }
-
-    /// Converts an ext to its felts inside a circuit.
-    pub fn ext2felt_circuit(&mut self, value: Ext<C::F, C::EF>) -> Vec<Felt<C::F>> {
-        let felts: [Felt<C::F>; D] = core::array::from_fn(|_| self.uninit());
-        self.push_op(DslIr::CircuitExt2Felt(felts, value));
-        felts.to_vec()
-    }
 }
