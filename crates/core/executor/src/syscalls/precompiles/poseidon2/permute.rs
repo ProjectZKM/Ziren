@@ -28,6 +28,14 @@ impl Syscall for Poseidon2PermuteSyscall {
         let pre_state = ctx.slice_unsafe(state_ptr, STATE_SIZE);
         let pre_state: [u32; 16] = pre_state.as_slice().try_into().unwrap();
 
+        // The chip proves each input word canonical.
+        if let Some(word) = pre_state.iter().find(|word| **word >= KoalaBear::ORDER_U32) {
+            return Err(ExecutionError::ElementNotCanonical(
+                word.to_string(),
+                KoalaBear::ORDER_U32.to_string(),
+            ));
+        }
+
         let mut state = pre_state.map(KoalaBear::from_u32);
 
         let hasher = poseidon2_init();

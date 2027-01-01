@@ -644,8 +644,10 @@ mod forged_proofs;
 pub mod tests {
     use crate::programs::tests::other_memory_program;
     use crate::programs::tests::{
-        fibonacci_program, hello_world_program, max_memory_program, sha3_chain_program,
-        simple_memory_program, simple_program, ssz_withdrawals_program, unconstrained_program,
+        exit_outside_unconstrained_program, fibonacci_program, hello_world_program,
+        max_memory_program, poseidon2_word_program, sha3_chain_program, simple_memory_program,
+        simple_program, ssz_withdrawals_program, syscall_in_delay_slot_program,
+        unconstrained_in_delay_slot_program, unconstrained_program,
     };
     use crate::{
         io::ZKMStdin,
@@ -656,10 +658,11 @@ pub mod tests {
 
     use hashbrown::HashMap;
     use itertools::Itertools;
+    use p3_field::PrimeField32;
     use p3_koala_bear::KoalaBear;
     use strum::IntoEnumIterator;
 
-    use zkm_core_executor::{Instruction, MipsAirId, Opcode, Program};
+    use zkm_core_executor::{syscalls::SyscallCode, Instruction, MipsAirId, Opcode, Program};
     use zkm_pcs::air::MachineAir;
     use zkm_pcs::{
         koala_bear_poseidon2::KoalaBearPoseidon2, CpuProver, StarkMachine, StarkProvingKey,
@@ -1109,6 +1112,34 @@ pub mod tests {
         ];
         let program = Program::new(instructions, 0, 0);
         run_test::<CpuProver<_, _>>(program).unwrap();
+    }
+
+    /// A call in the delay slot of a taken branch or jump, one without a table, one with extra
+    /// cycles and one that enters an unconstrained block: the program continues at the target.
+    #[test]
+    fn test_syscall_in_delay_slot_prove() {
+        setup_logger();
+        let w = 0x2000_0000;
+        for jump in [false, true] {
+            for (code, a0) in [(SyscallCode::SYS_GETTID, 0), (SyscallCode::SHA_EXTEND, w)] {
+                let program = syscall_in_delay_slot_program(code as u32, a0, 0, jump);
+                run_test::<CpuProver<_, _>>(program).unwrap();
+            }
+        }
+        run_test::<CpuProver<_, _>>(unconstrained_in_delay_slot_program()).unwrap();
+    }
+
+    #[test]
+    fn test_exit_outside_unconstrained_prove() {
+        setup_logger();
+        run_test::<CpuProver<_, _>>(exit_outside_unconstrained_program()).unwrap();
+    }
+
+    /// The largest canonical word in the state of a Poseidon2 permutation.
+    #[test]
+    fn test_poseidon2_largest_word_prove() {
+        setup_logger();
+        run_test::<CpuProver<_, _>>(poseidon2_word_program(7, KoalaBear::ORDER_U32 - 1)).unwrap();
     }
 
     #[test]

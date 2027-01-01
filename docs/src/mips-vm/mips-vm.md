@@ -16,6 +16,7 @@ Ziren is a verifiable computation infrastructure based on MIPS32, designed to ge
 
 **3. The branch-delay slot is part of the proved semantics**
   - A MIPS32 branch or jump takes effect after the instruction in its delay slot. Ziren carries the machine state as the pair `(pc, next_pc)`, so a transfer sets the second component and the delay-slot instruction still executes. The instruction set is proved as specified, delay slot included.
+  - A `syscall` in a delay slot continues at the branch or jump target like any other instruction. A halting call is the exception: its proof requires the following instruction to be at `pc + 4`, so the executor refuses one in the delay slot of a taken branch or jump with `HaltInDelaySlot`.
 
 
 ## Execution Flow of MIPS VM
@@ -59,7 +60,7 @@ Every pointer a precompile receives must satisfy, for the `n` bytes the call rea
 - the pointer is at least `0x10000` (`PRECOMPILE_PTR_MIN`);
 - `ptr + n` is at most `0x7f000000` (`PRECOMPILE_PTR_END`).
 
-The executor refuses any other pointer with `InvalidMemoryAccess` before it touches memory, and the precompile's chip proves the same bounds, so no proof exists for such a call. A pointer into the stack guard also fails the run, as for loads and stores. The spans `n`, per pointer:
+The executor refuses any other pointer with `InvalidMemoryAccess` before it touches memory, and the precompile's chip proves the same bounds, so no proof exists for such a call. A pointer into the stack guard also fails the run, as for loads and stores. `POSEIDON2_PERMUTE` also requires each of its 16 input words to be below the KoalaBear modulus; the executor refuses another with `ElementNotCanonical`. The spans `n`, per pointer:
 
 | Precompile | Pointer | Bytes |
 | ---------- | ------- | ----- |

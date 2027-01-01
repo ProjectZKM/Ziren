@@ -32,7 +32,8 @@ pub struct SyscallContext<'a, 'b: 'a> {
     pub current_shard: u32,
     /// The clock cycle.
     pub clk: u32,
-    /// The next program counter.
+    /// The next program counter: the pending one, which in the delay slot of a branch or jump is
+    /// its target, unless the call sets another.
     pub next_pc: u32,
     /// The exit code.
     pub exit_code: u32,
@@ -60,7 +61,7 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
         Self {
             current_shard,
             clk,
-            next_pc: runtime.state.pc.wrapping_add(4),
+            next_pc: runtime.state.next_pc,
             exit_code: 0,
             rt: runtime,
             local_memory_access: nohash_hasher::IntMap::default(),

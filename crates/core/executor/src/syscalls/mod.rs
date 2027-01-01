@@ -7,6 +7,8 @@ mod deferred;
 mod halt;
 mod hint;
 pub(crate) mod precompiles;
+#[cfg(test)]
+mod tests;
 mod u256_word;
 mod unconstrained;
 mod verify;

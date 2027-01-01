@@ -556,6 +556,11 @@ pub enum ExecutionError {
     #[error("got unimplemented as opcode")]
     Unimplemented(),
 
+    /// The program halted in the delay slot of a branch or jump to another address than the
+    /// next one. The proof of a halt requires `pc + 4` to be the pending next pc.
+    #[error("halt at pc {0:#x} in the delay slot of a taken branch or jump")]
+    HaltInDelaySlot(u32),
+
     /// The program ended in unconstrained mode.
     #[error("program ended in unconstrained mode")]
     EndInUnconstrained(),
@@ -2295,6 +2300,13 @@ impl<'a> Executor<'a> {
                         ));
                     }
 
+                    let state = &precompile_rt.rt.state;
+                    if matches!(syscall, SyscallCode::HALT | SyscallCode::SYS_EXT_GROUP)
+                        && state.next_pc != state.pc.wrapping_add(4)
+                    {
+                        return Err(ExecutionError::HaltInDelaySlot(state.pc));
+                    }
+
                     (
                         precompile_rt.next_pc,
                         syscall_impl.num_extra_cycles(),
@@ -2321,7 +2333,7 @@ impl<'a> Executor<'a> {
 
             self.rw_cpu(Register::V0, a, MemoryAccessPosition::A);
             next_pc = precompile_next_pc;
-            next_next_pc = precompile_next_pc + 4;
+            next_next_pc = precompile_next_pc.wrapping_add(4);
             if !matches!(syscall, SyscallCode::HALT | SyscallCode::SYS_EXT_GROUP) {
                 recv_next_pc = next_pc;
             }
