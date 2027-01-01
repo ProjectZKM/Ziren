@@ -180,6 +180,12 @@ mod tests {
         Program::new(instructions, 0x1000, 0x1000)
     }
 
+    /// The default options with the default area budget, whatever `ELEMENT_THRESHOLD` the
+    /// environment sets.
+    fn default_area() -> ZKMCoreOpts {
+        ZKMCoreOpts { element_threshold: zkm_pcs::ELEMENT_THRESHOLD, ..Default::default() }
+    }
+
     /// Shards of 2^14 cycles by the cycle budget, one to a batch of two, without the ramp.
     fn opts() -> ZKMCoreOpts {
         ZKMCoreOpts { shard_size: 1 << 14, shard_batch_size: 2, ..Default::default() }
@@ -392,7 +398,7 @@ mod tests {
     /// room for it under the default options, the smallest ramp shard included.
     #[test]
     fn the_reserve_covers_its_instructions_and_fits_every_fresh_shard() {
-        let exec = Executor::new(Program::new(vec![], 0, 0), ZKMCoreOpts::default());
+        let exec = Executor::new(Program::new(vec![], 0, 0), default_area());
         let mut acct = exec.split_acct.clone();
         let local_memory = acct.cost(MipsAirId::MemoryLocal);
         let (mut most_area, mut most_rows) = (0, 0);
@@ -434,7 +440,7 @@ mod tests {
             exec.commit_cut_due()
         };
         let none = |_: &mut Executor| {};
-        let default = ZKMCoreOpts { shard_size: 1 << 25, ..Default::default() };
+        let default = ZKMCoreOpts { shard_size: 1 << 25, ..default_area() };
         let msc = Executor::new(Program::new(vec![], 0, 0), default).max_syscall_cycles;
         let reserve = 5 * COMMIT_RESERVE_CYCLES + msc;
 
