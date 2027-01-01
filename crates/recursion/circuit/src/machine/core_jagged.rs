@@ -447,6 +447,9 @@ pub fn verify_core_jagged<C, SC, A>(
             *bit = *pub_bit;
         }
 
+        // The program verifies one shard and took both digests from it above,
+        // so the comparisons below hold for every shard. The compose programs
+        // compare the digests of different shards.
         {
             let mut is_non_zero_flags = vec![];
             for word in committed_value_digest {

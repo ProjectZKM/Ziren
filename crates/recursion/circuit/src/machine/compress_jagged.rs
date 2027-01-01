@@ -569,6 +569,16 @@ pub fn verify_compress_jagged<C, SC, A>(
             builder.assert_felt_eq(*bit, *current_bit);
         }
 
+        if _i > 0 {
+            assert_digests_kept_without_execution(
+                builder,
+                _current_public_values.contains_execution_shard,
+                &_committed_value_digest,
+                &_deferred_proofs_digest,
+                &_current_public_values.committed_value_digest,
+                &_current_public_values.deferred_proofs_digest,
+            );
+        }
         {
             let mut is_non_zero_flags = vec![];
             for word in _committed_value_digest {
@@ -700,6 +710,41 @@ pub fn verify_compress_jagged<C, SC, A>(
         *_compress_public_values = _compress_public_values.root_statement(zero);
     }
     SC::commit_recursion_public_values(builder, *_compress_public_values);
+}
+
+/// Asserts that a child without an execution shard leaves both digests as the
+/// children before it left them: for each element,
+/// `(1 - contains_execution) * (before - child) = 0`. The flag is asserted
+/// boolean for every child.
+///
+/// The native verifier asserts this for every shard without execution, a zero
+/// digest included. Here a child can cover several shards, and its public
+/// values give the digests at its end only. So the rule covers every child
+/// but the first of its node, and a child with an execution shard as a whole:
+/// shards without execution that come first in such a child, or in the tree,
+/// may carry its digests already. What holds for every node with an execution
+/// shard is that a digest it ends with, when not zero, is a digest of one of
+/// its execution shards; a node without one has one digest throughout.
+fn assert_digests_kept_without_execution<C: CircuitConfig<F = KoalaBear>>(
+    builder: &mut Builder<C>,
+    contains_execution: Felt<C::F>,
+    committed_value_digest: &[Word<Felt<C::F>>; PV_DIGEST_NUM_WORDS],
+    deferred_proofs_digest: &[Felt<C::F>; POSEIDON_NUM_WORDS],
+    child_committed_value_digest: &[Word<Felt<C::F>>; PV_DIGEST_NUM_WORDS],
+    child_deferred_proofs_digest: &[Felt<C::F>; POSEIDON_NUM_WORDS],
+) {
+    use p3_field::PrimeCharacteristicRing;
+    use zkm_recursion_compiler::ir::SymbolicFelt;
+
+    let without_execution: Felt<C::F> = builder.eval(SymbolicFelt::ONE - contains_execution);
+    let before = committed_value_digest.iter().flat_map(|word| word.0);
+    let child = child_committed_value_digest.iter().flat_map(|word| word.0);
+    let digests = before
+        .zip(child)
+        .chain(deferred_proofs_digest.iter().copied().zip(*child_deferred_proofs_digest));
+    for (before, child) in digests {
+        builder.assert_felt_eq(without_execution * (before - child), C::F::ZERO);
+    }
 }
 
 /// No-op public-values constraint folder for compress.  The
@@ -1061,5 +1106,75 @@ impl<const P: u8>
         self.is_complete.hash(&mut h);
 
         h.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::tests::run_test_recursion;
+    use p3_field::PrimeCharacteristicRing;
+    use zkm_recursion_compiler::config::InnerConfig;
+
+    /// The committed value digest, one byte an element, and the deferred
+    /// proofs digest.
+    type Digests = ([u32; 4 * PV_DIGEST_NUM_WORDS], [u32; POSEIDON_NUM_WORDS]);
+
+    const ZERO: Digests = ([0; 4 * PV_DIGEST_NUM_WORDS], [0; POSEIDON_NUM_WORDS]);
+
+    fn some_digests() -> Digests {
+        (array::from_fn(|i| i as u32 + 1), array::from_fn(|i| i as u32 + 1000))
+    }
+
+    /// Runs the rule on a child that ends with the digests `child`, after
+    /// children that ended with `before`.
+    fn run_rule(contains_execution: bool, before: Digests, child: Digests) {
+        let mut builder = Builder::<InnerConfig>::default();
+        let mut felt =
+            |value: u32| -> Felt<InnerVal> { builder.constant(InnerVal::from_u32(value)) };
+        let [before, child] = [before, child].map(|(committed, deferred)| {
+            let committed: [Word<Felt<InnerVal>>; PV_DIGEST_NUM_WORDS] = array::from_fn(|word| {
+                Word(array::from_fn(|byte| felt(committed[4 * word + byte])))
+            });
+            (committed, deferred.map(&mut felt))
+        });
+        let contains_execution = felt(u32::from(contains_execution));
+        assert_digests_kept_without_execution(
+            &mut builder,
+            contains_execution,
+            &before.0,
+            &before.1,
+            &child.0,
+            &child.1,
+        );
+        run_test_recursion(builder.into_operations(), std::iter::empty());
+    }
+
+    #[test]
+    fn a_child_keeps_the_digests_or_has_an_execution_shard() {
+        run_rule(false, ZERO, ZERO);
+        run_rule(false, some_digests(), some_digests());
+        run_rule(true, ZERO, some_digests());
+    }
+
+    #[test]
+    #[should_panic]
+    fn a_child_without_execution_sets_no_committed_value_digest() {
+        run_rule(false, ZERO, (some_digests().0, ZERO.1));
+    }
+
+    #[test]
+    #[should_panic]
+    fn a_child_without_execution_sets_no_deferred_proofs_digest() {
+        run_rule(false, ZERO, (ZERO.0, some_digests().1));
+    }
+
+    /// One element, the last one, is enough.
+    #[test]
+    #[should_panic]
+    fn a_child_without_execution_changes_no_element() {
+        let mut child = some_digests();
+        child.1[POSEIDON_NUM_WORDS - 1] += 1;
+        run_rule(false, some_digests(), child);
     }
 }
