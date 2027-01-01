@@ -21,6 +21,7 @@ func SyscallEnterUnconstrained() int
 func SyscallExitUnconstrained()
 func SyscallKeccakSponge(input unsafe.Pointer, result unsafe.Pointer)
 func SyscallVerifyZKMProof(vkDigest unsafe.Pointer, pvDigest unsafe.Pointer)
+func SyscallPoseidon2Permute(state unsafe.Pointer)
 
 // secp256k1 precompiles
 func SyscallSecp256k1Add(p unsafe.Pointer, q unsafe.Pointer)
@@ -94,6 +95,9 @@ func ReadHintVec() []byte {
 }
 
 var PublicValuesHasher hash.Hash = sha256.New()
+
+// DeferredProofsDigest is the digest of the proofs verified so far with
+// VerifyZKMProof, zero if none. RuntimeExit commits it.
 var DeferredProofsDigest [8]uint32
 
 // The input region, [INPUT_FLOOR, STACK_GUARD_FLOOR): the 256 MiB below the
@@ -154,15 +158,28 @@ func Commit[T any](value T) {
 	SyscallWrite(13, bytes, length)
 }
 
+// VerifyZKMProof verifies a compressed proof of the program with the verifying
+// key digest vkDigest and the public values digest pvDigest, which the host
+// supplies with the input. It adds the pair to DeferredProofsDigest, as the
+// Rust syscall_verify_zkm_proof does.
+//
+// The executor checks the proof natively, but a core proof of the guest only
+// commits to the digest: the inner proofs are verified when the guest's proof is
+// compressed. Ask for a compressed, Groth16 or PLONK proof.
 func VerifyZKMProof(vkDigest *[8]uint32, pvDigest *[32]byte) {
 	SyscallVerifyZKMProof(unsafe.Pointer(vkDigest), unsafe.Pointer(pvDigest))
+	DeferredProofsDigest = hashDeferredProof(
+		func(state *[16]uint32) { SyscallPoseidon2Permute(unsafe.Pointer(state)) },
+		&DeferredProofsDigest, vkDigest, pvDigest,
+	)
 }
 
+// CommitDeferredProofsDigest states the digest RuntimeExit commits. A guest that
+// verifies its proofs with VerifyZKMProof need not call it: it panics if digest
+// is not the accumulated one. It is for a guest that issues
+// SyscallVerifyZKMProof and accumulates the digest itself.
 func CommitDeferredProofsDigest(digest [8]uint32) {
-	DeferredProofsDigest = digest
-	for i, word := range digest {
-		SyscallCommitDeferredProofs(i, word)
-	}
+	DeferredProofsDigest = stateDeferredProofsDigest(DeferredProofsDigest, digest)
 }
 
 //go:linkname RuntimeExit zkvm.RuntimeExit
@@ -174,7 +191,9 @@ func RuntimeExit(code int) {
 		word := binary.LittleEndian.Uint32(hashBytes[i*4 : (i+1)*4])
 		SyscallCommit(i, word)
 	}
-	CommitDeferredProofsDigest(DeferredProofsDigest)
+	for i, word := range DeferredProofsDigest {
+		SyscallCommitDeferredProofs(i, word)
+	}
 
 	SyscallExit(code)
 }

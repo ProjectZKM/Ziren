@@ -76,6 +76,13 @@ TEXT ·SyscallVerifyZKMProof(SB), $0-8
 	SYSCALL
 	RET
 
+TEXT ·SyscallPoseidon2Permute(SB), $0-4
+	MOVW $0x00010030, R2   // v0 = POSEIDON2_PERMUTE
+	MOVW state+0(FP), R4   // a0 = state pointer ([16]u32, canonical KoalaBear words)
+	MOVW $0, R5
+	SYSCALL
+	RET
+
 // secp256k1 elliptic curve precompiles
 
 TEXT ·SyscallSecp256k1Add(SB), $0-8
