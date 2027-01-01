@@ -45,7 +45,9 @@ eyre = "0.6.12"
 
 [dev-dependencies]
 test-artifacts = { workspace = true }
+zkm-build = { workspace = true }
 serial_test = "3.1.1"
+sha2 = "0.10.8"
 
 [[bin]]
 name = "soundcalc_params"

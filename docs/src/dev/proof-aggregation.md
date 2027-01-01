@@ -82,7 +82,7 @@ pub fn commit_proof_pairs(vkeys: &[[u32; 8]], committed_values: &[Vec<u8>]) -> V
 The guest first reads a list of verification keys and public values for each individual proof, supplied by the host. For each verification key and public value pair, the program will:
 
 - Hash the public values with SHA-256 to obtain a fixed-size digest.
-- Call `zkm_zkvm::lib::verify::verify_zkm_proof(vkey, &public_values_digest.into())` to recursively check the individual proof against its associated verification key and digest.
+- Call `zkm_zkvm::lib::verify::verify_zkm_proof(vkey, &public_values_digest.into())` to recursively check the individual proof against its associated verification key and digest. A Go guest calls `zkvm_runtime.VerifyZKMProof(&vkDigest, &pvDigest)`, which accumulates the same digest.
 
 `verify_zkm_proof` is available when the guest enables the `verify` feature of `zkm-zkvm`:
 

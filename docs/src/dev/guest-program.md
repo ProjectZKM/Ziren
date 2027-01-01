@@ -15,6 +15,7 @@ Ziren provides Rust runtime libraries for guest programs to handle input and out
 Ziren also provides a Go runtime library, `github.com/ProjectZKM/Ziren/crates/go-runtime/zkvm_runtime`, with:
 - `zkvm_runtime.Read[T any]()` for reading structured data;
 - `zkvm_runtime.Commit[T any](value)` for committing structured data;
+- `zkvm_runtime.VerifyZKMProof(vkDigest, pvDigest)` for verifying another Ziren proof, as `verify_zkm_proof` does in Rust (see [Proof Aggregation](./proof-aggregation.md)): it accumulates the digest of the verified proofs, which `RuntimeExit` commits. A core proof of the guest does not check the inner proofs; request a compressed, Groth16 or PLONK proof;
 - `zkvm_runtime.RuntimeExit(code)` for exiting the program.
 
 ## Guest Program Example
@@ -96,6 +97,10 @@ Linux syscalls. The examples still select Go 1.25.4.
 To check the unmodified Simple-Go guest with an installed Go toolchain, put its
 `bin` directory first on `PATH` and run `cargo test -p zkm-build --lib cross_link_simple_go -- --ignored`
 from the repository root. This test compiles and links but does not run the guest.
+
+With the same toolchain, `cargo test --release -p zkm-prover --lib go_guest -- --ignored` runs
+a Go guest that verifies proofs, compares the digest it commits with the Rust one, and proves it
+with two inner proofs.
 
 ### C/C++ Example: [Fibonacci_C](https://github.com/ProjectZKM/Ziren/blob/main/examples/fibonacci_c_lib/guest/src/main.rs)
 
