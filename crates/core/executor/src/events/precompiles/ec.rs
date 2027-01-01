@@ -18,6 +18,7 @@ use crate::{
         MemoryLocalEvent,
     },
     syscalls::SyscallContext,
+    ExecutionError,
 };
 
 /// Elliptic Curve Add Event.
@@ -196,7 +197,7 @@ pub fn create_ec_decompress_event<E: EllipticCurve>(
     rt: &mut SyscallContext,
     slice_ptr: u32,
     sign_bit: u32,
-) -> Result<EllipticCurveDecompressEvent, CurveError> {
+) -> Result<EllipticCurveDecompressEvent, ExecutionError> {
     let start_clk = rt.clk;
     assert!(sign_bit <= 1, "is_odd must be 0 or 1");
 
@@ -207,16 +208,24 @@ pub fn create_ec_decompress_event<E: EllipticCurve>(
         rt.mr_slice(slice_ptr + (num_limbs as u32), num_words_field_element);
 
     let x_bytes = words_to_bytes_le_vec(&x_vec);
+    // The chip proves the x-coordinate below the modulus. The BLS12-381 decoder would take the top
+    // three bits, which an x below the modulus leaves zero, for its flags.
+    SyscallContext::check_canonical(&BigUint::from_bytes_le(&x_bytes), &E::BaseField::modulus())?;
     let x_bytes_be: Vec<u8> = x_bytes.iter().rev().copied().collect();
 
     let decompress_fn = match E::CURVE_TYPE {
         CurveType::Secp256k1 => secp256k1_decompress::<E>,
         CurveType::Secp256r1 => secp256r1_decompress::<E>,
         CurveType::Bls12381 => bls12381_decompress::<E>,
-        _ => return Err(CurveError::UnsupportedCurve(E::CURVE_TYPE.to_string())),
+        _ => {
+            return Err(ExecutionError::CurveError(CurveError::UnsupportedCurve(
+                E::CURVE_TYPE.to_string(),
+            )))
+        }
     };
 
-    let computed_point: AffinePoint<E> = decompress_fn(&x_bytes_be, sign_bit)?;
+    let computed_point: AffinePoint<E> =
+        decompress_fn(&x_bytes_be, sign_bit).map_err(ExecutionError::CurveError)?;
 
     let mut decompressed_y_bytes = computed_point.y.to_bytes_le();
     decompressed_y_bytes.resize(num_limbs, 0u8);

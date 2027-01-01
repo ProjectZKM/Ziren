@@ -13,7 +13,7 @@ use zkm_curves::{
         bls12_381::{Bls12381, Bls12381BaseField},
         bn254::{Bn254, Bn254BaseField},
         secp256k1::{Secp256k1, Secp256k1BaseField},
-        secp256r1::Secp256r1,
+        secp256r1::{Secp256r1, Secp256r1BaseField},
     },
     AffinePoint, CurveError, EllipticCurve,
 };
@@ -385,4 +385,37 @@ fn weierstrass_points_without_a_slope_are_refused() {
     check::<Secp256r1>(SyscallCode::SECP256R1_ADD, SyscallCode::SECP256R1_DOUBLE);
     check::<Bn254>(SyscallCode::BN254_ADD, SyscallCode::BN254_DOUBLE);
     check::<Bls12381>(SyscallCode::BLS12381_ADD, SyscallCode::BLS12381_DOUBLE);
+}
+
+/// The chips prove the x-coordinate of a point to decompress below the modulus, the top three
+/// bits of a BLS12-381 coordinate included, and its square root. Each call gives a point or an
+/// error.
+#[test]
+fn a_coordinate_of_no_point_is_refused() {
+    for (code, modulus, words) in [
+        (SyscallCode::SECP256K1_DECOMPRESS, Secp256k1BaseField::modulus(), 8),
+        (SyscallCode::SECP256R1_DECOMPRESS, Secp256r1BaseField::modulus(), 8),
+        (SyscallCode::BLS12381_DECOMPRESS, Bls12381BaseField::modulus(), 12),
+        (SyscallCode::ED_DECOMPRESS, Ed25519BaseField::modulus(), 8),
+    ] {
+        let bits = 32 * words;
+        let mut over = vec![modulus.clone(), &modulus + 1u32, (BigUint::one() << bits) - 1u32];
+        // A coordinate of a point with each of the top bits set.
+        over.extend((bits - 3..bits).map(|bit| (BigUint::one() << bit) + 4u32));
+        for x in over.iter().filter(|x| **x >= modulus) {
+            let refused = ExecutionError::ElementNotCanonical(x.to_string(), modulus.to_string());
+            for sign in [0, 1] {
+                let result = decompress(code, x, sign, words);
+                assert_eq!(result, Err(format!("{refused:?}")), "{code}: {x}");
+            }
+        }
+
+        let results: Vec<_> =
+            (2..12u32).map(|x| decompress(code, &BigUint::from(x), 0, words)).collect();
+        assert!(results.iter().any(Result::is_ok), "{code}");
+        assert!(results.iter().any(Result::is_err), "{code}");
+        for err in results.iter().filter_map(|result| result.as_ref().err()) {
+            assert!(err.starts_with("CurveError("), "{code}: {err}");
+        }
+    }
 }
