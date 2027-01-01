@@ -1,8 +1,13 @@
 use std::marker::PhantomData;
 
+use num::BigUint;
 use zkm_curves::{
     curve25519_dalek::CompressedEdwardsY,
-    edwards::{ed25519::decompress, EdwardsParameters, WORDS_FIELD_ELEMENT},
+    edwards::{
+        ed25519::{decompress, Ed25519BaseField},
+        EdwardsParameters, WORDS_FIELD_ELEMENT,
+    },
+    params::FieldParameters,
     COMPRESSED_POINT_BYTES,
 };
 use zkm_primitives::consts::{bytes_to_words_le, words_to_bytes_le};
@@ -44,9 +49,13 @@ impl<E: EdwardsParameters> Syscall for EdwardsDecompressSyscall<E> {
         let sign_bool = sign != 0;
 
         let y_bytes: [u8; COMPRESSED_POINT_BYTES] = words_to_bytes_le(&y_vec);
+        // The chip proves the y-coordinate, which does not hold the sign, below the modulus.
+        SyscallContext::check_canonical(
+            &BigUint::from_bytes_le(&y_bytes),
+            &Ed25519BaseField::modulus(),
+        )?;
 
         let mut compressed_edwards_y: [u8; COMPRESSED_POINT_BYTES] = y_bytes;
-        compressed_edwards_y[compressed_edwards_y.len() - 1] &= 0b0111_1111;
         compressed_edwards_y[compressed_edwards_y.len() - 1] |= (sign as u8) << 7;
 
         let compressed_y = CompressedEdwardsY(compressed_edwards_y);

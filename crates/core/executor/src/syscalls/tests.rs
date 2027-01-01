@@ -331,3 +331,18 @@ fn ed25519_points_of_small_order_are_decompressed() {
     assert_eq!((&even * &even + 1u32) % &p, BigUint::zero());
     assert_eq!(even + odd, p);
 }
+
+/// The chip proves the y-coordinate of a point to decompress below the modulus.
+#[test]
+fn a_non_canonical_ed25519_y_is_refused() {
+    let p = Ed25519BaseField::modulus();
+    for y in [p.clone(), &p + 1u32, (BigUint::one() << 255) - 1u32, BigUint::one() << 255] {
+        let refused = ExecutionError::ElementNotCanonical(y.to_string(), p.to_string());
+        for sign in [0, 1] {
+            assert_eq!(
+                decompress(SyscallCode::ED_DECOMPRESS, &y, sign, 8),
+                Err(format!("{refused:?}"))
+            );
+        }
+    }
+}

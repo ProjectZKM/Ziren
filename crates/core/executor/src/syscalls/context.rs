@@ -55,6 +55,18 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
         }
     }
 
+    /// Refuse a coordinate that is not below `modulus`.
+    pub(crate) fn check_canonical(
+        element: &BigUint,
+        modulus: &BigUint,
+    ) -> Result<(), ExecutionError> {
+        if element < modulus {
+            Ok(())
+        } else {
+            Err(ExecutionError::ElementNotCanonical(element.to_string(), modulus.to_string()))
+        }
+    }
+
     /// Refuse a call that reduces `product` by `modulus` when the quotient takes more than
     /// `bytes` bytes, the quotient columns of its chip. A product with one factor below the
     /// modulus and the other of at most `bytes` bytes never does.
