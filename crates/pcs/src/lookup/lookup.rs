@@ -84,6 +84,11 @@ pub enum LookupKind {
     /// scope has a kind of its own
     /// ([`lookup_format_conflicts`](crate::lookup::lookup_format_conflicts)).
     SyscallHalves = 15,
+
+    /// The chain of digest words an execution commits before it halts, one
+    /// value per message: a halting row sends 0 and receives 16, and the row
+    /// that commits word `i` receives `i` and sends `i + 1`.
+    CommitChain = 16,
 }
 
 impl LookupKind {
@@ -103,6 +108,7 @@ impl LookupKind {
             LookupKind::MemoryGlobalInitControl,
             LookupKind::MemoryGlobalFinalizeControl,
             LookupKind::MemoryImage,
+            LookupKind::CommitChain,
         ]
     }
 
@@ -288,6 +294,7 @@ impl Display for LookupKind {
             LookupKind::MemoryGlobalFinalizeControl => write!(f, "MemoryGlobalFinalizeControl"),
             LookupKind::PrecompileChain => write!(f, "PrecompileChain"),
             LookupKind::MemoryImage => write!(f, "MemoryImage"),
+            LookupKind::CommitChain => write!(f, "CommitChain"),
         }
     }
 }

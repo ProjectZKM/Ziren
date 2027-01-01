@@ -44,7 +44,7 @@
   "Secp256k1DoubleAssign": 1795,
   "U256XU2048Mul": 2639,
   "ShaCompressControl": 75,
-  "SyscallInstrs": 75,
+  "SyscallInstrs": 76,
   "LoadNarrow": 56,
   "Secp256k1AddAssign": 1691,
   "Range": 3,

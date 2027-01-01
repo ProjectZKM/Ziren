@@ -20,7 +20,8 @@ A preprocessed table with one row per instruction of the program image. The prep
   - advances `clk` by the call's extra cycles;
   - writes the result to `$v0`;
   - handles `COMMIT` and `COMMIT_DEFERRED_PROOFS` by checking the committed word against the shard's public `committed_value_digest` or `deferred_proofs_digest`;
-  - on `HALT` or `exit_group`, sets `next_pc` to 0 and requires the exit code to equal the public `exit_code`.
+  - on `HALT` or `exit_group`, sets `next_pc` to 0 and requires the exit code to equal the public `exit_code`;
+  - takes part in the `CommitChain` bus, which makes a shard that halts commit all sixteen digest words: the halting row sends 0 and receives 16, and one row per word, marked by the column `counted`, receives the word's index \\( i \\) and sends \\( i + 1 \\), with the public values digest at \\( 0 \ldots 7 \\) and the deferred proofs digest at \\( 8 \ldots 15 \\). The bus balances only if every word is counted as often as the shard halts.
 
 ## Syscalls and precompiles
 

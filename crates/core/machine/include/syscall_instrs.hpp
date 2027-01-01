@@ -10,9 +10,11 @@ namespace zkm_core_machine_sys::syscall_instrs {
         const SyscallEvent& event,
         SyscallInstrColumns<F>& cols,
         const InstructionFfi& instruction,
-        const uint32_t shard  // unused: a syscall event carries its own shard
+        const uint32_t shard,  // unused: a syscall event carries its own shard
+        const bool counted  // this row is one of `ExecutionRecord::commit_chain_rows`
     ) {
         (void)shard;
+        cols.counted = F::from_bool(counted);
         // Every row is a real instruction owning its frame.
         frame::populate_from_syscall_r<F>(cols.frame, event, instruction, event.shard);
 

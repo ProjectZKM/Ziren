@@ -42,16 +42,16 @@
 #define SYS_pipe2		4328
 
 // Route every exit through zkvm·RuntimeExit, which sums PublicValuesHasher,
-// emits the eight COMMIT syscalls that publish sha256(public values), and then
-// halts via SyscallExit (v0 = 0).
+// emits the COMMIT and COMMIT_DEFERRED_PROOFS syscalls of both digests, without
+// which the circuit takes no halt, and then halts via SyscallExit (v0 = 0).
 //
 // It used to be reached implicitly, anchored only by `_ = reflect.ValueOf(
 // RuntimeExit)` in zkvm_runtime's init().  Go >= 1.25's linker prunes that:
 // `go tool nm` shows zkvm.RuntimeExit, SyscallCommit and SyscallExit all gone
 // from the guest, so the program ends here at exit_group having committed
 // nothing.  The host still has the public-values stream (Commit writes fd 13),
-// but committed_value_digest is never published, and verification fails with
-// InvalidPublicValues (sdk/provers/mod.rs:166).  Anchoring the func in Go --
+// but committed_value_digest is never published, and proving fails with
+// IncompleteCommit (core/executor commit_chain.rs).  Anchoring the func in Go --
 // an exported package-level var holding it -- does NOT survive either; the
 // reference has to come from code the linker cannot drop.
 //

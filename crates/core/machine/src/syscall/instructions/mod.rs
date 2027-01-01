@@ -5,6 +5,9 @@ pub mod air;
 pub mod columns;
 pub mod trace;
 
+#[cfg(test)]
+mod commit_chain_tests;
+
 #[derive(Default)]
 pub struct SyscallInstrsChip;
 

@@ -66,4 +66,7 @@ pub enum CoreChipError {
     /// The execution failed due to an error in the underlying elliptic curve operation.
     #[error("curve error: {0}")]
     CurveError(CurveError),
+    /// A shard halts without a commit of every digest word.
+    #[error(transparent)]
+    IncompleteCommit(#[from] zkm_core_executor::IncompleteCommitError),
 }

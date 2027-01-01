@@ -177,6 +177,7 @@ extern "C-unwind" {
         cols: &mut SyscallInstrColumns<KoalaBear>,
         instruction: InstructionFfi,
         shard: u32,
+        counted: bool,
     );
 }
 
@@ -486,14 +487,35 @@ mod parity_tests {
             misc_instrs_event_to_row_koalabear,
             dep_pad!(MiscInstrColumns<F>)
         );
-        check!(
-            SyscallInstrsChip::default(),
-            &record.syscall_events,
-            SyscallInstrColumns<F>,
-            NUM_SYSCALL_INSTR_COLS,
-            syscall_instrs_event_to_row_koalabear,
-            |_row: &mut [F]| {}
-        );
+        {
+            let chip = SyscallInstrsChip;
+            let rust: RowMajorMatrix<F> =
+                chip.generate_trace(record, &mut ExecutionRecord::default()).unwrap();
+            let counted = record.commit_chain_rows().unwrap();
+            let ffi = build_ffi_trace(
+                &record.syscall_events,
+                NUM_SYSCALL_INSTR_COLS,
+                rust.height(),
+                program,
+                shard,
+                |_| true,
+                |e| e.pc,
+                |e, row, instr, sh| {
+                    let cols: &mut SyscallInstrColumns<F> = row.borrow_mut();
+                    let counted = counted
+                        .iter()
+                        .flatten()
+                        .any(|&i| std::ptr::eq(&record.syscall_events[i], e));
+                    unsafe {
+                        crate::sys::syscall_instrs_event_to_row_koalabear(
+                            e, cols, instr, sh, counted,
+                        );
+                    }
+                },
+                |_| {},
+            );
+            assert_traces_eq(&rust, &ffi, &format!("{label}: SyscallInstrs"));
+        }
 
         macro_rules! check_mem {
             ($chip:expr, $events:expr, $ColsTy:ty, $num_cols:expr, $ffi:ident) => {{

@@ -143,7 +143,7 @@ Threading is not implemented. The syscall always returns 1 (simulated parent PID
 | **return** `v0` | 32-bit | Always `0x00000000`. |
 | **output** `A3` | 32-bit | Always `0x00000000`. |
 
-Sets `next_pc = 0` and records the exit code. Equivalent to `HALT`: the executor reports a nonzero exit code as an execution error (`HaltWithNonZeroExitCode`).
+Sets `next_pc = 0` and records the exit code. Equivalent to `HALT`: the executor reports a nonzero exit code as an execution error (`HaltWithNonZeroExitCode`), and the program must commit its digests before it (see [Committing before the halt](../dev/guest-program.md#committing-before-the-halt)).
 
 ### SYS_READ (4003): Read from File Descriptor
 

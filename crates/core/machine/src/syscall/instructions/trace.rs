@@ -76,6 +76,12 @@ impl<F: PrimeField32> MachineAir<F> for SyscallInstrsChip {
 
         output.add_byte_lookup_events_from_maps(blu_events.iter().collect_vec());
 
+        for row in input.commit_chain_rows()?.into_iter().flatten() {
+            let row = &mut values[row * NUM_SYSCALL_INSTR_COLS..][..NUM_SYSCALL_INSTR_COLS];
+            let cols: &mut SyscallInstrColumns<F> = row.borrow_mut();
+            cols.counted = F::ONE;
+        }
+
         Ok(RowMajorMatrix::new(values, NUM_SYSCALL_INSTR_COLS))
     }
 

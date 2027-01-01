@@ -4,13 +4,13 @@ use std::borrow::Borrow;
 
 use p3_air::{Air, AirBuilder, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
-use zkm_core_executor::{syscalls::SyscallCode, Opcode};
+use zkm_core_executor::{syscalls::SyscallCode, Opcode, COMMIT_CHAIN_LEN};
 use zkm_pcs::{
     air::{
         BaseAirBuilder, LookupScope, PublicValues, ZKMAirBuilder, POSEIDON_NUM_WORDS,
         PV_DIGEST_NUM_WORDS, ZKM_PROOF_NUM_PV_ELTS,
     },
-    Word,
+    AirLookup, LookupKind, Word,
 };
 
 use crate::{
@@ -97,6 +97,8 @@ where
             public_values.committed_value_digest,
             public_values.deferred_proofs_digest,
         );
+
+        self.eval_commit_chain(builder, local);
 
         self.eval_halt_unimpl(builder, local, public_values);
     }
@@ -355,6 +357,82 @@ impl SyscallInstrsChip {
             .when(local.is_real)
             .when(is_commit_deferred_proofs.clone())
             .assert_eq(expected_deferred_proofs_digest_element, digest_word.reduce::<AB>());
+    }
+
+    /// A shard that halts commits all sixteen digest words.
+    ///
+    /// The commit rows are all that ties the shard's public `committed_value_digest` and
+    /// `deferred_proofs_digest` to the guest ([`Self::eval_commit`]): without one for a word, the
+    /// prover would choose that word. So on the `CommitChain` bus, whose messages are one value,
+    ///
+    /// - a halting row (`HALT` or `exit_group`) sends 0 and receives 16;
+    /// - a counted row, which commits word `i` of the sixteen, receives `i` and sends `i + 1`.
+    ///
+    /// # Soundness
+    ///
+    /// *The messages of a row are the ones above.* `counted` is boolean, and a counted row is
+    /// real with one of the two commit decodes set. `counted` has to require `is_real` itself: on
+    /// a padding row nothing constrains the results of the `IsZero` gadgets or the bitmap. On a
+    /// counted row `index_bitmap` is then one-hot and equal to the word index the guest passed in
+    /// `$a0`, so `index = i` for `COMMIT` and `8 + i` for `COMMIT_DEFERRED_PROOFS`, with
+    /// `i < 8`. On a halting row, which is real, both commit decodes are zero, since the syscall
+    /// number is another one, and with them the bitmap: `index = 0` and `counted = 0`. So one
+    /// send of `index + counted` and one receive of `index + 16 is_halt`, both with multiplicity
+    /// `counted + is_halt`, are these messages; values and multiplicities are linear. Any other
+    /// row has multiplicity zero. The bus is local, and no other chip uses it.
+    ///
+    /// *Every word is counted.* Let `H` be the number of halting rows of the shard and `c_i` the
+    /// number of rows counted for word `i`. The bus balances modulo the field order `p`, and the
+    /// messages 0, 1, .., 15, 16 give `H = c_0`, `c_0 = c_1`, .., `c_14 = c_15`, `c_15 = H`. All
+    /// seventeen are numbers of rows of this chip, and the verifier, native and recursive, takes
+    /// no chip above the row cube of `2^22` rows. That height cap is enough: `2^22 < p`, so the
+    /// counts are equal as integers. The bound on the shard's total area is not needed here. If
+    /// the shard halts, `H >= 1` and every word has a row that constrains it.
+    ///
+    /// *A shard that ends the program has a halting row.* The verifier requires `next_pc = 0` of
+    /// the last shard, and a shard that does not execute keeps its `next_pc`, so some execution
+    /// shard ends its `State` chain in `next_pc = 0`. The last row of that chain either halts,
+    /// which sets `next_pc = 0`, or passes on the `next_pc` it received: the shard's
+    /// `start_pc + 4`, or what the row before set for it, the target of a branch or a jump or
+    /// `next_pc + 4`. A branch and a jump exclude the target 0: they invert `next_next_pc`
+    /// (`control_flow/branch/air.rs`, `control_flow/jump/air.rs`). In the other two cases the
+    /// last row itself has `pc + 4 = 0`, so `pc = p - 4`, and it looks its `pc` up in the program
+    /// table, whose addresses end below `MAX_CODE_MEMORY < p - 4`. So the last row halts. The
+    /// digests of that shard are the program's: the verifier lets no shard execute from
+    /// `start_pc = 0`, and a shard that does not execute keeps the digests of the one before.
+    pub(crate) fn eval_commit_chain<AB: ZKMAirBuilder>(
+        &self,
+        builder: &mut AB,
+        local: &SyscallInstrColumns<AB::Var>,
+    ) {
+        builder.assert_bool(local.counted);
+        builder.when(local.counted).assert_one(local.is_real);
+        builder
+            .when(local.counted)
+            .assert_one(local.is_commit.result + local.is_commit_deferred_proofs.result);
+
+        let mut index =
+            local.is_commit_deferred_proofs.result * AB::Expr::from_u32(PV_DIGEST_NUM_WORDS as u32);
+        for (i, bit) in local.index_bitmap.iter().enumerate() {
+            index = index + *bit * AB::Expr::from_u32(i as u32);
+        }
+        let multiplicity = local.counted + local.is_halt;
+        builder.send(
+            AirLookup::new(
+                vec![index.clone() + local.counted],
+                multiplicity.clone(),
+                LookupKind::CommitChain,
+            ),
+            LookupScope::Local,
+        );
+        builder.receive(
+            AirLookup::new(
+                vec![index + local.is_halt * AB::Expr::from_u32(COMMIT_CHAIN_LEN as u32)],
+                multiplicity,
+                LookupKind::CommitChain,
+            ),
+            LookupScope::Local,
+        );
     }
 
     /// Constraint related to the halt and unimpl instruction.

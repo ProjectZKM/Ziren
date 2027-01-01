@@ -42,7 +42,7 @@ use zkm_pcs::{
 };
 
 /// Every bus the core machine carries.  Sweeping the whole list matters: the
-/// public-values boundary buses are 9..=13, and an investigation that only
+/// public-values boundary buses are 9..=12, and an investigation that only
 /// looks at the familiar 1..=8 will see nothing but architectural noise.
 const ALL_KINDS: &[LookupKind] = &[
     LookupKind::Memory,
@@ -57,6 +57,8 @@ const ALL_KINDS: &[LookupKind] = &[
     LookupKind::MemoryGlobalInitControl,
     LookupKind::MemoryGlobalFinalizeControl,
     LookupKind::PrecompileChain,
+    LookupKind::MemoryImage,
+    LookupKind::CommitChain,
 ];
 
 /// Environment variables that change what gets proven or how it is shaped.
@@ -71,10 +73,11 @@ const REPRO_ENV: &[&str] = &[
     "ZKM_SKIP_PROGRAM_BUILD",
 ];
 
-/// Input the built-in fixtures read from stdin; empty for every other program.
+/// Input the built-in fixtures and the `simple-go` example read from stdin; empty for every
+/// other program.
 fn fixture_stdin(name: &str) -> ZKMStdin {
     let mut stdin = ZKMStdin::new();
-    if name == "fibonacci" {
+    if name == "fibonacci" || name.ends_with("simple-go") {
         stdin.write(&10u32);
     }
     stdin
@@ -127,11 +130,24 @@ fn main() {
             tracing::info!("shards       = {}", rt.records.len());
             tracing::info!("global_clk   = {}", rt.state.global_clk);
             tracing::info!("exited       = {}", rt.state.exited);
+            let halting = rt.records.iter().rfind(|r| !r.syscall_events.is_empty());
+            match halting.map(|r| (r, r.commit_chain_rows())) {
+                Some((r, Ok(Some(rows)))) => {
+                    let clk = |row: usize| r.syscall_events[row].clk;
+                    let cycles = (clk(r.syscall_events.len() - 1) - clk(rows[0])) / 5 + 1;
+                    tracing::info!(
+                        "commits      = complete, the halt {cycles} cycles after word 0"
+                    );
+                }
+                Some((_, Err(e))) => tracing::info!("commits      = {e}"),
+                _ => tracing::info!("commits      = none, the program does not halt"),
+            }
         }
         "buses" => {
             let program = program();
             let program_clone = program.clone();
             let mut rt = Executor::new(program, ZKMCoreOpts::default());
+            rt.write_vecs(&fixture_stdin(&name).buffer);
             rt.run().expect("execution failed");
             let machine: StarkMachine<KoalaBearPoseidon2, MipsAir<KoalaBear>> =
                 MipsAir::machine(KoalaBearPoseidon2::new());

@@ -61,6 +61,12 @@ pub struct SyscallInstrColumns<T> {
 
     pub index_bitmap: [T; PV_DIGEST_NUM_WORDS],
 
+    /// Whether the commit chain counts this row: a boolean, zero unless the row is a `COMMIT` or
+    /// a `COMMIT_DEFERRED_PROOFS`. Set on one row per digest word in a shard that halts. Which
+    /// row counts for a word is the prover's choice, so it is an input of the row.
+    #[picus(input)]
+    pub counted: T,
+
     /// KoalaBear range check for op_b_value.
     /// Active when send_to_table=1 (bug 4) OR is_halt=1 (exit code check).
     pub op_b_range_check: KoalaBearWordRangeChecker<T>,
