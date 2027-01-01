@@ -111,6 +111,71 @@ That project's [README](../lean4/README.md) covers the theorem shape, the proof 
 how to build it on the GPU box, and how to read the open obligations. Builds never run on the
 dev host.
 
+## Tracking changes to proof inputs
+
+[`fv-manifest.json`](fv-manifest.json) records the extraction of each chip in this tree.
+[ziren-formal](https://github.com/ProjectZKM/ziren-formal) replays the Lean proofs at one
+specific Ziren commit. CI checks each extraction against the manifest and reports which chips
+have changed since that replay.
+
+### Updating a chip
+
+Run the check from the repository root. For an intentional change, open a corresponding
+ziren-formal issue or pull request and commit the updated manifest in the same Ziren PR.
+
+```bash
+python3 crates/fv/picus/scripts/fv_manifest.py --check
+python3 crates/fv/picus/scripts/fv_manifest.py --update \
+    --reason "Describe the change" --formal-ref "ziren-formal#NUMBER"
+```
+
+Replace `NUMBER` with the issue or pull request number. A full GitHub issue or pull request
+URL is also accepted. The PR workflow resolves new references in ProjectZKM/ziren-formal.
+
+| Field | Meaning |
+|---|---|
+| `baseline.ziren`, `baseline.ziren_formal` | Exact source commit and the commit containing its proof audits. |
+| `extractor` | Picus options used for the extraction. Snippets and proof derivation are disabled. |
+| `prelude` | SHA-256 of the shared `ZirenDet/Basic.lean`. |
+| `chips.<Chip>.modules.<Module>` | Hashes of constraints and helper relations, ports and assumptions, and theorem statements. Includes the list of theorem names. |
+| `chips.<Chip>.picus` | SHA-256 of the generated Picus program. |
+| `chips.<Chip>.fingerprint` | SHA-256 of the module records and Picus hash. |
+| `stale.<Chip>` | Baseline fingerprint (`null` for a new chip) and the reason, formal reference and parent commit for each change. |
+| `stale_prelude` | Baseline prelude hash and change history. While present, every chip needs replay. |
+
+Column renumbering changes the fingerprint because proofs refer to generated column names.
+The scanner excludes proof bodies and documentation comments. Restoring the original prelude
+clears only `stale_prelude`. Any independent chip changes remain visible. With a fixed baseline,
+`--check --against BASE_MANIFEST` requires each change to extend the recorded history or restore
+the original fingerprint.
+
+### Verifying the baseline
+
+After a successful replay in ziren-formal, use `--rebaseline --ziren REV --ziren-formal REV`
+with the two full commit IDs. Check the result with clean checkouts of both pinned commits.
+
+```bash
+python3 crates/fv/picus/scripts/fv_manifest.py --verify-baseline \
+    --repo /path/to/pinned-Ziren --formal-repo /path/to/pinned-ziren-formal
+```
+
+CI runs this verification when the manifest is introduced or changed, on pushes to main,
+and in scheduled and manual runs. It requires the formal commit to be on the history of
+`main`. The checker reads `sources.json` and the
+[replay records](https://github.com/ProjectZKM/ziren-formal/tree/3c78468e4536df69ca77144d2adfbc4860288f48/Projects/Ziren/ZkmCoreMachine/Legacy/Batch)
+at the exact formal commit. It rebuilds the pinned extractor, compares the prelude and all
+chip fingerprints, and matches each extracted theorem name to one successful audit in
+`current.json`, `second.json` or `transfer.json`. Only the selected positive selector proofs
+count. The allowed axioms are `propext`, `Classical.choice` and `Quot.sound`.
+
+Proof replay and the correspondence of theorem statements to Lean proofs remain in
+ziren-formal. A matching fingerprint records unchanged inputs. Each theorem retains its
+own hypotheses and scope.
+
+`scripts/test_fv_manifest.py` tests the scanner and policy. With `--mutations` it edits
+three ALU chips in turn, rebuilds, checks that each edit affects exactly one chip, and
+restores the original files.
+
 ## Adding a chip
 
 1. Make sure `MipsAir::chips()` includes it and `name()` is stable.
@@ -119,3 +184,4 @@ dev host.
    then outputs); if a value the chip is responsible for is missing, annotate it as
    `#[picus(output)]`.
 4. If the AIR uses a new lookup kind, add its direction to `Emitter::handle_lookup`.
+5. Follow [Updating a chip](#updating-a-chip) to record the new chip and its formal reference.

@@ -1,0 +1,148 @@
+name: Formal verification manifest
+
+# The determinism proofs of the chips live in ProjectZKM/ziren-formal, which pins one Ziren
+# commit. `crates/fv/picus/fv-manifest.json` records a fingerprint of what `zkm-picus` extracts
+# from every chip here, so a change to a chip's constraints fails this workflow until the
+# manifest says, in the same pull request, that the proofs no longer cover it.
+on:
+  pull_request:
+    # Every workspace crate `zkm-picus` is built from; the `manifest` job fails when
+    # `cargo tree` names one that is missing here.
+    paths:
+      - 'crates/core/executor/**'
+      - 'crates/core/jit/**'
+      - 'crates/core/machine/**'
+      - 'crates/curves/**'
+      - 'crates/derive/**'
+      - 'crates/fv/picus/**'
+      - 'crates/pcs/**'
+      - 'crates/poly/**'
+      - 'crates/primitives/**'
+      - 'Cargo.*'
+      - 'rust-toolchain.toml'
+      - '.github/workflows/fv.yml'
+  # No path filter on main: whatever the list above misses is caught at the merge.
+  push:
+    branches:
+      - main
+  # Scheduled and manual runs also exercise real AIR edits.
+  schedule:
+    - cron: "0 3 * * *"
+  workflow_dispatch:
+
+# Least privilege by default: nothing in this workflow writes to the repo.
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name != 'schedule' }}
+
+env:
+  CARGO_TERM_COLOR: always
+  PYTHONDONTWRITEBYTECODE: '1'
+  MANIFEST: crates/fv/picus/fv-manifest.json
+
+jobs:
+  manifest:
+    name: Chip fingerprints
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v5
+      - uses: dtolnay/rust-toolchain@nightly
+        with:
+          toolchain: nightly-2026-09-17
+      - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fv-target" >> "$GITHUB_ENV"
+      - name: Tests of the manifest script
+        run: python3 crates/fv/picus/scripts/test_fv_manifest.py
+      - name: The path filter names every crate of the extractor
+        run: |
+          set -eo pipefail
+          cargo tree --locked --color never -p zkm-picus -e normal,build --prefix none \
+            | grep -o "($PWD/[^)]*)" | sort -u | sed "s|^($PWD/||; s|)\$||" > "$RUNNER_TEMP/crates"
+          missing=0
+          while read -r dir; do
+            if ! grep -qF -- "- '$dir/**'" .github/workflows/fv.yml; then
+              echo "::error::zkm-picus depends on $dir, which .github/workflows/fv.yml does not watch"
+              missing=1
+            fi
+          done < "$RUNNER_TEMP/crates"
+          exit $missing
+      - run: cargo build --locked --release -p zkm-picus
+      - name: Compare the manifest with the exact PR base
+        id: pins
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$BASE_SHA" ]]; then
+            git fetch --no-tags --depth=1 origin "$BASE_SHA"
+            if git cat-file -e "$BASE_SHA:$MANIFEST" 2>/dev/null; then
+              git show "$BASE_SHA:$MANIFEST" > "$RUNNER_TEMP/base-manifest.json"
+              if cmp -s "$MANIFEST" "$RUNNER_TEMP/base-manifest.json"; then
+                exit 0
+              fi
+            fi
+          fi
+          # First introduction, every manifest change, and all non-PR runs check both pins.
+          python3 - "$MANIFEST" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, re, sys
+          with open(sys.argv[1]) as stream:
+              pins = json.load(stream)["baseline"]
+          for key in ("ziren", "ziren_formal"):
+              if not re.fullmatch("[0-9a-f]{40}", pins[key]):
+                  sys.exit(f"Invalid baseline.{key}")
+              print(f"{key}={pins[key]}")
+          PY
+      - name: Ziren at the baseline
+        if: steps.pins.outputs.ziren
+        uses: actions/checkout@v5
+        with:
+          ref: ${{ steps.pins.outputs.ziren }}
+          path: .fv/pin
+          persist-credentials: false
+      - name: Audited receipts at the pinned ziren-formal commit
+        if: steps.pins.outputs.ziren
+        uses: actions/checkout@v5
+        with:
+          repository: ProjectZKM/ziren-formal
+          ref: ${{ steps.pins.outputs.ziren_formal }}
+          path: .fv/formal
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Extract every chip and verify the manifest
+        env:
+          PIN: ${{ steps.pins.outputs.ziren }}
+        run: |
+          set -euo pipefail
+          args=()
+          if [[ -f "$RUNNER_TEMP/base-manifest.json" ]]; then
+            args+=(--against "$RUNNER_TEMP/base-manifest.json")
+          fi
+          if [[ -n "$PIN" ]]; then
+            git -C .fv/formal merge-base --is-ancestor HEAD origin/main
+            args+=(--baseline-repo .fv/pin --formal-repo .fv/formal)
+          fi
+          CARGO_TARGET_DIR="$RUNNER_TEMP/fv-pin-target" \
+            python3 crates/fv/picus/scripts/fv_manifest.py --check \
+              --picus "$CARGO_TARGET_DIR/release/zkm-picus" "${args[@]}" \
+              --report "$RUNNER_TEMP/fv-report.json"
+      - name: Resolve new references in ziren-formal
+        if: github.event_name == 'pull_request' && steps.pins.outputs.ziren
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          jq -r '.new_formal_refs[]' "$RUNNER_TEMP/fv-report.json" | while read -r ref; do
+            number=${ref##*[#/]}
+            [[ "$number" =~ ^[1-9][0-9]*$ ]]
+            url=$(gh api "repos/ProjectZKM/ziren-formal/issues/$number" --jq .html_url)
+            if [[ "$ref" == https:* && "$ref" != "$url" ]]; then
+              echo "::error::Expected $ref, found $url"
+              exit 1
+            fi
+          done
+      - name: An edit to a chip changes that chip's fingerprint and no other
+        if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+        run: python3 crates/fv/picus/scripts/test_fv_manifest.py --mutations
