@@ -1527,6 +1527,79 @@ mod normalize_enumeration_tests {
         assert!(shapes.len() + compose <= 1 << crate::VK_MERKLE_TREE_HEIGHT);
     }
 
+    /// Every normalize shape commits fewer cells, in its preprocessed, global
+    /// and main rounds together, than the recursion can sum without passing
+    /// the field order.
+    #[test]
+    fn normalize_shapes_commit_below_the_prefix_sum_bound() {
+        zkm_core_machine::utils::setup_logger();
+        let prover = ZKMProver::<DefaultProverComponents>::new();
+        let machine = prover.core_prover.machine();
+        let block = 1usize << LOG_STACK;
+        let bound = zkm_recursion_circuit::recursive_jagged_pcs::MAX_COMMITTED_CELLS;
+        let cells = ZKMProofShape::generate_normalize(machine)
+            .iter()
+            .map(|shape| {
+                let (_, prep, global, main) =
+                    ZKMProofShape::normalize_class(machine, &shape_rows(shape));
+                ((prep + global + main) * block, (global + main) * block)
+            })
+            .collect::<Vec<_>>();
+        let largest = cells.iter().map(|(all, _)| *all).max().expect("there are normalize shapes");
+        tracing::info!(
+            "normalize shapes {}: {} commit more than 2^29 cells, {} at least 2^30, {} at least \
+             2^30 without the preprocessed round; the largest commits {} blocks of {}",
+            cells.len(),
+            cells.iter().filter(|(all, _)| *all > 1 << 29).count(),
+            cells.iter().filter(|(all, _)| *all >= 1 << 30).count(),
+            cells.iter().filter(|(_, trace)| *trace >= 1 << 30).count(),
+            largest / block,
+            bound / block,
+        );
+        assert!(largest < bound, "a normalize shape commits {largest} cells, the bound is {bound}");
+    }
+
+    /// The lookups of a shard whose trace rounds hold fewer than
+    /// `2^MAX_ROUND_LOG_AREA` cells number fewer than the field order, for
+    /// every set of chips of the machine: no count of equal
+    /// lookups reaches it. The bound fills the cells with the chips that have
+    /// the most lookups for their width, each up to the row cube. It counts a
+    /// send and a receive of multiplicity at most one each; the receives of a
+    /// table, whose multiplicity is a column, count as one.
+    #[test]
+    fn lookups_of_a_shard_stay_below_the_field_order() {
+        use p3_field::PrimeField32;
+        zkm_core_machine::utils::setup_logger();
+        let prover = ZKMProver::<DefaultProverComponents>::new();
+        let machine = prover.core_prover.machine();
+        let cube = 1usize << machine.max_log_row_count();
+        let mut rates = machine
+            .chips()
+            .iter()
+            .map(|chip| {
+                let width = <_ as p3_air::BaseAir<KoalaBear>>::width(&chip.air);
+                (chip.sends().len() + chip.receives().len(), width)
+            })
+            .collect::<Vec<_>>();
+        rates.sort_by(|(a, aw), (b, bw)| (b * aw).cmp(&(a * bw)));
+        let mut cells = (1usize << zkm_pcs::jagged::MAX_ROUND_LOG_AREA) as f64;
+        let mut lookups = 0.0;
+        for (per_row, width) in rates.iter() {
+            let rows = (cells / *width as f64).min(cube as f64);
+            lookups += rows * *per_row as f64;
+            cells -= rows * *width as f64;
+        }
+        let order = f64::from(KoalaBear::ORDER_U32);
+        let at_the_cube = (rates.iter().map(|(per_row, _)| per_row).sum::<usize>() * cube) as f64;
+        tracing::info!(
+            "lookups of a shard, in field orders: at most {:.3}, and {:.3} with every chip at \
+             the row cube",
+            lookups / order,
+            at_the_cube / order,
+        );
+        assert!(lookups < order, "a shard can hold {lookups} lookups, the field order is {order}");
+    }
+
     /// The four normalize shapes of every committed chip set whose rounds
     /// commit the most stacking blocks build programs that fit a recursion
     /// pin class. A normalize program grows with the blocks the shard commits,
