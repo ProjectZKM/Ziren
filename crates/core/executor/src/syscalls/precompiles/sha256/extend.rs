@@ -20,7 +20,9 @@ impl Syscall for Sha256ExtendSyscall {
     ) -> Result<Option<u32>, ExecutionError> {
         let clk_init = rt.clk;
         let w_ptr = arg1;
-        assert!(arg2 == 0, "arg2 must be 0");
+        if arg2 != 0 {
+            return Err(ExecutionError::InvalidSyscallArgs());
+        }
         rt.check_ptr(w_ptr, 64 * 4)?;
 
         let w_ptr_init = w_ptr;

@@ -21,7 +21,7 @@ impl Syscall for Poseidon2PermuteSyscall {
         let start_clk = ctx.clk;
         let state_ptr = arg1;
         if arg2 != 0 {
-            panic!("Expected arg2 to be 0, got {arg2}");
+            return Err(ExecutionError::InvalidSyscallArgs());
         }
         ctx.check_ptr(state_ptr, STATE_SIZE as u32 * 4)?;
 

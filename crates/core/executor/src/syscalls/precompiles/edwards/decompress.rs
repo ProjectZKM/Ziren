@@ -40,7 +40,9 @@ impl<E: EdwardsParameters> Syscall for EdwardsDecompressSyscall<E> {
         let start_clk = rt.clk;
         let slice_ptr = arg1;
         rt.check_ptr(slice_ptr, (COMPRESSED_POINT_BYTES + 4 * WORDS_FIELD_ELEMENT) as u32)?;
-        assert!(sign <= 1, "Sign bit must be 0 or 1.");
+        if sign > 1 {
+            return Err(ExecutionError::InvalidSyscallArgs());
+        }
 
         let (y_memory_records_vec, y_vec) =
             rt.mr_slice(slice_ptr + (COMPRESSED_POINT_BYTES as u32), WORDS_FIELD_ELEMENT);

@@ -33,7 +33,9 @@ impl Syscall for Sha256CompressSyscall {
     ) -> Result<Option<u32>, ExecutionError> {
         let w_ptr = arg1;
         let h_ptr = arg2;
-        assert_ne!(w_ptr, h_ptr);
+        if w_ptr == h_ptr {
+            return Err(ExecutionError::InvalidSyscallArgs());
+        }
         rt.check_ptr(w_ptr, 64 * 4)?;
         rt.check_ptr(h_ptr, 8 * 4)?;
 

@@ -419,3 +419,40 @@ fn a_coordinate_of_no_point_is_refused() {
         }
     }
 }
+
+/// Arguments the chips have no row for, and on which the handlers must not panic.
+#[test]
+fn arguments_outside_a_call_are_refused() {
+    use SyscallCode::*;
+    let refused = Err(format!("{:?}", ExecutionError::InvalidSyscallArgs()));
+    // A second argument that must be zero, or a sign bit.
+    for (code, a1) in [
+        (SHA_EXTEND, 4),
+        (POSEIDON2_PERMUTE, 4),
+        (SECP256K1_DOUBLE, 4),
+        (SECP256R1_DOUBLE, 4),
+        (BN254_DOUBLE, 4),
+        (BLS12381_DOUBLE, 4),
+        (ED_DECOMPRESS, 2),
+        (SECP256K1_DECOMPRESS, 2),
+        (SECP256R1_DECOMPRESS, 2),
+        (BLS12381_DECOMPRESS, 2),
+    ] {
+        let program = pointer_call_program(code as u32, &[1; 32], a1);
+        assert_eq!(run_in_every_mode(&program), refused, "{code}");
+    }
+    // One pointer for the message schedule and the state.
+    let program = pointer_call_program(SHA_COMPRESS as u32, &[1; 64], 0x2000_0000);
+    assert_eq!(run_in_every_mode(&program), refused);
+    // The input length, after the 16 words of the output, in blocks of 36 words.
+    for (length, accepted) in [(36, true), (0, false), (35, false)] {
+        let mut output = [0; 17];
+        output[16] = length;
+        let program = two_operand_call_program(KECCAK_SPONGE as u32, &[1; 36], &output);
+        let result = run_in_every_mode(&program);
+        assert_eq!(result.is_ok(), accepted, "{length}");
+        if !accepted {
+            assert_eq!(result, refused, "{length}");
+        }
+    }
+}

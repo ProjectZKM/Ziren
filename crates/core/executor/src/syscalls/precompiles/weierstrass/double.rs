@@ -29,6 +29,10 @@ impl<E: EllipticCurve> Syscall for WeierstrassDoubleAssignSyscall<E> {
     ) -> Result<Option<u32>, ExecutionError> {
         let span = ec_point_bytes::<E>();
         rt.check_ptr(arg1, span)?;
+        // The chip receives the call with a second argument of zero.
+        if arg2 != 0 {
+            return Err(ExecutionError::InvalidSyscallArgs());
+        }
         let event =
             create_ec_double_event::<E>(rt, arg1, arg2).map_err(ExecutionError::CurveError)?;
         // The chip squares the x-coordinate as it is in memory.
