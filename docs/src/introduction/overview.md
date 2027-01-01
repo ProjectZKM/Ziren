@@ -36,7 +36,7 @@ This documentation describes Ziren 2.2.
 
 - **GPU proving.** A CUDA implementation of the same protocol generates traces and proves shards on the GPU; the host only executes the guest and coordinates.
 
-- **Formal determinism.** A Lean 4 statement that each core chip's outputs are determined by its inputs is extracted mechanically from the chip's constraints (`crates/fv`).
+- **Formal determinism.** A Lean 4 statement that each core chip's outputs are determined by its inputs is extracted mechanically from the chip's constraints by `crates/fv/picus`. The Lean library and the proofs are in [ziren-formal](https://github.com/ProjectZKM/ziren-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet).
 
 - **Foundations.** Ziren builds on [Plonky3](https://github.com/Plonky3/Plonky3) and adapts [SP1](https://github.com/succinctlabs/sp1)'s circuit builder, recursion compiler and precompiles for MIPS32.
 
