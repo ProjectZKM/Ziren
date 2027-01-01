@@ -130,7 +130,7 @@ where
         builder.receive_syscall(
             local.shard,
             local.clk,
-            AB::F::from_u32(SyscallCode::POSEIDON2_PERMUTE.syscall_id()),
+            AB::F::from_u32(SyscallCode::POSEIDON2_PERMUTE.lookup_id()),
             local.state_addr,
             AB::Expr::ZERO,
             local.is_real,

@@ -36,7 +36,7 @@ impl<E: EllipticCurve + EdwardsParameters> Syscall for EdwardsAddAssignSyscall<E
         rt.check_ptr(arg2, span)?;
         let event = create_ec_add_event::<E>(rt, arg1, arg2);
         let syscall_event =
-            rt.rt.syscall_event(event.clk, None, rt.next_pc, syscall_code.syscall_id(), arg1, arg2);
+            rt.rt.syscall_event(event.clk, None, rt.next_pc, syscall_code.lookup_id(), arg1, arg2);
         rt.add_precompile_event(syscall_code, syscall_event, PrecompileEvent::EdAdd(event));
         Ok(None)
     }

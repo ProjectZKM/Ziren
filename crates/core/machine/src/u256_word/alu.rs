@@ -180,8 +180,8 @@ impl<AB: ZKMAirBuilder> Air<AB> for U256AddSubChip {
             builder,
             call.shard,
             call.clk,
-            local.is_add * AB::Expr::from_u32(SyscallCode::U256_ADD.syscall_id())
-                + local.is_sub * AB::Expr::from_u32(SyscallCode::U256_SUB.syscall_id()),
+            local.is_add * AB::Expr::from_u32(SyscallCode::U256_ADD.lookup_id())
+                + local.is_sub * AB::Expr::from_u32(SyscallCode::U256_SUB.lookup_id()),
             ptr_halves::<AB>(&call.x_ptr),
             ptr_halves::<AB>(&call.y_ptr),
             is_real.clone(),
@@ -243,7 +243,7 @@ impl<AB: ZKMAirBuilder> Air<AB> for U256BitwiseChip {
         let is_real: AB::Expr = binary.clone() + local.is_not;
         builder.assert_bool(is_real.clone());
 
-        let id = |c: SyscallCode| AB::Expr::from_u32(c.syscall_id());
+        let id = |c: SyscallCode| AB::Expr::from_u32(c.lookup_id());
         receive_call(
             builder,
             call.shard,

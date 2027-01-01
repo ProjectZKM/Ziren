@@ -323,7 +323,7 @@ where
         builder.receive_syscall(
             local.shard,
             local.clk,
-            AB::F::from_u32(SyscallCode::UINT256_MUL.syscall_id()),
+            AB::F::from_u32(SyscallCode::UINT256_MUL.lookup_id()),
             local.x_ptr,
             local.y_ptr,
             local.is_real,

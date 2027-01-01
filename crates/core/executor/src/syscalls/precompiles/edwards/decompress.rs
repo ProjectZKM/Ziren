@@ -73,7 +73,7 @@ impl<E: EdwardsParameters> Syscall for EdwardsDecompressSyscall<E> {
             local_mem_access: rt.postprocess(),
         };
         let syscall_event =
-            rt.rt.syscall_event(start_clk, None, rt.next_pc, syscall_code.syscall_id(), arg1, sign);
+            rt.rt.syscall_event(start_clk, None, rt.next_pc, syscall_code.lookup_id(), arg1, sign);
         rt.add_precompile_event(syscall_code, syscall_event, PrecompileEvent::EdDecompress(event));
         Ok(None)
     }

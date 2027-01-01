@@ -362,6 +362,17 @@ impl SyscallCode {
         (self as u32) & 0x0FFFF
     }
 
+    /// Get the value the `Syscall` lookups carry for the code: the 16-bit identifier plus the
+    /// number of additional cycles times 2^16.
+    ///
+    /// The chip that proves the call receives this constant, which fixes byte 3 of the code the
+    /// `syscall` instruction read, and with it the clock the instruction sends on. The sum is
+    /// below 2^24, so it determines both parts in the field.
+    #[must_use]
+    pub fn lookup_id(self) -> u32 {
+        self.syscall_id() | (self.num_cycles() << 16)
+    }
+
     /// Get whether the handler of the system call has its own table.
     #[must_use]
     pub fn should_send(self) -> u32 {
@@ -400,5 +411,41 @@ impl SyscallCode {
 impl std::fmt::Display for SyscallCode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(f, "{self:?}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeSet;
+
+    use strum::IntoEnumIterator;
+
+    use super::SyscallCode;
+    use crate::syscalls::default_syscall_map;
+
+    /// Byte 3 is the clock step the `syscall` chip proves, and the handler's value is the one
+    /// the executor takes.
+    #[test]
+    fn byte_3_is_the_extra_cycles_of_the_handler() {
+        for (code, handler) in default_syscall_map() {
+            assert_eq!(code.num_cycles(), handler.num_extra_cycles(), "{code}");
+        }
+    }
+
+    #[test]
+    fn codes_without_a_table_have_no_extra_cycles() {
+        for code in SyscallCode::iter().filter(|code| *code != SyscallCode::UNIMPLEMENTED) {
+            assert!(code.should_send() <= 1, "{code}");
+            assert!(code.should_send() == 1 || code.num_cycles() == 0, "{code}");
+            assert!(code.should_send() == 0 || code.linux_sys() == 0, "{code}");
+        }
+    }
+
+    #[test]
+    fn lookup_ids_are_distinct() {
+        let codes = default_syscall_map();
+        let ids: BTreeSet<u32> = codes.keys().map(|code| code.lookup_id()).collect();
+        assert_eq!(ids.len(), codes.len());
+        assert!(ids.iter().all(|id| *id < 1 << 24));
     }
 }

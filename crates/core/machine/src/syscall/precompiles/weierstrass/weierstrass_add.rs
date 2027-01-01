@@ -411,10 +411,10 @@ where
         );
 
         let syscall_id_felt = match E::CURVE_TYPE {
-            CurveType::Secp256k1 => AB::F::from_u32(SyscallCode::SECP256K1_ADD.syscall_id()),
-            CurveType::Secp256r1 => AB::F::from_u32(SyscallCode::SECP256R1_ADD.syscall_id()),
-            CurveType::Bn254 => AB::F::from_u32(SyscallCode::BN254_ADD.syscall_id()),
-            CurveType::Bls12381 => AB::F::from_u32(SyscallCode::BLS12381_ADD.syscall_id()),
+            CurveType::Secp256k1 => AB::F::from_u32(SyscallCode::SECP256K1_ADD.lookup_id()),
+            CurveType::Secp256r1 => AB::F::from_u32(SyscallCode::SECP256R1_ADD.lookup_id()),
+            CurveType::Bn254 => AB::F::from_u32(SyscallCode::BN254_ADD.lookup_id()),
+            CurveType::Bls12381 => AB::F::from_u32(SyscallCode::BLS12381_ADD.lookup_id()),
             _ => panic!("Unsupported curve"),
         };
 

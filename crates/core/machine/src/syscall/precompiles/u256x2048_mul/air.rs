@@ -293,7 +293,7 @@ where
         builder.receive_syscall(
             local.shard,
             local.clk,
-            AB::F::from_u32(SyscallCode::U256XU2048_MUL.syscall_id()),
+            AB::F::from_u32(SyscallCode::U256XU2048_MUL.lookup_id()),
             local.a_ptr,
             local.b_ptr,
             local.is_real,

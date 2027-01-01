@@ -298,12 +298,12 @@ where
 
         let (add_syscall_id, sub_syscall_id) = match P::FIELD_TYPE {
             FieldType::Bn254 => (
-                AB::F::from_u32(SyscallCode::BN254_FP2_ADD.syscall_id()),
-                AB::F::from_u32(SyscallCode::BN254_FP2_SUB.syscall_id()),
+                AB::F::from_u32(SyscallCode::BN254_FP2_ADD.lookup_id()),
+                AB::F::from_u32(SyscallCode::BN254_FP2_SUB.lookup_id()),
             ),
             FieldType::Bls12381 => (
-                AB::F::from_u32(SyscallCode::BLS12381_FP2_ADD.syscall_id()),
-                AB::F::from_u32(SyscallCode::BLS12381_FP2_SUB.syscall_id()),
+                AB::F::from_u32(SyscallCode::BLS12381_FP2_ADD.lookup_id()),
+                AB::F::from_u32(SyscallCode::BLS12381_FP2_SUB.lookup_id()),
             ),
         };
 

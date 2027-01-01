@@ -322,7 +322,7 @@ where
         builder.receive_syscall(
             local.shard,
             local.clk,
-            AB::F::from_u32(SyscallCode::KECCAK_SPONGE.syscall_id()),
+            AB::F::from_u32(SyscallCode::KECCAK_SPONGE.lookup_id()),
             local.input_address,
             local.output_address,
             local.is_first_block,

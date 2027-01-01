@@ -157,7 +157,7 @@ impl<AB: ZKMAirBuilder> Air<AB> for U256CompareChip {
         let equality: AB::Expr = local.is_eq + local.is_iszero;
         let swap: AB::Expr = local.is_gt + local.is_sgt;
 
-        let id = |c: SyscallCode| AB::Expr::from_u32(c.syscall_id());
+        let id = |c: SyscallCode| AB::Expr::from_u32(c.lookup_id());
         receive_call(
             builder,
             call.shard,

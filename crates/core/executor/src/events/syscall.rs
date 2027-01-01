@@ -20,7 +20,9 @@ pub struct SyscallEvent {
     pub a_record: MemoryWriteRecord,
     /// Whether the `op_a` memory write record is real.
     pub a_record_is_real: bool,
-    /// The syscall id.
+    /// The value the lookups of the call carry for its code: [`SyscallCode::lookup_id`].
+    ///
+    /// [`SyscallCode::lookup_id`]: crate::syscalls::SyscallCode::lookup_id
     pub syscall_id: u32,
     /// The first argument.
     pub arg1: u32,

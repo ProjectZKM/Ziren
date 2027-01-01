@@ -2273,7 +2273,7 @@ impl<'a> Executor<'a> {
             }
 
             let syscall_impl = self.get_syscall(syscall).cloned();
-            syscall_code = syscall.syscall_id();
+            syscall_code = syscall.lookup_id();
             let mut precompile_rt = SyscallContext::new(self);
             let (precompile_next_pc, precompile_cycles, returned_exit_code) =
                 if let Some(syscall_impl) = syscall_impl {

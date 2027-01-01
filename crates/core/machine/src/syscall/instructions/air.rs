@@ -27,8 +27,9 @@ where
 {
     /// Constrains a `SYSCALL` row. It is sound because only the `SYSCALL`
     /// opcode is received (`is_real ∈ {0,1}`), `op_a_immutable = 0`,
-    /// `is_syscall = 1`, `next_pc = is_halt ? 0 : pc + 4` (the halt row sends
-    /// `(0, 4)` to the final endpoint), and `num_extra_cycles`, `op_a_val`,
+    /// `is_syscall = 1`, `next_pc` is 0 on a halt row, which receives `pc + 4`
+    /// and sends `(0, 4)` to the final endpoint, and the received next pc on
+    /// every other, and `num_extra_cycles`, `op_a_val`,
     /// `is_halt` are fixed here, in `eval_syscall` and `eval_is_halt_syscall`.
     ///
     /// `num_extra_cycles` is byte-checked here, together with the send-table
@@ -37,6 +38,12 @@ where
     /// the frames' unchecked shard column) must not rest on the memory
     /// argument, whose cross-shard timestamp order itself needs that shard
     /// bound.
+    ///
+    /// Together with the chips that receive the calls, a row accepts exactly the
+    /// 32-bit codes the executor accepts. `eval_syscall` requires byte 3 to be
+    /// zero for a call without a table and carries it in the `Syscall` lookup
+    /// (`SyscallCode::lookup_id`), where the receiving chip fixes it for a call
+    /// with one.
     #[inline(never)]
     fn eval(&self, builder: &mut AB) {
         let main = builder.main();
@@ -104,6 +111,12 @@ fn get_syscall_id<AB: ZKMAirBuilder>(local: &SyscallInstrColumns<AB::Var>) -> AB
     syscall_code[0] + syscall_code[1] * AB::Expr::from_u32(256)
 }
 
+/// The value the `Syscall` lookup carries for the code: `SyscallCode::lookup_id`.
+#[inline(always)]
+fn get_lookup_id<AB: ZKMAirBuilder>(local: &SyscallInstrColumns<AB::Var>) -> AB::Expr {
+    get_syscall_id::<AB>(local) + local.num_extra_cycles * AB::Expr::from_u32(1 << 16)
+}
+
 #[inline(always)]
 fn get_send_table<AB: ZKMAirBuilder>(local: &SyscallInstrColumns<AB::Var>) -> AB::Var {
     let syscall_code = local.frame.op_a_access.prev_value;
@@ -137,6 +150,7 @@ impl SyscallInstrsChip {
         local: &SyscallInstrColumns<AB::Var>,
     ) {
         let syscall_id = get_syscall_id::<AB>(local);
+        let lookup_id = get_lookup_id::<AB>(local);
         let send_to_table = is_send_table::<AB>(local);
 
         builder.assert_bool(get_send_table::<AB>(local));
@@ -156,6 +170,9 @@ impl SyscallInstrsChip {
         builder.when(AB::Expr::ONE - local.is_real).assert_zero(send_to_table.clone());
 
         let send_to_precompile = get_send_table::<AB>(local);
+        // Byte 3 of a code without a table of its own, Linux calls included, is zero.
+        builder.when_not(send_to_precompile).assert_zero(local.num_extra_cycles);
+
         builder.assert_bool(local.op_b_check);
         builder.assert_bool(local.op_c_check);
         builder.when(send_to_precompile).assert_one(local.op_b_check);
@@ -178,10 +195,12 @@ impl SyscallInstrsChip {
             local.op_c_check.into(),
         );
 
+        // Each receiving chip fixes the lookup id to the constant of a call it proves, so a
+        // code with another number of extra cycles has no receiver.
         builder.send_syscall_halves(
             local.frame.shard,
             clk_from_r_type_frame::<AB>(&local.frame),
-            syscall_id.clone(),
+            lookup_id.clone(),
             AB::word_to_halves(local.frame.op_b_val()),
             AB::word_to_halves(local.frame.op_c_val()),
             local.is_sys_linux,
@@ -213,11 +232,11 @@ impl SyscallInstrsChip {
         builder
             .when(local.is_real)
             .when_not(is_enter_unconstrained)
-            .assert_eq(local.syscall_id, syscall_id.clone());
+            .assert_eq(local.syscall_id, lookup_id);
 
         builder.when(local.is_real).when(is_enter_unconstrained).assert_eq(
             local.syscall_id,
-            AB::Expr::from_u32(SyscallCode::EXIT_UNCONSTRAINED.syscall_id()),
+            AB::Expr::from_u32(SyscallCode::EXIT_UNCONSTRAINED.lookup_id()),
         );
 
         let is_hint_len = {
@@ -244,8 +263,9 @@ impl SyscallInstrsChip {
                 local.is_real.into(),
             );
         }
-        // A real row that is not sent to a table is one of the ten calls handled here; any
-        // other number has no satisfying row, so the chip refuses what the executor refuses.
+        // A real row is either one of the ten calls handled here or sent to a table, never
+        // both: a number not handled here needs a table that proves it, and an identifier
+        // handled here (a halt, say) with the table byte set has no satisfying row.
         builder.when(local.is_real).assert_eq(
             local.is_known_local,
             local.is_halt_check.result
@@ -260,10 +280,7 @@ impl SyscallInstrsChip {
                 + local.is_verify_zkm_proof.result,
         );
         builder.assert_bool(local.is_known_local);
-        builder
-            .when(local.is_real)
-            .when_not(is_send_table::<AB>(local))
-            .assert_one(local.is_known_local);
+        builder.when(local.is_real).assert_one(local.is_known_local + is_send_table::<AB>(local));
 
         builder.mark_gadget("hint_input", || {
             (

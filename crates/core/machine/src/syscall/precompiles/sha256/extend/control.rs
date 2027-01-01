@@ -143,7 +143,7 @@ where
         builder.receive_syscall(
             local.shard,
             local.clk,
-            AB::F::from_u32(SyscallCode::SHA_EXTEND.syscall_id()),
+            AB::F::from_u32(SyscallCode::SHA_EXTEND.lookup_id()),
             local.w_ptr,
             AB::Expr::ZERO,
             local.is_real,
