@@ -290,7 +290,7 @@ This is enforced bidirectionally via an `IsZeroOperation`, preventing a maliciou
 
 ```
 SyscallInstrsChip (Core shard):
-  send_syscall_halves(halves(op_b), halves(op_c))   -- half-word packed, for both types
+  send_syscall_halves(halves(op_b), halves(op_c))   -- half-word packed, for both types, on the SyscallHalves bus
   send_syscall_result(op_a_word, op_b_word, op_c_word) -- byte-level, linux only
 
 SyscallChip (bridge):

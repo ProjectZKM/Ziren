@@ -51,6 +51,7 @@ const ALL_KINDS: &[LookupKind] = &[
     LookupKind::Byte,
     LookupKind::Range,
     LookupKind::Syscall,
+    LookupKind::SyscallHalves,
     LookupKind::SyscallResult,
     LookupKind::State,
     LookupKind::MemoryGlobalInitControl,

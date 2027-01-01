@@ -48,9 +48,11 @@ Two program counters travel on the bus because MIPS has a branch delay slot: `ne
 | `State` | `(shard, clk, pc, next_pc)` from one instruction to the next |
 | `Memory` | timestamped `(shard, clk, addr, value)` accesses |
 | `Byte`, `Range` | byte-operation and range-check lookups |
-| `Syscall`, `SyscallResult` | syscall arguments and results between the syscall chips |
+| `Syscall`, `SyscallHalves`, `SyscallResult` | syscall arguments and results between the syscall chips; `SyscallHalves` carries the half-word arguments from the `syscall` instruction, `Syscall` the reduced arguments to a precompile chip |
 | `MemoryGlobalInitControl`, `MemoryGlobalFinalizeControl` | the ordered chain of initialized and finalized addresses |
 | `PrecompileChain` | the per-row state of multi-row precompiles |
 | `MemoryImage` | `(addr, value)` words of the program image, from `MemoryProgram` to `MemoryImage` in the first shard |
 
 The `State` and the two global-memory control buses are closed by endpoints the shard's public values supply. `Memory`, `Syscall` and `SyscallResult` messages that cross shards are global lookups, which balance only over the whole execution (see [Memory Consistency Checking](../memory-checking.md#global-challenge)); every other lookup balances within the shard's traces.
+
+A lookup's fingerprint does not take the length of its message, so the messages of one bus in one scope have one length, or start with constant tags that tell the lengths apart (`PrecompileChain`).

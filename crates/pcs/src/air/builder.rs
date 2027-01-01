@@ -346,7 +346,7 @@ pub trait InstructionAirBuilder: BaseAirBuilder {
                     is_linux.into(),
                 ],
                 multiplicity.into(),
-                LookupKind::Syscall,
+                LookupKind::SyscallHalves,
             ),
             scope,
         );
@@ -380,7 +380,7 @@ pub trait InstructionAirBuilder: BaseAirBuilder {
                     is_linux.into(),
                 ],
                 multiplicity.into(),
-                LookupKind::Syscall,
+                LookupKind::SyscallHalves,
             ),
             scope,
         );

@@ -362,6 +362,30 @@ pub mod tests {
         run_recursion_test_machines(program);
     }
 
+    /// Every lookup of every chip of the recursion machines: the messages of
+    /// one scope and kind have one length, or start with tags that tell the
+    /// lengths apart.
+    #[test]
+    fn each_lookup_kind_has_one_message_format() {
+        use zkm_pcs::air::MachineAir;
+
+        let machines = [
+            A::compress_machine(KoalaBearPoseidon2::new()),
+            A::shrink_machine(KoalaBearPoseidon2::new()),
+            A::wrap_machine(KoalaBearPoseidon2::new()),
+        ];
+        for machine in machines.iter() {
+            let lookups = machine.chips().iter().flat_map(|chip| {
+                chip.sends().iter().chain(chip.receives()).map(move |lookup| (chip.name(), lookup))
+            });
+            let conflicts = zkm_pcs::lookup_format_conflicts(lookups);
+            assert!(
+                conflicts.is_empty(),
+                "message formats a fingerprint cannot tell apart: {conflicts:#?}"
+            );
+        }
+    }
+
     #[test]
     pub fn fibonacci() {
         let n = 10;

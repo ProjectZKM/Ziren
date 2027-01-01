@@ -74,6 +74,16 @@ pub enum LookupKind {
     /// The program's memory image, from its preprocessed table to the table
     /// that sends it on the cross-shard memory bus: `(addr, value)`.
     MemoryImage = 14,
+
+    /// A syscall with its two arguments as exact 16-bit half-words and its
+    /// Linux flag: `[shard, clk, syscall_id, arg1_lo, arg1_hi, arg2_lo,
+    /// arg2_hi, is_linux]`, from the `syscall` instruction to the chip that
+    /// takes it in the same shard.  [`LookupKind::Syscall`] carries the
+    /// reduced arguments, a message of another length: a lookup's fingerprint
+    /// does not take the length of its message, so each message format of a
+    /// scope has a kind of its own
+    /// ([`lookup_format_conflicts`](crate::lookup::lookup_format_conflicts)).
+    SyscallHalves = 15,
 }
 
 impl LookupKind {
@@ -87,6 +97,7 @@ impl LookupKind {
             LookupKind::Byte,
             LookupKind::Range,
             LookupKind::Syscall,
+            LookupKind::SyscallHalves,
             LookupKind::SyscallResult,
             LookupKind::State,
             LookupKind::MemoryGlobalInitControl,
@@ -197,6 +208,70 @@ impl<F: Field> Debug for Lookup<F> {
     }
 }
 
+/// The `(scope, kind)` pairs of `lookups` whose messages the fingerprint
+/// cannot tell apart, each with the chips and message lengths involved.
+///
+/// The fingerprint of a message is `α + β₀·kind + Σ_k βₖ·values[k-1]`
+/// ([`Lookup::eval`]): it takes neither the length of the message nor the
+/// scope, whose lookups use challenges of their own.  A message therefore
+/// has the fingerprint of every message that extends it with zeros, and two
+/// messages of one `(scope, kind)` are told apart only if
+///
+/// * they have one length, or
+/// * both start with constants, their tags, that differ at some position.
+///
+/// `lookups` pairs each lookup with the name of its chip.
+pub fn lookup_format_conflicts<'a, F: Field>(
+    lookups: impl IntoIterator<Item = (String, &'a Lookup<F>)>,
+) -> Vec<String> {
+    use std::collections::{BTreeMap, BTreeSet};
+
+    /// A message length and the constants the message starts with.
+    type Format = (usize, Vec<String>);
+
+    let mut formats: BTreeMap<(&str, usize, String), BTreeMap<Format, BTreeSet<String>>> =
+        BTreeMap::new();
+    for (chip, lookup) in lookups {
+        let tags = lookup
+            .values
+            .iter()
+            .take_while(|value| value.column_weights().is_empty())
+            .map(|value| format!("{:?}", value.constant_term()))
+            .collect::<Vec<_>>();
+        let scope = if lookup.is_global() { "global" } else { "local" };
+        formats
+            .entry((scope, lookup.argument_index(), lookup.kind.to_string()))
+            .or_default()
+            .entry((lookup.values.len(), tags))
+            .or_default()
+            .insert(chip);
+    }
+
+    let mut conflicts = Vec::new();
+    for ((scope, _, kind), formats) in formats {
+        let formats = formats.into_iter().collect::<Vec<_>>();
+        let mut mixed: BTreeMap<usize, BTreeSet<String>> = BTreeMap::new();
+        for (i, ((len_a, tags_a), chips_a)) in formats.iter().enumerate() {
+            for ((len_b, tags_b), chips_b) in formats[i + 1..].iter() {
+                let separated = tags_a.iter().zip(tags_b).any(|(a, b)| a != b);
+                if len_a != len_b && !separated {
+                    mixed.entry(*len_a).or_default().extend(chips_a.iter().cloned());
+                    mixed.entry(*len_b).or_default().extend(chips_b.iter().cloned());
+                }
+            }
+        }
+        if !mixed.is_empty() {
+            let lens = mixed
+                .iter()
+                .map(|(len, chips)| format!("{len} values from {chips:?}"))
+                .collect::<Vec<_>>()
+                .join("; ");
+            conflicts.push(format!("{scope} {kind}: {lens}"));
+        }
+    }
+    conflicts
+}
+
 impl Display for LookupKind {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
@@ -206,6 +281,7 @@ impl Display for LookupKind {
             LookupKind::Byte => write!(f, "Byte"),
             LookupKind::Range => write!(f, "Range"),
             LookupKind::Syscall => write!(f, "Syscall"),
+            LookupKind::SyscallHalves => write!(f, "SyscallHalves"),
             LookupKind::SyscallResult => write!(f, "SyscallResult"),
             LookupKind::State => write!(f, "State"),
             LookupKind::MemoryGlobalInitControl => write!(f, "MemoryGlobalInitControl"),
@@ -272,5 +348,102 @@ mod eval_tests {
             + betas[2] * EF::from_u32(2 * 9 + 3);
         assert_eq!(den_eval, expected_den, "denominator formula");
         assert_eq!(num_eval, EF::from_u32(5), "numerator = multiplicity main[0]");
+    }
+
+    fn message(kind: LookupKind, values: Vec<VirtualPairCol<KoalaBear>>) -> Lookup<KoalaBear> {
+        Lookup {
+            values,
+            multiplicity: VirtualPairCol::single_main(0),
+            kind,
+            scope: LookupScope::Local,
+        }
+    }
+
+    fn tag(tag: u32) -> VirtualPairCol<KoalaBear> {
+        VirtualPairCol::constant(KoalaBear::from_u32(tag))
+    }
+
+    /// A message and the message that extends it with zeros have one
+    /// denominator: the fingerprint does not take the length.
+    #[test]
+    fn fingerprint_does_not_take_the_message_length() {
+        let short = message(
+            LookupKind::Syscall,
+            vec![VirtualPairCol::single_main(1), VirtualPairCol::single_main(2)],
+        );
+        let long = message(
+            LookupKind::Syscall,
+            vec![
+                VirtualPairCol::single_main(1),
+                VirtualPairCol::single_main(2),
+                VirtualPairCol::single_main(3),
+            ],
+        );
+        let main: Vec<EF> = [1, 5, 6, 0].map(EF::from_u32).to_vec();
+        let alpha = EF::from_u32(11);
+        let betas: Vec<EF> = [13, 17, 19, 23].map(EF::from_u32).to_vec();
+        let (_, short_den) = short.eval::<EF, EF>(None, &main, alpha, &betas);
+        let (_, long_den) = long.eval::<EF, EF>(None, &main, alpha, &betas);
+        assert_eq!(short_den, long_den);
+
+        let halves = message(LookupKind::SyscallHalves, long.values.clone());
+        let (_, halves_den) = halves.eval::<EF, EF>(None, &main, alpha, &betas);
+        assert_ne!(short_den, halves_den, "a kind of its own separates the longer message");
+    }
+
+    #[test]
+    fn format_conflicts_are_lengths_no_tag_separates() {
+        let col = VirtualPairCol::<KoalaBear>::single_main;
+        let named = |lookups: &[Lookup<KoalaBear>]| {
+            lookup_format_conflicts(
+                lookups.iter().enumerate().map(|(i, lookup)| (format!("chip{i}"), lookup)),
+            )
+        };
+
+        let one_length = [
+            message(LookupKind::Syscall, vec![col(1), col(2)]),
+            message(LookupKind::Syscall, vec![col(3), col(4)]),
+            message(LookupKind::Memory, vec![col(1), col(2), col(3)]),
+        ];
+        assert!(named(&one_length).is_empty());
+
+        let two_lengths = [
+            message(LookupKind::Syscall, vec![col(1), col(2)]),
+            message(LookupKind::Syscall, vec![col(1), col(2), col(3)]),
+        ];
+        let conflicts = named(&two_lengths);
+        assert_eq!(conflicts.len(), 1, "{conflicts:?}");
+        assert!(conflicts[0].starts_with("local Syscall"), "{conflicts:?}");
+
+        let other_scope = [
+            message(LookupKind::Syscall, vec![col(1), col(2)]),
+            Lookup { scope: LookupScope::Global, ..message(LookupKind::Syscall, vec![col(1)]) },
+        ];
+        assert!(named(&other_scope).is_empty());
+
+        let tagged = [
+            message(LookupKind::PrecompileChain, vec![tag(1), col(2)]),
+            message(LookupKind::PrecompileChain, vec![tag(1), col(3)]),
+            message(LookupKind::PrecompileChain, vec![tag(2), col(2), col(3)]),
+        ];
+        assert!(named(&tagged).is_empty());
+
+        let tag_at_two_lengths = [
+            message(LookupKind::PrecompileChain, vec![tag(1), col(2)]),
+            message(LookupKind::PrecompileChain, vec![tag(1), col(2), col(3)]),
+        ];
+        assert_eq!(named(&tag_at_two_lengths).len(), 1);
+
+        let one_untagged = [
+            message(LookupKind::PrecompileChain, vec![tag(1), col(2)]),
+            message(LookupKind::PrecompileChain, vec![col(1), col(2), col(3)]),
+        ];
+        assert_eq!(named(&one_untagged).len(), 1);
+
+        let second_tag = [
+            message(LookupKind::PrecompileChain, vec![tag(1), tag(1), col(2)]),
+            message(LookupKind::PrecompileChain, vec![tag(1), tag(2), col(2), col(3)]),
+        ];
+        assert!(named(&second_tag).is_empty());
     }
 }
