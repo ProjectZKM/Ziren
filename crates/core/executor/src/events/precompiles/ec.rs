@@ -1,8 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+use num::BigUint;
 use typenum::Unsigned;
 use zkm_curves::{
-    params::{NumLimbs, NumWords},
+    params::{FieldParameters, NumLimbs, NumWords},
     weierstrass::{
         bls12_381::bls12381_decompress, secp256k1::secp256k1_decompress,
         secp256r1::secp256r1_decompress,
@@ -110,7 +111,7 @@ pub fn create_ec_add_event<E: EllipticCurve>(
     rt: &mut SyscallContext,
     arg1: u32,
     arg2: u32,
-) -> EllipticCurveAddEvent {
+) -> Result<EllipticCurveAddEvent, CurveError> {
     let start_clk = rt.clk;
     let p_ptr = arg1;
     let q_ptr = arg2;
@@ -125,13 +126,19 @@ pub fn create_ec_add_event<E: EllipticCurve>(
 
     let p_affine = AffinePoint::<E>::from_words_le(&p);
     let q_affine = AffinePoint::<E>::from_words_le(&q);
+    if E::CURVE_TYPE != CurveType::Ed25519 {
+        let modulus = E::BaseField::modulus();
+        if &p_affine.x % &modulus == &q_affine.x % &modulus {
+            return Err(CurveError::EqualXCoordinates);
+        }
+    }
     let result_affine = p_affine + q_affine;
 
     let result_words = result_affine.to_words_le();
 
     let p_memory_records = rt.mw_slice(p_ptr, &result_words);
 
-    EllipticCurveAddEvent {
+    Ok(EllipticCurveAddEvent {
         shard: rt.current_shard(),
         clk: start_clk,
         p_ptr,
@@ -141,7 +148,7 @@ pub fn create_ec_add_event<E: EllipticCurve>(
         p_memory_records,
         q_memory_records,
         local_mem_access: rt.postprocess(),
-    }
+    })
 }
 
 /// Create an elliptic curve double event.
@@ -152,7 +159,7 @@ pub fn create_ec_double_event<E: EllipticCurve>(
     rt: &mut SyscallContext,
     arg1: u32,
     _: u32,
-) -> EllipticCurveDoubleEvent {
+) -> Result<EllipticCurveDoubleEvent, CurveError> {
     let start_clk = rt.clk;
     let p_ptr = arg1;
 
@@ -162,20 +169,23 @@ pub fn create_ec_double_event<E: EllipticCurve>(
 
     let p_affine = AffinePoint::<E>::from_words_le(&p);
 
+    if &p_affine.y % &E::BaseField::modulus() == BigUint::ZERO {
+        return Err(CurveError::ZeroYCoordinate);
+    }
     let result_affine = E::ec_double(&p_affine);
 
     let result_words = result_affine.to_words_le();
 
     let p_memory_records = rt.mw_slice(p_ptr, &result_words);
 
-    EllipticCurveDoubleEvent {
+    Ok(EllipticCurveDoubleEvent {
         shard: rt.current_shard(),
         clk: start_clk,
         p_ptr,
         p,
         p_memory_records,
         local_mem_access: rt.postprocess(),
-    }
+    })
 }
 
 /// Create an elliptic curve decompress event.

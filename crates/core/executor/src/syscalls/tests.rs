@@ -10,8 +10,12 @@ use zkm_curves::{
     edwards::ed25519::Ed25519BaseField,
     params::FieldParameters,
     weierstrass::{
-        bls12_381::Bls12381BaseField, bn254::Bn254BaseField, secp256k1::Secp256k1BaseField,
+        bls12_381::{Bls12381, Bls12381BaseField},
+        bn254::{Bn254, Bn254BaseField},
+        secp256k1::{Secp256k1, Secp256k1BaseField},
+        secp256r1::Secp256r1,
     },
+    AffinePoint, CurveError, EllipticCurve,
 };
 use zkm_pcs::ZKMCoreOpts;
 
@@ -345,4 +349,40 @@ fn a_non_canonical_ed25519_y_is_refused() {
             );
         }
     }
+}
+
+/// The chips divide by the difference of the x-coordinates of two points to add, and by the
+/// y-coordinate of a point to double.
+#[test]
+fn weierstrass_points_without_a_slope_are_refused() {
+    fn check<E: EllipticCurve>(add: SyscallCode, double: SyscallCode) {
+        let refused = |err| Err::<[u32; 32], _>(format!("{:?}", ExecutionError::CurveError(err)));
+        let g: AffinePoint<E> = E::ec_generator();
+        let (two_g, minus_g) = (E::ec_double(&g), E::ec_neg(&g));
+        let run_add = |p: &AffinePoint<E>, q: &AffinePoint<E>| {
+            run_in_every_mode(&two_operand_call_program(
+                add as u32,
+                &p.to_words_le(),
+                &q.to_words_le(),
+            ))
+        };
+        let run_double = |p: &AffinePoint<E>| {
+            run_in_every_mode(&pointer_call_program(double as u32, &p.to_words_le(), 0))
+        };
+
+        let sum = run_add(&g, &two_g).unwrap();
+        assert_eq!(sum[16..24], E::ec_add(&g, &two_g).to_words_le()[..8], "{add}");
+        assert_eq!(run_add(&g, &minus_g), refused(CurveError::EqualXCoordinates), "{add}");
+        assert_eq!(run_add(&g, &g), refused(CurveError::EqualXCoordinates), "{add}");
+
+        assert_eq!(run_double(&g).unwrap()[16..24], two_g.to_words_le()[..8], "{double}");
+        for y in [BigUint::zero(), E::BaseField::modulus()] {
+            let point = AffinePoint::new(g.x.clone(), y);
+            assert_eq!(run_double(&point), refused(CurveError::ZeroYCoordinate), "{double}");
+        }
+    }
+    check::<Secp256k1>(SyscallCode::SECP256K1_ADD, SyscallCode::SECP256K1_DOUBLE);
+    check::<Secp256r1>(SyscallCode::SECP256R1_ADD, SyscallCode::SECP256R1_DOUBLE);
+    check::<Bn254>(SyscallCode::BN254_ADD, SyscallCode::BN254_DOUBLE);
+    check::<Bls12381>(SyscallCode::BLS12381_ADD, SyscallCode::BLS12381_DOUBLE);
 }

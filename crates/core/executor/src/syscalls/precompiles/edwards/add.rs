@@ -34,7 +34,7 @@ impl<E: EllipticCurve + EdwardsParameters> Syscall for EdwardsAddAssignSyscall<E
         let span = ec_point_bytes::<E>();
         rt.check_ptr(arg1, span)?;
         rt.check_ptr(arg2, span)?;
-        let event = create_ec_add_event::<E>(rt, arg1, arg2);
+        let event = create_ec_add_event::<E>(rt, arg1, arg2).map_err(ExecutionError::CurveError)?;
         // The products the chip reduces before any other step.
         let (p, q) =
             (AffinePoint::<E>::from_words_le(&event.p), AffinePoint::<E>::from_words_le(&event.q));
