@@ -56,6 +56,8 @@ jobs:
       - run: echo "CARGO_TARGET_DIR=$RUNNER_TEMP/fv-target" >> "$GITHUB_ENV"
       - name: Tests of the manifest script
         run: python3 crates/fv/picus/scripts/test_fv_manifest.py
+      - name: Check the generated ISA replay inputs
+        run: python3 crates/core/executor/tests/spec_vectors/test_lean_generators.py
       - name: The path filter names every crate of the extractor
         run: |
           set -eo pipefail
@@ -81,11 +83,11 @@ jobs:
             if git cat-file -e "$BASE_SHA:$MANIFEST" 2>/dev/null; then
               git show "$BASE_SHA:$MANIFEST" > "$RUNNER_TEMP/base-manifest.json"
               if cmp -s "$MANIFEST" "$RUNNER_TEMP/base-manifest.json"; then
-                exit 0
+                echo "unchanged=true" >> "$GITHUB_OUTPUT"
               fi
             fi
           fi
-          # First introduction, every manifest change, and all non-PR runs check both pins.
+          # Even an unchanged manifest pins the real snippets for the CLI tests.
           python3 - "$MANIFEST" >> "$GITHUB_OUTPUT" <<'PY'
           import json, re, sys
           with open(sys.argv[1]) as stream:
@@ -96,14 +98,13 @@ jobs:
               print(f"{key}={pins[key]}")
           PY
       - name: Ziren at the baseline
-        if: steps.pins.outputs.ziren
+        if: steps.pins.outputs.unchanged != 'true'
         uses: actions/checkout@v5
         with:
           ref: ${{ steps.pins.outputs.ziren }}
           path: .fv/pin
           persist-credentials: false
-      - name: Audited receipts at the pinned ziren-formal commit
-        if: steps.pins.outputs.ziren
+      - name: Snippets and audit records at the pinned ziren-formal commit
         uses: actions/checkout@v5
         with:
           repository: ProjectZKM/ziren-formal
@@ -111,17 +112,20 @@ jobs:
           path: .fv/formal
           fetch-depth: 0
           persist-credentials: false
+      - name: Check the Picus CLI with pinned gadget and selector proofs
+        run: |
+          git -C .fv/formal merge-base --is-ancestor HEAD origin/main
+          python3 crates/fv/picus/scripts/test_picus_cli.py
       - name: Extract every chip and verify the manifest
         env:
-          PIN: ${{ steps.pins.outputs.ziren }}
+          VERIFY_BASELINE: ${{ steps.pins.outputs.unchanged != 'true' }}
         run: |
           set -euo pipefail
           args=()
           if [[ -f "$RUNNER_TEMP/base-manifest.json" ]]; then
             args+=(--against "$RUNNER_TEMP/base-manifest.json")
           fi
-          if [[ -n "$PIN" ]]; then
-            git -C .fv/formal merge-base --is-ancestor HEAD origin/main
+          if [[ "$VERIFY_BASELINE" == true ]]; then
             args+=(--baseline-repo .fv/pin --formal-repo .fv/formal)
           fi
           CARGO_TARGET_DIR="$RUNNER_TEMP/fv-pin-target" \
@@ -129,7 +133,7 @@ jobs:
               --picus "$CARGO_TARGET_DIR/release/zkm-picus" "${args[@]}" \
               --report "$RUNNER_TEMP/fv-report.json"
       - name: Resolve new references in ziren-formal
-        if: github.event_name == 'pull_request' && steps.pins.outputs.ziren
+        if: github.event_name == 'pull_request' && steps.pins.outputs.unchanged != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |

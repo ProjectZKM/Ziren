@@ -360,7 +360,10 @@ fn main() {
         }
         if matches!(args.format, Format::Lean | Format::Both) {
             let path = lean::write_chip(&program, &chip.name(), &args.lean_out_dir, &names)
-                .unwrap_or_else(|e| panic!("write lean for {}: {e}", chip.name()));
+                .unwrap_or_else(|e| {
+                    eprintln!("Cannot generate Lean for {}: {e}", chip.name());
+                    std::process::exit(1);
+                });
             println!("  wrote {}", path.display());
         }
     }
