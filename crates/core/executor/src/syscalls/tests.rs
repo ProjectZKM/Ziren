@@ -7,7 +7,10 @@ use num::{BigUint, One, Zero};
 use p3_field::PrimeField32;
 use p3_koala_bear::KoalaBear;
 use zkm_curves::{
-    edwards::ed25519::Ed25519BaseField,
+    edwards::{
+        ed25519::{Ed25519BaseField, Ed25519Parameters},
+        EdwardsParameters,
+    },
     params::FieldParameters,
     weierstrass::{
         bls12_381::{Bls12381, Bls12381BaseField},
@@ -454,5 +457,23 @@ fn arguments_outside_a_call_are_refused() {
         if !accepted {
             assert_eq!(result, refused, "{length}");
         }
+    }
+}
+
+/// Two pairs off the curve that make a denominator of the Edwards addition zero. The chip proves
+/// `x3 * denominator` equal to a numerator that is not.
+#[test]
+fn an_edwards_addition_that_divides_by_zero_is_refused() {
+    let p = Ed25519BaseField::modulus();
+    let one = BigUint::one();
+    let d_inverse = Ed25519Parameters::d_biguint().modpow(&(&p - 2u32), &p);
+    let refused = ExecutionError::CurveError(CurveError::ZeroDenominator);
+    for y in [&p - &d_inverse, d_inverse] {
+        let program = two_operand_call_program(
+            SyscallCode::ED_ADD as u32,
+            &to_words(&[&one, &one], 8),
+            &to_words(&[&one, &y], 8),
+        );
+        assert_eq!(run_in_every_mode(&program), Err(format!("{refused:?}")));
     }
 }

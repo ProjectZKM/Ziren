@@ -1,6 +1,9 @@
 use std::marker::PhantomData;
 
-use zkm_curves::{edwards::EdwardsParameters, params::FieldParameters, AffinePoint, EllipticCurve};
+use num::{BigUint, One};
+use zkm_curves::{
+    edwards::EdwardsParameters, params::FieldParameters, AffinePoint, CurveError, EllipticCurve,
+};
 
 use crate::{
     events::{create_ec_add_event, ec_point_bytes, PrecompileEvent},
@@ -44,6 +47,12 @@ impl<E: EllipticCurve + EdwardsParameters> Syscall for EdwardsAddAssignSyscall<E
         {
             let bytes = span as usize / 2;
             SyscallContext::check_quotient(syscall_code, &product, &modulus, bytes)?;
+        }
+        // The denominators are 1 + d * x1 * x2 * y1 * y2 and 1 - d * x1 * x2 * y1 * y2.
+        let (xy_p, xy_q) = ((&p.x * &p.y) % &modulus, (&q.x * &q.y) % &modulus);
+        let product = (E::d_biguint() * ((xy_p * xy_q) % &modulus)) % &modulus;
+        if product == BigUint::one() || &product + 1u32 == modulus {
+            return Err(ExecutionError::CurveError(CurveError::ZeroDenominator));
         }
         let syscall_event =
             rt.rt.syscall_event(event.clk, None, rt.next_pc, syscall_code.syscall_id(), arg1, arg2);
