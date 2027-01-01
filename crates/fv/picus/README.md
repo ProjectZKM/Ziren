@@ -142,13 +142,37 @@ kept in ziren-formal with the library. There is no default directory:
 - With `PICUS_SNIPPET_DIR` unset or empty no snippet is read, and the extractor says so on
   standard error.
 - A value that is not a directory is an error (exit status 2).
+- If a requested file is missing, extraction uses the fallback tactics. Other read errors,
+  including invalid UTF-8, report the path and stop extraction (exit status 1). In the default
+  mode the extractor renders the entire Lean chip before writing either output. A snippet
+  error leaves both the `.picus` and `.lean` files for that chip untouched.
 - A module without a snippet keeps the same statements. Its `gadget_det` lemma is not written,
   the steps that would cite it go to the generic tactic chain, and `postconditions` falls back to
   `picus_post`. A step those tactics cannot close prints `PICUS_OPEN` when Lean elaborates the
   file and is admitted with `sorry`. The file still elaborates, and the theorem is then open, not
   proved.
 
-The statements never depend on the snippets, only the proofs do.
+The determinism and selector statements are independent of the proof snippets.
+
+### Regression tests
+
+Build the extractor and use the snippets from the `baseline.ziren_formal` commit in
+[`fv-manifest.json`](fv-manifest.json). CI checks out this revision at `.fv/formal`.
+
+```bash
+cargo build --locked --release -p zkm-picus
+PICUS_SNIPPET_DIR=/path/to/ziren-formal/Projects/Ziren/ZkmCoreMachine/ZirenDet/lean4/snippets \
+    python3 crates/fv/picus/scripts/test_picus_cli.py
+python3 crates/core/executor/tests/spec_vectors/test_lean_generators.py
+```
+
+The CLI tests exercise the CloClz gadget and ShaCompress selector proofs, optional and
+unreadable snippets, output paths and analysis mode. The ISA tests check the counts and
+SHA-256 digests of both generated files. Ziren keeps its own expectations so the generator
+tests can run offline. For an intentional output change, review the generated diff and update
+`tests/spec_vectors/test_lean_generators.py` under `crates/core/executor`. When advancing
+the Ziren pin in ziren-formal, update the corresponding inputs, counts and digests in
+`Projects/Ziren/ZkmCoreMachine/Isa/check.py` and run `make check-vm-isa`.
 
 ## Tracking changes to proof inputs
 
