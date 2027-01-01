@@ -143,11 +143,14 @@ where
             let folded = Mle::<EF>::from_row_major(RowMajorMatrix::new(folder.f_vec.clone(), 1));
             let mut ood_points: Vec<Vec<EF>> = Vec::with_capacity(round_cfg.ood_samples);
             let mut ood_answers: Vec<EF> = Vec::with_capacity(round_cfg.ood_samples);
+            // All the points are drawn before any answer is absorbed.
             for _ in 0..round_cfg.ood_samples {
                 let pt: Vec<EF> = (0..rem).map(|_| challenger.sample_algebra_element()).collect();
-                let ans = folded.eval_at::<EF>(&pt)[0];
-                challenger.observe_algebra_element(ans);
                 ood_points.push(pt);
+            }
+            for pt in &ood_points {
+                let ans = folded.eval_at::<EF>(pt)[0];
+                challenger.observe_algebra_element(ans);
                 ood_answers.push(ans);
             }
 

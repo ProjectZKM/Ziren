@@ -455,13 +455,16 @@ impl<HV> RecursiveZkWhirVerifier<HV> {
             assert_eq!(ood_answers.len(), round_cfg.ood_samples, "zk opening: ood count");
             let mut ood_points: Vec<(Vec<ExtVar<C>>, Vec<ExtVar<C>>)> =
                 Vec::with_capacity(ood_answers.len());
-            for &answer in ood_answers {
+            // All the points are drawn before any answer is absorbed.
+            for _ in 0..ood_answers.len() {
                 let pt: Vec<ExtVar<C>> =
                     (0..next.main_vars()).map(|_| challenger.sample_ext(builder)).collect();
                 let pt_aux: Vec<ExtVar<C>> =
                     (0..next.aux_vars()).map(|_| challenger.sample_ext(builder)).collect();
-                observe_ext_element::<C, FC>(builder, challenger, answer);
                 ood_points.push((pt, pt_aux));
+            }
+            for &answer in ood_answers {
+                observe_ext_element::<C, FC>(builder, challenger, answer);
             }
 
             let query_pow = proof.folding_pow[pow_flat];

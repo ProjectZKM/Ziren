@@ -135,6 +135,12 @@ pub fn transcript_profile() -> alloc::vec::Vec<ProfileEntry> {
         //        columns (the even split), so the column heights are a function
         //        of the round's cells and its committed area.
         ("jagged.padding_split_pinned", 1),
+        // rev 1: after a round's commitment is absorbed, all of the round's
+        //        out-of-domain points are drawn, then all of their answers are
+        //        absorbed, and only then is the next challenge drawn. Drawn one
+        //        at a time with its answer absorbed in between, each later
+        //        point is a function of the earlier answers.
+        ("whir.ood_points_before_answers", 1),
     ]
 }
 
@@ -328,7 +334,7 @@ mod tests {
     fn profile_digest_is_pinned() {
         assert_eq!(
             transcript_profile_digest_hex(),
-            "43b859fc7a41af3177b0fac817f4c04c71d89ea03baf69293f3839cf5367718d",
+            "451469f642a3719679e355b514ffb0d4538159620bdb41416e8c74ea533d95b5",
             "the transcript profile changed -- see this test's documentation",
         );
     }

@@ -61,6 +61,38 @@ fn commit_ood_answers_are_correct() {
     }
 }
 
+/// The OOD points of a commitment are drawn as one block, before any of their
+/// answers is absorbed: a transcript that has absorbed the commitment and
+/// nothing else yields every one of them.
+#[test]
+fn commit_ood_points_are_drawn_before_the_answers() {
+    use p3_challenger::{CanObserve, FieldChallenger};
+
+    type F = InnerVal;
+    type EF = InnerChallenge;
+
+    let num_variables = 6usize;
+    let mut rng = StdRng::seed_from_u64(0x0D_0D_0E);
+    let values: Vec<F> = (0..(1usize << num_variables)).map(|_| rand_kb(&mut rng)).collect();
+    let mle = Arc::new(Mle::from_row_major(RowMajorMatrix::new(values, 1)));
+
+    let mut config = WhirConfig::default_whir_config();
+    config.starting_ood_samples = 3;
+    let prover = WhirProver::<F, EF, _, _>::new(
+        Arc::new(Radix2DitParallel::default()),
+        build_mmcs(),
+        config,
+    );
+    let commit = prover.commit_with_ood(&mut build_challenger(), mle);
+
+    let mut replay = build_challenger();
+    replay.observe(commit.parsed.commitment[0].clone());
+    let points: Vec<Vec<EF>> = (0..3)
+        .map(|_| (0..num_variables).map(|_| replay.sample_algebra_element()).collect())
+        .collect();
+    assert_eq!(commit.parsed.ood_points, points);
+}
+
 /// The folding sumcheck reduces the (batched) claim to
 /// `weight(r) · f(r)` at the folding challenge point — its soundness identity.
 #[test]

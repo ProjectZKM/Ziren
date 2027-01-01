@@ -90,11 +90,14 @@ where
         challenger.observe(start_commit.clone());
         let mut start_ood_points = Vec::with_capacity(self.config.starting_ood_samples);
         let mut start_ood_answers = Vec::with_capacity(self.config.starting_ood_samples);
+        // All the points are drawn before any answer is absorbed.
         for _ in 0..self.config.starting_ood_samples {
             let pt: Vec<EF> = (0..n).map(|_| challenger.sample_algebra_element()).collect();
-            let ans = mle.eval_at::<EF>(&pt)[0];
-            challenger.observe_algebra_element(ans);
             start_ood_points.push(pt);
+        }
+        for pt in &start_ood_points {
+            let ans = mle.eval_at::<EF>(pt)[0];
+            challenger.observe_algebra_element(ans);
             start_ood_answers.push(ans);
         }
 
@@ -153,11 +156,14 @@ where
             let folded = Mle::<EF>::from_row_major(RowMajorMatrix::new(folder.f_vec.clone(), 1));
             let mut ood_points = Vec::with_capacity(round_cfg.ood_samples);
             let mut ood_answers = Vec::with_capacity(round_cfg.ood_samples);
+            // All the points are drawn before any answer is absorbed.
             for _ in 0..round_cfg.ood_samples {
                 let pt: Vec<EF> = (0..rem).map(|_| challenger.sample_algebra_element()).collect();
-                let ans = folded.eval_at::<EF>(&pt)[0];
-                challenger.observe_algebra_element(ans);
                 ood_points.push(pt);
+            }
+            for pt in &ood_points {
+                let ans = folded.eval_at::<EF>(pt)[0];
+                challenger.observe_algebra_element(ans);
                 ood_answers.push(ans);
             }
             round_ood_answers.push(ood_answers.clone());
