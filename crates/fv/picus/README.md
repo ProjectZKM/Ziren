@@ -225,7 +225,7 @@ python3 crates/fv/picus/scripts/fv_manifest.py --verify-baseline \
 CI runs this verification when the manifest is introduced or changed, on pushes to main,
 and in scheduled and manual runs. It requires the formal commit to be on the history of
 `main`. The checker reads `sources.json` and the
-[replay records](https://github.com/ProjectZKM/zkm-formal/tree/3c78468e4536df69ca77144d2adfbc4860288f48/Projects/Ziren/ZkmCoreMachine/Legacy/Batch)
+[replay records](https://github.com/ProjectZKM/zkm-formal/tree/main/Projects/Ziren/ZkmCoreMachine/Legacy/Batch)
 at the exact formal commit. It rebuilds the pinned extractor, compares the prelude and all
 chip fingerprints, and matches each extracted theorem name to one successful audit in
 `current.json`, `second.json` or `transfer.json`. Only the selected positive selector proofs
