@@ -152,8 +152,14 @@ mod tests {
             0,
             0,
         ));
+        let shard = 1;
         let read = |timestamp| {
-            Some(MemoryRecordEnum::Read(MemoryReadRecord { shard: 1, timestamp, ..zero_read() }))
+            Some(MemoryRecordEnum::Read(MemoryReadRecord {
+                shard,
+                timestamp,
+                prev_shard: shard,
+                ..zero_read()
+            }))
         };
         let mut record = ExecutionRecord::new(program);
         record.syscall_events = codes
@@ -173,14 +179,14 @@ mod tests {
                     pc: 0,
                     next_pc: if halts { 0 } else { 4 },
                     recv_next_pc: 4,
-                    shard: 1,
+                    shard,
                     clk: 100,
                     a_record: MemoryWriteRecord {
                         value,
-                        shard: 1,
+                        shard,
                         timestamp: 100 + MemoryAccessPosition::A as u32,
                         prev_value: code,
-                        prev_shard: 0,
+                        prev_shard: shard,
                         prev_timestamp: 0,
                     },
                     a_record_is_real: true,
