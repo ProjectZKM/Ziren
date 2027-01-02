@@ -1,7 +1,7 @@
 {
  "baseline": {
-  "ziren": "72bd054ca8af9a10e1ec6cf0308d4f8842c3b26e",
-  "ziren_formal": "3c78468e4536df69ca77144d2adfbc4860288f48"
+  "ziren": "bf38a7e3c4427674ecac294372bd715228900a91",
+  "ziren_formal": "1c79328fcdd7b99325c4a3b7e87b807326fc6f46"
  },
  "chips": {
   "AddSub": {
@@ -1885,56 +1885,5 @@
  ],
  "format": "ziren-fv-manifest/1",
  "prelude": "4f1d63a5b5aaf63d5781e8ae590a02789011b6d2778ea26ecdadd71e74cb4a53",
- "stale": {
-  "Bls12381FpOpAssign": {
-   "changes": [
-    {
-     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
-     "ziren_formal": "ziren-formal#239",
-     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
-    }
-   ],
-   "proved_fingerprint": "168a4a81f4928045481644b85327b178224a309edc9338a730548defecc5ed42"
-  },
-  "Bls12831Fp2AddSubAssign": {
-   "changes": [
-    {
-     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
-     "ziren_formal": "ziren-formal#239",
-     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
-    }
-   ],
-   "proved_fingerprint": "3d6999f732df3c1c0241262ffbc064fdd919ae60f714745aab2f620d6a394342"
-  },
-  "Bn254Fp2AddSubAssign": {
-   "changes": [
-    {
-     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
-     "ziren_formal": "ziren-formal#239",
-     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
-    }
-   ],
-   "proved_fingerprint": "7c7b4e61d58b54d5ecfe2ca2619b38c2183c8ae4be2f39178f1961dfe3d119a2"
-  },
-  "Bn254FpOpAssign": {
-   "changes": [
-    {
-     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
-     "ziren_formal": "ziren-formal#239",
-     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
-    }
-   ],
-   "proved_fingerprint": "1447790d3c10b1f4a89928133204b08d213b670ec604af1be04a2d08647637ea"
-  },
-  "SyscallInstrs": {
-   "changes": [
-    {
-     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
-     "ziren_formal": "ziren-formal#239",
-     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
-    }
-   ],
-   "proved_fingerprint": "daef203bd7f8aa9e0136e2c925b8642e8d0edeb944221a01a089cc2cc4de3f46"
-  }
- }
+ "stale": {}
 }
