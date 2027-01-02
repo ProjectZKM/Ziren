@@ -8,7 +8,9 @@
 //! without them (see `SyscallInstrsChip::eval_commit_chain`). The executor
 //! keeps the run of commits and the halt in one shard: before a `COMMIT` of
 //! word 0 it closes the shard if [`COMMIT_RESERVE_CYCLES`] more instructions
-//! could reach a shard limit (`Executor::commit_cut_due`).
+//! could reach a shard limit (`Executor::commit_cut_due`). It does so at every
+//! `COMMIT` of word 0, so the last one starts the run: the other fifteen
+//! words have to follow it, also those that were committed before.
 
 use serde::{Deserialize, Serialize};
 use thiserror::Error;
@@ -39,7 +41,8 @@ pub(crate) const COMMIT_RESERVE_ROWS: u64 = 4 * COMMIT_RESERVE_CYCLES as u64;
 #[error(
     "the shard that halts does not commit {}: a guest must COMMIT the eight words of the public \
      values digest, word 0 first, and COMMIT_DEFERRED_PROOFS the eight words of the deferred \
-     proofs digest, and then halt within {COMMIT_RESERVE_CYCLES} instructions of the first",
+     proofs digest, and then halt within {COMMIT_RESERVE_CYCLES} instructions of the first; a \
+     COMMIT of word 0 again starts this over",
     missing_words(*.missing)
 )]
 pub struct IncompleteCommitError {
@@ -380,6 +383,25 @@ mod tests {
         }
         // A program that does not halt commits nothing.
         assert_eq!(run(&[&gap]), Ok(None));
+    }
+
+    /// A `COMMIT` of word 0 again starts the run over, since the shard may close in front of it:
+    /// the words committed before it do not count, and the ones that follow it do.
+    #[test]
+    fn word_zero_again_starts_the_commits_over() {
+        let commits = commit_instructions([0; COMMIT_CHAIN_LEN]);
+        let last_cut = |rest: &[Instruction]| {
+            let mut instructions: Vec<_> = work(8_800).collect();
+            instructions.extend_from_slice(&commits[..8]);
+            instructions.extend(work(500));
+            instructions.extend_from_slice(&commits[..4]);
+            instructions.extend_from_slice(rest);
+            instructions.extend(halt(SyscallCode::HALT));
+            let program = Program::new(instructions, 0x1000, 0x1000);
+            every_producer(&program, opts(), 0).pop().unwrap().2
+        };
+        assert_eq!(last_cut(&commits[8..]), Err(IncompleteCommitError { missing: 1 << 1 }));
+        assert!(last_cut(&commits[4..]).unwrap().is_some());
     }
 
     /// Two commits of a word count once.

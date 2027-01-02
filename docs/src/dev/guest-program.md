@@ -28,11 +28,11 @@ A program ends with the `HALT` or `exit_group` syscall. The circuit accepts that
 These syscalls are all that ties the digests in the proof to the program. The Rust and Go libraries make them on every exit, `main` returning included, so a guest that uses either has nothing to do, except that the Go library commits the deferred proofs digest only since version 1.2.6: rebuild a Go guest that was built with an older one. A guest with its own entry point or runtime, or with the syscalls written by hand, has to follow these rules:
 
 1. Commit all sixteen words, also when a digest is zero, before every `HALT` and `exit_group`.
-2. Commit word 0 of the public values digest first. In front of it the executor closes the shard if 4096 more instructions could reach a shard limit, so that the rest of the run stays in one shard.
+2. Commit word 0 of the public values digest first. In front of it the executor closes the shard if 4096 more instructions could reach a shard limit, so that the rest of the run stays in one shard. It does so at every `COMMIT` of word 0: the last one starts the sequence, and the other fifteen words have to follow it, also those that were committed before.
 3. Halt within 4096 instructions of that commit. Compute the digests before it, and call no precompile in between.
 4. Do not put that `COMMIT` in the delay slot of a branch or a jump.
 
-A word may be committed more than once, always with the same value. A program that breaks a rule still executes. If the shard that halts then lacks a word, always so for a word that is never committed and depending on where the shards are cut for rules 2 to 4, proving stops with an error that names the missing words and the rule.
+A word may be committed more than once, always with the same value; word 0 of the public values digest only together with all the others, by rule 2. A program that breaks a rule still executes. If the shard that halts then lacks a word, always so for a word that is never committed and depending on where the shards are cut for rules 2 to 4, proving stops with an error that names the missing words and the rule.
 
 ## Guest Program Example
 
