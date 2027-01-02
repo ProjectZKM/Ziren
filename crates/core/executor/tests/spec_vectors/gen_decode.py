@@ -9,7 +9,7 @@ one `example` per distinct word checking that the Lean decoder, lowered to the e
 internal form, agrees with `Instruction::decode_from`.
 
 The Lean decoder (`ZirenDet/Spec/Isa.lean`) is not in this repository.  It lives in
-ProjectZKM/ziren-formal under `Projects/Ziren/ZkmCoreMachine/ZirenDet`, and the generated file is
+ProjectZKM/zkm-formal under `Projects/Ziren/ZkmCoreMachine/ZirenDet`, and the generated file is
 checked there by `make check-vm-isa` (`Projects/Ziren/ZkmCoreMachine/Isa/check.py`), which runs
 this script from the Ziren commit it pins.
 """

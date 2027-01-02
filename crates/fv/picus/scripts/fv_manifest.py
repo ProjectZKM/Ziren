@@ -5,12 +5,12 @@
                                                         compare this checkout with the manifest
     fv_manifest.py --update --reason TEXT --formal-ref REF
                                                         rewrite the manifest after a chip change
-    fv_manifest.py --rebaseline --ziren REV --ziren-formal REV
-                                                        ziren-formal replayed its proofs at REV
+    fv_manifest.py --rebaseline --ziren REV --zkm-formal REV
+                                                        zkm-formal replayed its proofs at REV
     fv_manifest.py --verify-baseline --repo PIN_CHECKOUT --formal-repo FORMAL_CHECKOUT
                                                         do the proofs' fingerprints match the pin?
 
-The determinism proofs of the chips live in ProjectZKM/ziren-formal, which pins one Ziren commit
+The determinism proofs of the chips live in ProjectZKM/zkm-formal, which pins one Ziren commit
 and proves the statements `zkm-picus` generates there.  A proof says nothing about a chip whose
 constraints, ports or statement have changed since.  The manifest (`../fv-manifest.json`) records
 a fingerprint of each chip module at this commit, so a change cannot go unnoticed:
@@ -46,10 +46,12 @@ FORMAT = "ziren-fv-manifest/1"
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parents[3]
 MANIFEST = HERE.parent / "fv-manifest.json"
-FORMAL = "https://github.com/ProjectZKM/ziren-formal"
+FORMAL = "https://github.com/ProjectZKM/zkm-formal"
 
+# The repository was named ziren-formal before. Recorded changes keep their references.
 FORMAL_REF = re.compile(
-    rf"(?:{re.escape(FORMAL)}/(?:issues|pull)/|(?:ProjectZKM/)?ziren-formal#)[1-9][0-9]*")
+    r"(?:https://github\.com/ProjectZKM/(?:zkm|ziren)-formal/(?:issues|pull)/|"
+    r"(?:ProjectZKM/)?(?:zkm|ziren)-formal#)[1-9][0-9]*")
 BATCH = "Projects/Ziren/ZkmCoreMachine/Legacy/Batch"
 ALLOWED_AXIOMS = {"propext", "Quot.sound", "Classical.choice"}
 
@@ -288,7 +290,7 @@ def well_formed(manifest):
             if not isinstance(reason, str) or not reason.strip():
                 problems.append(f"{label}: a stale chip needs a stated reason for every change")
             if not isinstance(ref, str) or not FORMAL_REF.fullmatch(ref):
-                problems.append(f"{label}: every change needs a valid ziren-formal issue or PR")
+                problems.append(f"{label}: every change needs a valid zkm-formal issue or PR")
     return problems
 
 
@@ -320,7 +322,7 @@ def differences(old, new):
 
 
 def proved(manifest):
-    """{chip: the fingerprint ziren-formal's proofs were checked against, or None}."""
+    """{chip: the fingerprint zkm-formal's proofs were checked against, or None}."""
     out = {chip: entry["fingerprint"] for chip, entry in manifest["chips"].items()}
     for chip, entry in manifest["stale"].items():
         out[chip] = entry.get("proved_fingerprint")
@@ -348,12 +350,12 @@ def say(text, level=None):
 
 
 INSTRUCTIONS = """\
-The determinism proofs in ziren-formal are checked against the fingerprints in
+The determinism proofs in zkm-formal are checked against the fingerprints in
 {manifest}. They do NOT cover the chips above until they are replayed.
 If the change is intended:
   1. cargo build --release -p zkm-picus
      python3 crates/fv/picus/scripts/fv_manifest.py --update \\
-         --reason "<why the constraints changed>" --formal-ref "ziren-formal#<number>"
+         --reason "<why the constraints changed>" --formal-ref "zkm-formal#<number>"
      and commit the manifest in this pull request. A changed prelude affects every chip.
   2. Open or link the matching update in {formal}: the proofs of these chips
      have to be replayed at the new Ziren commit, and its pin moved.
@@ -400,9 +402,9 @@ def check(args):
     if status == 0:
         say(f"{len(now['chips'])} chips match the manifest "
             f"(baseline Ziren {manifest['baseline']['ziren'][:12]}, "
-            f"ziren-formal {manifest['baseline']['ziren_formal'][:12]}); {len(stale)} stale")
+            f"zkm-formal {manifest['baseline']['ziren_formal'][:12]}); {len(stale)} stale")
     if stale:
-        say(f"Not covered by the proofs in ziren-formal until replayed: {', '.join(stale)}",
+        say(f"Not covered by the proofs in zkm-formal until replayed: {', '.join(stale)}",
             "warning")
     return status
 
@@ -456,8 +458,8 @@ def update(args):
         raise Unreadable("--update changes " + (", ".join(diff) or "the prelude") +
                          ": state why with --reason")
     if not FORMAL_REF.fullmatch(args.formal_ref or ""):
-        raise Unreadable("--update needs --formal-ref with a ziren-formal issue or PR "
-                         "(e.g. ziren-formal#123)")
+        raise Unreadable("--update needs --formal-ref with a zkm-formal issue or PR "
+                         "(e.g. zkm-formal#123)")
     change = {"reason": args.reason.strip(), "ziren_formal": args.formal_ref,
               "ziren_parent": git_head(args.repo)}
 
@@ -478,15 +480,15 @@ def update(args):
     say(f"updated {rel(args.manifest)}: {', '.join(diff) or 'prelude'}")
     stale = stale_chips(manifest)
     if stale:
-        say(f"stale until ziren-formal replays them: {', '.join(sorted(stale))}")
+        say(f"stale until zkm-formal replays them: {', '.join(sorted(stale))}")
     return 0
 
 
 def rebaseline(args):
-    """Declare that ziren-formal, at --ziren-formal, proved the chips as extracted at --ziren."""
+    """Declare that zkm-formal, at --zkm-formal, proved the chips as extracted at --ziren."""
     for name in ("ziren", "ziren_formal"):
         if not re.fullmatch(r"[0-9a-f]{40}", getattr(args, name) or ""):
-            raise Unreadable("--rebaseline needs --ziren and --ziren-formal, full commit ids")
+            raise Unreadable("--rebaseline needs --ziren and --zkm-formal, full commit ids")
     now = current(args)
     manifest = {"format": FORMAT,
                 "baseline": {"ziren": args.ziren, "ziren_formal": args.ziren_formal},
@@ -494,7 +496,7 @@ def rebaseline(args):
                 "prelude": now["prelude"], "chips": now["chips"], "stale": {}}
     dump(manifest, args.manifest)
     say(f"wrote {rel(args.manifest)}: {len(now['chips'])} chips, baseline Ziren {args.ziren[:12]}, "
-        f"ziren-formal {args.ziren_formal[:12]}. Run --verify-baseline on a checkout of "
+        f"zkm-formal {args.ziren_formal[:12]}. Run --verify-baseline on a checkout of "
         f"{args.ziren[:12]} with --formal-repo at {args.ziren_formal[:12]} before committing.")
     return 0
 
@@ -503,7 +505,7 @@ def formal_json(repo, rev, path):
     """Read the committed blob, independent of working-tree changes."""
     done = subprocess.run(["git", "show", f"{rev}:{path}"], cwd=repo, capture_output=True)
     if done.returncode:
-        raise Unreadable(f"missing {path} at ziren-formal {rev}")
+        raise Unreadable(f"missing {path} at zkm-formal {rev}")
     return json.loads(done.stdout)
 
 
@@ -514,7 +516,7 @@ def audit_receipts(repo, baseline, chips):
         return [f"--formal-repo must be checked out at {rev}"]
     sources = formal_json(repo, rev, "sources.json")
     if sources["ProjectZKM/Ziren"]["rev"] != pin:
-        return [f"ziren-formal {rev} does not pin Ziren {pin}"]
+        return [f"zkm-formal {rev} does not pin Ziren {pin}"]
     first, second, transfer = [formal_json(repo, rev, f"{BATCH}/{name}.json")
                                for name in ("current", "second", "transfer")]
     if (transfer["current_rev"] != pin or first["generated"] != second["generated"]
@@ -547,7 +549,7 @@ def audit_receipts(repo, baseline, chips):
     problems.extend(f"missing replay receipt for {name}" for name in sorted(expected - seen))
     problems.extend(f"unexpected replay receipt for {name}" for name in sorted(seen - expected))
     if not problems:
-        say(f"{len(seen)} declarations match audited receipts at ziren-formal {rev[:12]}")
+        say(f"{len(seen)} declarations match audited receipts at zkm-formal {rev[:12]}")
     return problems
 
 
@@ -620,11 +622,12 @@ def main(argv):
     ap.add_argument("--against", help="--check: the target branch's manifest, for the change rules")
     ap.add_argument("--report", help="--check, --verify-baseline: write the result as JSON")
     ap.add_argument("--reason", help="--update: why the constraints changed")
-    ap.add_argument("--formal-ref", help="--update: the issue or pull request in ziren-formal")
+    ap.add_argument("--formal-ref", help="--update: the issue or pull request in zkm-formal")
     ap.add_argument("--baseline-repo", help="--check: rebuild and verify the pinned Ziren checkout")
-    ap.add_argument("--formal-repo", help="ziren-formal checkout at baseline.ziren_formal")
-    ap.add_argument("--ziren", help="--rebaseline: the Ziren commit ziren-formal pins")
-    ap.add_argument("--ziren-formal", help="--rebaseline: the ziren-formal commit")
+    ap.add_argument("--formal-repo", help="zkm-formal checkout at baseline.ziren_formal")
+    ap.add_argument("--ziren", help="--rebaseline: the Ziren commit zkm-formal pins")
+    ap.add_argument("--zkm-formal", "--ziren-formal", dest="ziren_formal",
+                    help="--rebaseline: the zkm-formal commit")
     args = ap.parse_args(argv)
     try:
         if args.check:

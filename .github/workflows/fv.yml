@@ -1,6 +1,6 @@
 name: Formal verification manifest
 
-# The determinism proofs of the chips live in ProjectZKM/ziren-formal, which pins one Ziren
+# The determinism proofs of the chips live in ProjectZKM/zkm-formal, which pins one Ziren
 # commit. `crates/fv/picus/fv-manifest.json` records a fingerprint of what `zkm-picus` extracts
 # from every chip here, so a change to a chip's constraints fails this workflow until the
 # manifest says, in the same pull request, that the proofs no longer cover it.
@@ -104,10 +104,10 @@ jobs:
           ref: ${{ steps.pins.outputs.ziren }}
           path: .fv/pin
           persist-credentials: false
-      - name: Snippets and audit records at the pinned ziren-formal commit
+      - name: Snippets and audit records at the pinned zkm-formal commit
         uses: actions/checkout@v5
         with:
-          repository: ProjectZKM/ziren-formal
+          repository: ProjectZKM/zkm-formal
           ref: ${{ steps.pins.outputs.ziren_formal }}
           path: .fv/formal
           fetch-depth: 0
@@ -132,7 +132,7 @@ jobs:
             python3 crates/fv/picus/scripts/fv_manifest.py --check \
               --picus "$CARGO_TARGET_DIR/release/zkm-picus" "${args[@]}" \
               --report "$RUNNER_TEMP/fv-report.json"
-      - name: Resolve new references in ziren-formal
+      - name: Resolve new references in zkm-formal
         if: github.event_name == 'pull_request' && steps.pins.outputs.unchanged != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
@@ -141,7 +141,7 @@ jobs:
           jq -r '.new_formal_refs[]' "$RUNNER_TEMP/fv-report.json" | while read -r ref; do
             number=${ref##*[#/]}
             [[ "$number" =~ ^[1-9][0-9]*$ ]]
-            url=$(gh api "repos/ProjectZKM/ziren-formal/issues/$number" --jq .html_url)
+            url=$(gh api "repos/ProjectZKM/zkm-formal/issues/$number" --jq .html_url)
             if [[ "$ref" == https:* && "$ref" != "$url" ]]; then
               echo "::error::Expected $ref, found $url"
               exit 1
