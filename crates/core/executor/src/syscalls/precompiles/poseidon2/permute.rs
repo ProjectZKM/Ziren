@@ -21,12 +21,20 @@ impl Syscall for Poseidon2PermuteSyscall {
         let start_clk = ctx.clk;
         let state_ptr = arg1;
         if arg2 != 0 {
-            panic!("Expected arg2 to be 0, got {arg2}");
+            return Err(ExecutionError::InvalidSyscallArgs());
         }
         ctx.check_ptr(state_ptr, STATE_SIZE as u32 * 4)?;
 
         let pre_state = ctx.slice_unsafe(state_ptr, STATE_SIZE);
         let pre_state: [u32; 16] = pre_state.as_slice().try_into().unwrap();
+
+        // The chip proves each input word canonical.
+        if let Some(word) = pre_state.iter().find(|word| **word >= KoalaBear::ORDER_U32) {
+            return Err(ExecutionError::ElementNotCanonical(
+                word.to_string(),
+                KoalaBear::ORDER_U32.to_string(),
+            ));
+        }
 
         let mut state = pre_state.map(KoalaBear::from_u32);
 

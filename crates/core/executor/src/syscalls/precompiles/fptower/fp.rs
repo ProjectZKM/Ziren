@@ -24,6 +24,8 @@ impl<P> FpOpSyscall<P> {
 }
 
 impl<P: FpOpField> Syscall for FpOpSyscall<P> {
+    /// Refuses an operand that is not below the modulus. The chip takes the operands as they are in
+    /// memory and its trace reduces them first, so such a call has no proof.
     fn execute(
         &self,
         rt: &mut SyscallContext,
@@ -42,8 +44,9 @@ impl<P: FpOpField> Syscall for FpOpSyscall<P> {
         let (y_memory_records, y) = rt.mr_slice(y_ptr, num_words);
 
         let modulus = &BigUint::from_bytes_le(P::MODULUS);
-        let a = BigUint::from_slice(&x) % modulus;
-        let b = BigUint::from_slice(&y) % modulus;
+        let (a, b) = (BigUint::from_slice(&x), BigUint::from_slice(&y));
+        SyscallContext::check_canonical(&a, modulus)?;
+        SyscallContext::check_canonical(&b, modulus)?;
 
         let result = match self.op {
             FieldOperation::Add => (a + b) % modulus,

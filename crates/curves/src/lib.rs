@@ -69,6 +69,21 @@ pub enum CurveError {
     #[error("element {:?} has no square root", 0)]
     NoSquareRootExists(Vec<u8>),
 
+    /// The execution failed because the two points to add have the same x-coordinate: they are
+    /// equal or opposite, and the addition formula divides by the difference.
+    #[error("the points to add have the same x-coordinate")]
+    EqualXCoordinates,
+
+    /// The execution failed because the point to double has y-coordinate zero: its double is the
+    /// point at infinity, and the doubling formula divides by the coordinate.
+    #[error("the point to double has y-coordinate zero")]
+    ZeroYCoordinate,
+
+    /// The execution failed because a denominator of the Edwards addition is zero, which no two
+    /// points of the curve give.
+    #[error("the Edwards addition divides by zero")]
+    ZeroDenominator,
+
     /// The execution failed because the specified elliptic curve is not supported
     /// by the current implementation.
     #[error("unsupported curve: {0}")]

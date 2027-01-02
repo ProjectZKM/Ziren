@@ -7,6 +7,7 @@ use crate::{
 };
 
 use super::SyscallCode;
+use num::BigUint;
 
 /// The lowest address a precompile may access: above the registers and every reserved address
 /// (programs are loaded at `0x10000` and above).  The precompile chips check it.
@@ -32,7 +33,8 @@ pub struct SyscallContext<'a, 'b: 'a> {
     pub current_shard: u32,
     /// The clock cycle.
     pub clk: u32,
-    /// The next program counter.
+    /// The next program counter: the pending one, which in the delay slot of a branch or jump is
+    /// its target, unless the call sets another.
     pub next_pc: u32,
     /// The exit code.
     pub exit_code: u32,
@@ -53,6 +55,50 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
         }
     }
 
+    /// Refuse two operands, given as pointer and length in bytes, that share a word, for a call
+    /// that accesses both at one clock. Operands accessed at different clocks, one read at `clk`
+    /// and the other written at `clk + 1`, may overlap. Both must have passed
+    /// [`Self::check_ptr`].
+    pub(crate) fn check_disjoint(a: (u32, u32), b: (u32, u32)) -> Result<(), ExecutionError> {
+        if a.0 < b.0 + b.1 && b.0 < a.0 + a.1 {
+            Err(ExecutionError::OverlappingOperands(a.0, b.0))
+        } else {
+            Ok(())
+        }
+    }
+
+    /// Refuse a coordinate that is not below `modulus`.
+    pub(crate) fn check_canonical(
+        element: &BigUint,
+        modulus: &BigUint,
+    ) -> Result<(), ExecutionError> {
+        if element < modulus {
+            Ok(())
+        } else {
+            Err(ExecutionError::ElementNotCanonical(element.to_string(), modulus.to_string()))
+        }
+    }
+
+    /// Refuse a call that reduces `product` by `modulus` when the quotient takes more than
+    /// `bytes` bytes, the quotient columns of its chip. A product with one factor below the
+    /// modulus and the other of at most `bytes` bytes never does.
+    pub(crate) fn check_quotient(
+        code: SyscallCode,
+        product: &BigUint,
+        modulus: &BigUint,
+        bytes: usize,
+    ) -> Result<(), ExecutionError> {
+        // The bit lengths decide almost every call without an allocation: a product with fewer
+        // bits than `modulus << (8 * bytes)` is below it.
+        let shift = 8 * bytes as u64;
+        let fits = modulus.bits() > 0 && product.bits() < modulus.bits() + shift;
+        if fits || *product < (modulus << (8 * bytes)) {
+            Ok(())
+        } else {
+            Err(ExecutionError::ModularQuotientTooLarge(code, bytes))
+        }
+    }
+
     /// Create a new [`SyscallContext`].
     pub fn new(runtime: &'a mut Executor<'b>) -> Self {
         let current_shard = runtime.shard();
@@ -60,7 +106,7 @@ impl<'a, 'b> SyscallContext<'a, 'b> {
         Self {
             current_shard,
             clk,
-            next_pc: runtime.state.pc.wrapping_add(4),
+            next_pc: runtime.state.next_pc,
             exit_code: 0,
             rt: runtime,
             local_memory_access: nohash_hasher::IntMap::default(),

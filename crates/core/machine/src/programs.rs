@@ -214,4 +214,122 @@ pub mod tests {
     pub fn zero_tail_program(tail_words: u32) -> Program {
         Program::from(&test_artifacts::zero_tail_elf(tail_words)).unwrap()
     }
+
+    // The programs below are those of the same names in the executor's tests.
+
+    /// The pc of the programs below, which store at `0x2000_0000`.
+    const SYSCALL_PROGRAM_PC: u32 = 0x1000_0000;
+
+    fn li(register: u8, value: u32) -> Instruction {
+        Instruction::new(Opcode::ADD, register, 0, value, false, true)
+    }
+
+    fn syscall() -> Instruction {
+        Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false)
+    }
+
+    /// A program that makes the call `code` with arguments `a0` and `a1` in the delay slot of
+    /// a branch (`jump == false`) or a jump, over an instruction that sets `$8`, to one that
+    /// sets `$9`.
+    #[must_use]
+    pub fn syscall_in_delay_slot_program(code: u32, a0: u32, a1: u32, jump: bool) -> Program {
+        let transfer = if jump {
+            // To instruction 7.
+            Instruction::new(Opcode::Jumpi, 0, SYSCALL_PROGRAM_PC + 4 * 7, 0, true, true)
+        } else {
+            // From the delay slot, two instructions ahead.
+            Instruction::new(Opcode::BEQ, 0, 0, 8, false, true)
+        };
+        let instructions = vec![
+            li(10, 3),
+            li(2, code),
+            li(4, a0),
+            li(5, a1),
+            transfer,
+            syscall(),
+            li(8, 1),
+            li(9, 1),
+        ];
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    /// A program that enters an unconstrained block in the delay slot of a taken branch. Both
+    /// the block and the program after it start at the target; `$8` is set only by the
+    /// instruction the branch skips, `$9` only in the block and `$11` only after it.
+    #[must_use]
+    pub fn unconstrained_in_delay_slot_program() -> Program {
+        let instructions = vec![
+            li(2, 3),
+            Instruction::new(Opcode::BEQ, 0, 0, 8, false, true),
+            syscall(),
+            li(8, 1),
+            // The target: past the block if `$v0` is zero.
+            Instruction::new(Opcode::BEQ, 2, 0, 16, false, true),
+            li(10, 2),
+            li(9, 1),
+            li(2, 4),
+            syscall(),
+            li(11, 1),
+        ];
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    /// A program that calls `EXIT_UNCONSTRAINED` outside an unconstrained block and copies
+    /// the `$v0` it leaves to `$8`.
+    #[must_use]
+    pub fn exit_outside_unconstrained_program() -> Program {
+        let instructions =
+            vec![li(2, 4), syscall(), Instruction::new(Opcode::ADD, 8, 2, 0, false, true)];
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    /// A program that permutes the state `[0, .., word, .., 0]` with `word` at `index`.
+    #[must_use]
+    pub fn poseidon2_word_program(index: u32, word: u32) -> Program {
+        let state = 0x2000_0000;
+        let instructions = vec![
+            li(8, word),
+            Instruction::new(Opcode::SW, 8, 0, state + 4 * index, false, true),
+            li(2, 0x00_01_00_30),
+            li(4, state),
+            li(5, 0),
+            syscall(),
+        ];
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    /// A program that writes `x` at `0x2000_0000` and `y` at `0x2000_0400`, makes the call
+    /// `code` with the two pointers and loads the first eight words at `0x2000_0000` to
+    /// `$16..$23`.
+    #[must_use]
+    pub fn two_operand_call_program(code: u32, x: &[u32], y: &[u32]) -> Program {
+        let y_ptr = 0x2000_0400;
+        let mut instructions = Vec::new();
+        store_words(&mut instructions, y_ptr, y);
+        instructions.extend(pointer_call_program(code, x, y_ptr).instructions);
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    /// A program that writes `words` at `0x2000_0000`, makes the call `code` with that pointer
+    /// and `a1`, and loads the first eight words there to `$16..$23`.
+    #[must_use]
+    pub fn pointer_call_program(code: u32, words: &[u32], a1: u32) -> Program {
+        let ptr = 0x2000_0000;
+        let mut instructions = Vec::new();
+        store_words(&mut instructions, ptr, words);
+        instructions.extend([li(2, code), li(4, ptr), li(5, a1), syscall()]);
+        for i in 0..8 {
+            let addr = ptr + 4 * u32::from(i);
+            instructions.push(Instruction::new(Opcode::LW, 16 + i, 0, addr, false, true));
+        }
+        Program::new(instructions, SYSCALL_PROGRAM_PC, SYSCALL_PROGRAM_PC)
+    }
+
+    fn store_words(instructions: &mut Vec<Instruction>, ptr: u32, words: &[u32]) {
+        for (i, word) in words.iter().enumerate() {
+            instructions.push(li(8, *word));
+            let addr = ptr + 4 * i as u32;
+            instructions.push(Instruction::new(Opcode::SW, 8, 0, addr, false, true));
+        }
+    }
 }

@@ -120,7 +120,7 @@ pub fn decompress(
 
     let y = &BigUint::from_bytes_le(&point_bytes);
     let yy = &((y * y) % modulus);
-    let u = (yy - BigUint::one()) % modulus;
+    let u = (yy + modulus - BigUint::one()) % modulus;
     let v = &((yy * &Ed25519Parameters::d_biguint()) + &BigUint::one()) % modulus;
 
     let v_inv = v.modpow(&(modulus - BigUint::from(2u64)), modulus);
@@ -129,7 +129,8 @@ pub fn decompress(
     let mut x = ed25519_sqrt(&u_div_v)?;
 
     if sign {
-        x = modulus - &x;
+        // The negative of zero is zero, not the modulus.
+        x = (modulus - &x) % modulus;
     }
 
     Ok(AffinePoint::new(x, y.clone()))
@@ -142,6 +143,33 @@ mod tests {
     use num::traits::ToBytes;
 
     const NUM_TEST_CASES: usize = 100;
+
+    /// The points with x = 0, `(0, 1)` and `(0, -1)`, and those of order 4, with y = 0, for both
+    /// signs: the coordinates are below the modulus, and `x` is the negative of itself under the
+    /// other sign.
+    #[test]
+    fn decompress_points_of_small_order() {
+        let p = Ed25519BaseField::modulus();
+        for (y, order_4) in
+            [(BigUint::one(), false), (&p - BigUint::one(), false), (BigUint::ZERO, true)]
+        {
+            let [even, odd] = [0u8, 1].map(|sign| {
+                let mut bytes = [0u8; 32];
+                let y = y.to_bytes_le();
+                bytes[..y.len()].copy_from_slice(&y);
+                bytes[31] |= sign << 7;
+                decompress(&CompressedEdwardsY(bytes)).unwrap()
+            });
+            assert_eq!((&even.y, &odd.y), (&y, &y));
+            assert!(even.x < p && odd.x < p);
+            assert_eq!((&even.x + &odd.x) % &p, BigUint::ZERO);
+            if order_4 {
+                assert_eq!((&even.x * &even.x + BigUint::one()) % &p, BigUint::ZERO);
+            } else {
+                assert_eq!(even.x, BigUint::ZERO);
+            }
+        }
+    }
 
     #[test]
     fn test_ed25519_decompress() {

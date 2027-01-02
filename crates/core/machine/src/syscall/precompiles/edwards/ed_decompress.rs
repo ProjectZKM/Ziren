@@ -316,7 +316,7 @@ pub mod tests {
     use zkm_curves::edwards::ed25519::Ed25519Parameters;
     use zkm_pcs::{constraints_hold_on_row, CpuProver, ZKMCoreOpts};
 
-    use crate::utils;
+    use crate::{programs::tests::pointer_call_program, utils};
 
     fn limbs_to_biguint<F: PrimeField32>(limbs: &[F]) -> BigUint {
         BigUint::from_bytes_le(&limbs.iter().map(|x| x.as_canonical_u32() as u8).collect_vec())
@@ -400,5 +400,34 @@ pub mod tests {
         utils::setup_logger();
         let program = Program::from(ED_DECOMPRESS_ELF).unwrap();
         utils::run_test::<CpuProver<_, _>>(program).unwrap();
+    }
+
+    /// The rows of the points with x = 0 and with y = 0, for both signs, as the executor gives
+    /// them.
+    #[test]
+    fn points_of_small_order_satisfy_the_chip() {
+        type F = KoalaBear;
+        type EF = QuinticTrinomialExtensionField<KoalaBear>;
+        let chip = EdDecompressChip::<Ed25519Parameters>::new();
+        let p = Ed25519BaseField::modulus();
+        for y in [BigUint::ZERO, BigUint::one(), &p - BigUint::one()] {
+            for sign in [0, 1] {
+                let mut point = vec![0; 8];
+                point.extend(y.to_u32_digits());
+                point.resize(16, 0);
+                let program = pointer_call_program(SyscallCode::ED_DECOMPRESS as u32, &point, sign);
+                let mut runtime = Executor::new(program, ZKMCoreOpts::default());
+                runtime.run().unwrap();
+                let record = runtime
+                    .records
+                    .iter()
+                    .find(|r| !r.get_precompile_events(SyscallCode::ED_DECOMPRESS).is_empty())
+                    .unwrap();
+                let trace: RowMajorMatrix<F> =
+                    chip.generate_trace(record, &mut ExecutionRecord::default()).unwrap();
+                let row = trace.row_slice(0).unwrap().to_vec();
+                assert!(constraints_hold_on_row::<F, EF, _>(&chip, &row, &row, &[]), "{y} {sign}");
+            }
+        }
     }
 }

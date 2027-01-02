@@ -32,8 +32,15 @@ impl Syscall for KeccakSpongeSyscall {
         rt.check_ptr(result_ptr, 17 * 4)?;
         let (input_length_record, input_len_u32s) = rt.mr(result_ptr + 16 * 4);
 
-        assert_eq!(input_len_u32s as usize % GENERAL_BLOCK_SIZE_U32S, 0);
+        // The chip has a row for each block, and receives the call on the first.
+        if input_len_u32s == 0 || !(input_len_u32s as usize).is_multiple_of(GENERAL_BLOCK_SIZE_U32S)
+        {
+            return Err(ExecutionError::InvalidSyscallArgs());
+        }
         rt.check_ptr(input_ptr, input_len_u32s.saturating_mul(4))?;
+        // The input and its length, after the output, are read at `clk`; the output is written
+        // at `clk + 1`, over the input if the caller wants.
+        SyscallContext::check_disjoint((input_ptr, input_len_u32s * 4), (result_ptr + 16 * 4, 4))?;
         let blocks = input_len_u32s as usize / GENERAL_BLOCK_SIZE_U32S;
         if blocks > MAX_PERMS_PER_SHARD {
             return Err(ExecutionError::KeccakInputTooLong(blocks, MAX_PERMS_PER_SHARD));

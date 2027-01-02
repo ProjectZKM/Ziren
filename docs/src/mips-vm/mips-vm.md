@@ -16,6 +16,7 @@ Ziren is a verifiable computation infrastructure based on MIPS32, designed to ge
 
 **3. The branch-delay slot is part of the proved semantics**
   - A MIPS32 branch or jump takes effect after the instruction in its delay slot. Ziren carries the machine state as the pair `(pc, next_pc)`, so a transfer sets the second component and the delay-slot instruction still executes. The instruction set is proved as specified, delay slot included.
+  - A `syscall` in a delay slot continues at the branch or jump target like any other instruction. A halting call is the exception: its proof requires the following instruction to be at `pc + 4`, so the executor refuses one in the delay slot of a taken branch or jump with `HaltInDelaySlot`.
 
 
 ## Execution Flow of MIPS VM
@@ -59,7 +60,9 @@ Every pointer a precompile receives must satisfy, for the `n` bytes the call rea
 - the pointer is at least `0x10000` (`PRECOMPILE_PTR_MIN`);
 - `ptr + n` is at most `0x7f000000` (`PRECOMPILE_PTR_END`).
 
-The executor refuses any other pointer with `InvalidMemoryAccess` before it touches memory, and the precompile's chip proves the same bounds, so no proof exists for such a call. A pointer into the stack guard also fails the run, as for loads and stores. The spans `n`, per pointer:
+Two operands that a call accesses at the same clock must not overlap: the two inputs of `SHA_COMPRESS`, the input and the length word of `KECCAK_SPONGE`, and the two factors and the two results of `U256XU2048_MUL`. The executor refuses such a call with `OverlappingOperands`. An input may overlap the output, which is written one clock later.
+
+The executor refuses any other pointer with `InvalidMemoryAccess` before it touches memory, and the precompile's chip proves the same bounds, so no proof exists for such a call. A pointer into the stack guard also fails the run, as for loads and stores. `POSEIDON2_PERMUTE` also requires each of its 16 input words to be below the KoalaBear modulus; the executor refuses another with `ElementNotCanonical`. In the same way `*_FP_ADD`, `*_FP_SUB` and `*_FP_MUL` require both operands to be below the modulus of the field, and `*_FP2_SUB` all four components. A guest that passed a larger value has to reduce it first: most of these calls had no proof before, but an `*_FP2_SUB` whose second operand was only slightly above the modulus had one and is now refused too. A modular multiplication (`UINT256_MUL`, `*_FP2_MUL`, `ED_ADD` and the Weierstrass doublings) requires the quotient of each product by the modulus to fit in as many bytes as an operand, which holds whenever one factor is below the modulus; the executor refuses another call with `ModularQuotientTooLarge`. The coordinate to decompress must be below the modulus and, as an encoding, that of a point, and a Weierstrass addition takes two points with different x-coordinates. The spans `n`, per pointer:
 
 | Precompile | Pointer | Bytes |
 | ---------- | ------- | ----- |

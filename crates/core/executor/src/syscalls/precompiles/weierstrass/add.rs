@@ -30,7 +30,7 @@ impl<E: EllipticCurve> Syscall for WeierstrassAddAssignSyscall<E> {
         let span = ec_point_bytes::<E>();
         rt.check_ptr(arg1, span)?;
         rt.check_ptr(arg2, span)?;
-        let event = create_ec_add_event::<E>(rt, arg1, arg2);
+        let event = create_ec_add_event::<E>(rt, arg1, arg2, |_, _| Ok(()))?;
         let syscall_event =
             rt.rt.syscall_event(event.clk, None, rt.next_pc, syscall_code.syscall_id(), arg1, arg2);
         match E::CURVE_TYPE {

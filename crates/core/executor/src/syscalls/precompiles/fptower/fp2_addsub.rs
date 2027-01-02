@@ -24,6 +24,9 @@ impl<P> Fp2AddSubSyscall<P> {
 }
 
 impl<P: FpOpField> Syscall for Fp2AddSubSyscall<P> {
+    /// Refuses a subtraction with a component that is not below the modulus. The chip proves
+    /// `a = (a - b) + b`, which holds only for a reduced `a`, and a `b` above `a + modulus` would
+    /// underflow.
     fn execute(
         &self,
         rt: &mut SyscallContext,
@@ -51,6 +54,11 @@ impl<P: FpOpField> Syscall for Fp2AddSubSyscall<P> {
         let bc1 = &BigUint::from_slice(bc1);
         let modulus = &BigUint::from_bytes_le(P::MODULUS);
 
+        if self.op == FieldOperation::Sub {
+            for component in [ac0, ac1, bc0, bc1] {
+                SyscallContext::check_canonical(component, modulus)?;
+            }
+        }
         let (c0, c1) = match self.op {
             FieldOperation::Add => ((ac0 + bc0) % modulus, (ac1 + bc1) % modulus),
             FieldOperation::Sub => {

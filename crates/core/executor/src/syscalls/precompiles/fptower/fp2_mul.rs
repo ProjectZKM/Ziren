@@ -51,6 +51,10 @@ impl<P: FpOpField> Syscall for Fp2MulSyscall<P> {
         let bc1 = &BigUint::from_slice(bc1);
         let modulus = &BigUint::from_bytes_le(P::MODULUS);
 
+        for (a, b) in [(ac0, bc0), (ac1, bc1), (ac0, bc1), (ac1, bc0)] {
+            SyscallContext::check_quotient(syscall_code, &(a * b), modulus, num_words * 2)?;
+        }
+
         let ac0_bc0 = (ac0 * bc0) % modulus;
         let ac1_bc1 = (ac1 * bc1) % modulus;
         let ac0_bc1 = (ac0 * bc1) % modulus;

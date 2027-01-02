@@ -115,6 +115,8 @@ pub struct ForkState {
     pub clk: u32,
     /// The original `pc` value at the fork point.
     pub pc: u32,
+    /// The original `next_pc` value at the fork point.
+    pub next_pc: u32,
     /// All memory changes since the fork point.
     pub memory_diff: HashMap<u32, Option<MemoryRecord>>,
     /// The original memory access record at the fork point.
