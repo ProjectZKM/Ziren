@@ -188,7 +188,7 @@ impl<V: Copy> EdDecompressCols<V> {
         builder.receive_syscall(
             self.shard,
             self.clk,
-            AB::F::from_u32(SyscallCode::ED_DECOMPRESS.syscall_id()),
+            AB::F::from_u32(SyscallCode::ED_DECOMPRESS.lookup_id()),
             self.ptr,
             self.sign,
             self.is_real,

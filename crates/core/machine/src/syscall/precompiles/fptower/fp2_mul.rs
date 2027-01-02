@@ -356,8 +356,8 @@ where
         );
 
         let syscall_id_felt = match P::FIELD_TYPE {
-            FieldType::Bn254 => AB::F::from_u32(SyscallCode::BN254_FP2_MUL.syscall_id()),
-            FieldType::Bls12381 => AB::F::from_u32(SyscallCode::BLS12381_FP2_MUL.syscall_id()),
+            FieldType::Bn254 => AB::F::from_u32(SyscallCode::BN254_FP2_MUL.lookup_id()),
+            FieldType::Bls12381 => AB::F::from_u32(SyscallCode::BLS12381_FP2_MUL.lookup_id()),
         };
 
         builder.receive_syscall(

@@ -87,7 +87,7 @@ impl<P: FpOpField> Syscall for FpOpSyscall<P> {
                     clk,
                     None,
                     rt.next_pc,
-                    syscall_code.syscall_id(),
+                    syscall_code.lookup_id(),
                     arg1,
                     arg2,
                 );
@@ -109,7 +109,7 @@ impl<P: FpOpField> Syscall for FpOpSyscall<P> {
                     clk,
                     None,
                     rt.next_pc,
-                    syscall_code.syscall_id(),
+                    syscall_code.lookup_id(),
                     arg1,
                     arg2,
                 );

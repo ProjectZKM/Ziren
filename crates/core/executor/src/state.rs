@@ -51,6 +51,10 @@ pub struct ExecutionState {
     /// Max clocks for each record.
     pub records_clk: Vec<u32>,
     pub records_clk_index: u32,
+    /// Whether `records_clk` holds every shard boundary of the batch that starts here, none
+    /// included: [`crate::Executor::execute_state`] cut the batch, and a trace of it follows
+    /// those boundaries instead of testing the shard limits again.
+    pub records_clk_is_complete: bool,
 
     /// Uninitialized memory addresses that have a specific value they should be initialized with.
     /// `SyscallHintRead` uses this to write hint data into uninitialized memory.
@@ -89,6 +93,7 @@ impl ExecutionState {
             clk: 0,
             records_clk: vec![],
             records_clk_index: 0,
+            records_clk_is_complete: false,
             pc: pc_start,
             next_pc,
             exited: false,

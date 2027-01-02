@@ -136,7 +136,8 @@ pub(crate) fn word_addr<AB: ZKMAirBuilder>(ptr: &U256PtrCols<AB::Var>, i: usize)
     ptr.ptr::<AB>() + AB::Expr::from_usize(4 * i)
 }
 
-/// Receive the `syscall` instruction's lookup: `[shard, clk, id, a0 halves, a1 halves, 0]`.
+/// Receive the `syscall` instruction's lookup: `[shard, clk, id, a0 halves, a1 halves, 0]`,
+/// with `id` the `SyscallCode::lookup_id` of the call.
 pub(crate) fn receive_call<AB: ZKMAirBuilder>(
     builder: &mut AB,
     shard: AB::Var,

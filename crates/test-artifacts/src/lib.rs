@@ -92,9 +92,9 @@ pub const ZERO_TAIL_FILE_WORD: u32 = 0x1234_5678;
 /// followed by `tail_words` words that the file does not back, `p_memsz > p_filesz`.
 ///
 /// The program reads the tail's second word and its last one before any write, stores 7
-/// to the second and reads it back, reads the file word, and halts. Its exit code, in
-/// `$a0`, is zero only if the tail read as zero, the store read back and the file word
-/// is [`ZERO_TAIL_FILE_WORD`].
+/// to the second and reads it back, reads the file word, commits sixteen zero digest words
+/// and halts. Its exit code, in `$a0`, is zero only if the tail read as zero, the store read
+/// back and the file word is [`ZERO_TAIL_FILE_WORD`].
 ///
 /// # Panics
 ///
@@ -110,6 +110,11 @@ pub fn zero_tail_elf(tail_words: u32) -> Vec<u8> {
     const ZERO: u32 = 0;
     const V0: u32 = 2;
     const A0: u32 = 4;
+    const A1: u32 = 5;
+    const S0: u32 = 16;
+    const COMMIT: u32 = 0x10;
+    const COMMIT_DEFERRED_PROOFS: u32 = 0x1a;
+    const SYSCALL: u32 = 0x0000_000c;
     const T: [u32; 6] = [8, 9, 10, 11, 12, 13];
     assert!((2..1 << 27).contains(&tail_words));
 
@@ -117,7 +122,7 @@ pub fn zero_tail_elf(tail_words: u32) -> Vec<u8> {
     let or = |rd: u32, rs: u32, rt: u32| rs << 21 | rt << 16 | rd << 11 | 0x25;
     let (lui, addiu, ori, xori, lw, sw) = (0x0f, 0x09, 0x0d, 0x0e, 0x23, 0x2b);
     let last = ZERO_TAIL_DATA + 4 * tail_words;
-    let text = [
+    let mut text = vec![
         i_type(lui, ZERO, T[0], ZERO_TAIL_DATA >> 16),
         i_type(lw, T[0], T[1], 8),
         i_type(lui, ZERO, T[2], last >> 16),
@@ -134,9 +139,15 @@ pub fn zero_tail_elf(tail_words: u32) -> Vec<u8> {
         i_type(ori, T[4], T[4], ZERO_TAIL_FILE_WORD & 0xffff),
         T[5] << 21 | T[4] << 16 | T[5] << 11 | 0x26,
         or(A0, A0, T[5]),
-        i_type(addiu, ZERO, V0, 0),
-        0x0000_000c,
+        or(S0, A0, ZERO),
+        i_type(addiu, ZERO, A1, 0),
     ];
+    for code in [COMMIT, COMMIT_DEFERRED_PROOFS] {
+        for index in 0..8 {
+            text.extend([i_type(addiu, ZERO, V0, code), i_type(addiu, ZERO, A0, index), SYSCALL]);
+        }
+    }
+    text.extend([or(A0, S0, ZERO), i_type(addiu, ZERO, V0, 0), SYSCALL]);
     let text_bytes = 4 * text.len() as u32;
     let text_off = EHDR + 2 * PHDR;
 

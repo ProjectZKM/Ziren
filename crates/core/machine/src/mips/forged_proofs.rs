@@ -10,7 +10,8 @@ use p3_field::PrimeCharacteristicRing;
 use p3_koala_bear::KoalaBear;
 use p3_matrix::dense::RowMajorMatrix;
 use zkm_core_executor::{
-    syscalls::SyscallCode, ExecutionRecord, Instruction, Opcode, Program, ZKMContext,
+    commit_instructions, syscalls::SyscallCode, ExecutionRecord, Instruction, Opcode, Program,
+    ZKMContext, COMMIT_CHAIN_LEN,
 };
 use zkm_pcs::{
     koala_bear_poseidon2::KoalaBearPoseidon2, shard_level::shard_proof::EvaluationProof, CpuProver,
@@ -317,19 +318,17 @@ fn the_first_shard_holds_the_image_table() {
 }
 
 /// A program that commits the word its image holds at `IMAGE_WORD.0` as the
-/// first word of its public digest.
+/// first word of its public digest, and zero for the others.
 fn image_word_program() -> Program {
     let set = |register, value| Instruction::new(Opcode::ADD, register, 0, value, false, true);
-    let syscall = Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false);
-    let instructions = vec![
-        Instruction::new(Opcode::LW, 5, 0, IMAGE_WORD.0, false, true),
-        set(4, 0),
-        set(2, SyscallCode::COMMIT as u32),
-        syscall,
+    let mut instructions = commit_instructions([0; COMMIT_CHAIN_LEN]);
+    assert_eq!(instructions[2], set(5, 0), "the word of the first commit");
+    instructions[2] = Instruction::new(Opcode::LW, 5, 0, IMAGE_WORD.0, false, true);
+    instructions.extend([
         set(4, 0),
         set(2, SyscallCode::HALT as u32),
-        syscall,
-    ];
+        Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
+    ]);
     let mut program = Program::new(instructions, 0x1000, 0x1000);
     program.image.insert(IMAGE_WORD.0, IMAGE_WORD.1);
     program

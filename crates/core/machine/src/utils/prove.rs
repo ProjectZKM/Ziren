@@ -43,6 +43,8 @@ pub enum ZKMCoreProverError {
     TooManyGlobalLookups(String),
     #[error("no committed chip set holds the chips of a shard: {0:?}")]
     NoChipSet(std::collections::BTreeSet<String>),
+    #[error(transparent)]
+    IncompleteCommit(zkm_core_executor::IncompleteCommitError),
 }
 
 pub fn prove<SC: StarkGenericConfig, P: MachineProver<SC, MipsAir<SC::Val>>>(
@@ -414,6 +416,11 @@ where
                                 batch_index += 1;
                                 log::debug!("generated {} records", records.len());
                                 *report_aggregate.lock().unwrap() += report;
+                                for record in &records {
+                                    record
+                                        .commit_chain_rows()
+                                        .map_err(ZKMCoreProverError::IncompleteCommit)?;
+                                }
 
                                 record_gen_sync.wait_for_turn(index);
 

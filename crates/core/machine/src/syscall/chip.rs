@@ -77,7 +77,7 @@ pub struct SyscallCols<T: Copy> {
     /// The clk of the syscall.
     pub clk: T,
 
-    /// The syscall_id of the syscall.
+    /// The value the lookups carry for the code: `SyscallCode::lookup_id`.
     pub syscall_id: T,
 
     /// Half-word packed arg1: low 16 bits (byte0 + byte1 * 256).

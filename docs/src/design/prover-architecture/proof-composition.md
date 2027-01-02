@@ -20,7 +20,7 @@ zkm_zkvm::lib::verify::verify_zkm_proof(&vk_digest, &public_values_digest);
 
 \\[ D \leftarrow \mathrm{Poseidon2}(D, \mathit{vk\\_digest}, \mathit{pv\\_digest}), \qquad D_0 = 0. \\]
 
-When the guest halts, it commits \\( D \\) word by word with the `COMMIT_DEFERRED_PROOFS` syscall. The `SyscallInstrs` chip checks each word against the shard's public `deferred_proofs_digest`.
+When the guest halts, it commits \\( D \\) word by word with the `COMMIT_DEFERRED_PROOFS` syscall. The `SyscallInstrs` chip checks each word against the shard's public `deferred_proofs_digest`, and accepts a halt only in a shard that commits all eight, zero or not.
 
 On the host, the inner proofs must be compressed proofs (`ZKMReduceProof`). They are passed in with the input, in the order the guest verifies them:
 

@@ -106,7 +106,7 @@ pub fn generate_go_overlay_for(
     // A toolchain that `go` downloaded (because the installed one is older than the `toolchain`
     // line or `GOTOOLCHAIN` asks for) lives in the module cache, and `go build` refuses an
     // overlay there. Without the overlay the guest's `exit` never commits the public values, so
-    // no proof of it verifies: stop here instead.
+    // no proof of it can be made: stop here instead.
     if !go_mod_cache.is_empty() && Path::new(&go_root).starts_with(go_mod_cache) {
         panic!(
             "the Go toolchain that builds the guest ({go_root}) was downloaded into the module \

@@ -258,6 +258,9 @@ pub trait InstructionAirBuilder: BaseAirBuilder {
     }
 
     /// Sends a syscall operation to be processed (with "ECALL" opcode).
+    ///
+    /// `syscall_id` is the identifier of the code plus its number of extra cycles times 2^16
+    /// (`SyscallCode::lookup_id`), here and in the other `Syscall` lookups.
     #[allow(clippy::too_many_arguments)]
     fn send_syscall(
         &mut self,
@@ -346,7 +349,7 @@ pub trait InstructionAirBuilder: BaseAirBuilder {
                     is_linux.into(),
                 ],
                 multiplicity.into(),
-                LookupKind::Syscall,
+                LookupKind::SyscallHalves,
             ),
             scope,
         );
@@ -380,7 +383,7 @@ pub trait InstructionAirBuilder: BaseAirBuilder {
                     is_linux.into(),
                 ],
                 multiplicity.into(),
-                LookupKind::Syscall,
+                LookupKind::SyscallHalves,
             ),
             scope,
         );

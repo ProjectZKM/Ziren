@@ -18,6 +18,22 @@ Ziren also provides a Go runtime library, `github.com/ProjectZKM/Ziren/crates/go
 - `zkvm_runtime.VerifyZKMProof(vkDigest, pvDigest)` for verifying another Ziren proof, as `verify_zkm_proof` does in Rust (see [Proof Aggregation](./proof-aggregation.md)): it accumulates the digest of the verified proofs, which `RuntimeExit` commits. A core proof of the guest does not check the inner proofs; request a compressed, Groth16 or PLONK proof;
 - `zkvm_runtime.RuntimeExit(code)` for exiting the program.
 
+## Committing before the halt
+
+A program ends with the `HALT` or `exit_group` syscall. The circuit accepts that syscall only in a shard in which the program also commits
+
+- each of the eight words of the public values digest with `COMMIT` (`$v0 = 0x10`, `$a0` the index, `$a1` the word), and
+- each of the eight words of the deferred proofs digest with `COMMIT_DEFERRED_PROOFS` (`$v0 = 0x1A`), all zero if the program verifies no proof.
+
+These syscalls are all that ties the digests in the proof to the program. The Rust and Go libraries make them on every exit, `main` returning included, so a guest that uses either has nothing to do, except that the Go library commits the deferred proofs digest only since version 1.2.6: rebuild a Go guest that was built with an older one. A guest with its own entry point or runtime, or with the syscalls written by hand, has to follow these rules:
+
+1. Commit all sixteen words, also when a digest is zero, before every `HALT` and `exit_group`.
+2. Commit word 0 of the public values digest first. In front of it the executor closes the shard if 4096 more instructions could reach a shard limit, so that the rest of the run stays in one shard. It does so at every `COMMIT` of word 0: the last one starts the sequence, and the other fifteen words have to follow it, also those that were committed before.
+3. Halt within 4096 instructions of that commit. Compute the digests before it, and call no precompile in between.
+4. Do not put that `COMMIT` in the delay slot of a branch or a jump.
+
+A word may be committed more than once, always with the same value; word 0 of the public values digest only together with all the others, by rule 2. A program that breaks a rule still executes. If the shard that halts then lacks a word, always so for a word that is never committed and depending on where the shards are cut for rules 2 to 4, proving stops with an error that names the missing words and the rule.
+
 ## Guest Program Example
 
 Below are guest programs written in Rust, Go and C/C++.
@@ -84,7 +100,7 @@ func main() {
 
 A Go guest is compiled with the standard Go toolchain for `GOOS=linux GOARCH=mipsle GOMIPS=softfloat`, with the `ziren` build tag and the overlay that `zkm_build::generate_go_overlay_for` produces. The example's [`host/build.rs`](https://github.com/ProjectZKM/Ziren/blob/main/examples/simple-go/host/build.rs) shows the full command; the host then embeds the resulting binary with `include_bytes!`.
 
-The overlay replaces the runtime's `sys_linux_mipsx.s`, so that `exit` commits the public values and the clock calls never reach the zkVM. It must name the runtime file of the Go installation that actually builds the guest: pass `generate_go_overlay_for` the guest's module directory and the same environment as the `go build` command, so a `toolchain` line in `go.mod` or a `GOTOOLCHAIN` value resolves to the same installation. That version of Go (1.25.4 for the examples) must be installed, with its `go` first on `PATH`. A toolchain that `go` downloads by itself lives in the module cache, where `go build` refuses an overlay, and the build stops with an error that says so. A guest built without the overlay still runs, but its committed digest is zero and no proof of it verifies.
+The overlay replaces the runtime's `sys_linux_mipsx.s`, so that `exit` commits the public values and the clock calls never reach the zkVM. It must name the runtime file of the Go installation that actually builds the guest: pass `generate_go_overlay_for` the guest's module directory and the same environment as the `go build` command, so a `toolchain` line in `go.mod` or a `GOTOOLCHAIN` value resolves to the same installation. That version of Go (1.25.4 for the examples) must be installed, with its `go` first on `PATH`. A toolchain that `go` downloads by itself lives in the module cache, where `go build` refuses an overlay, and the build stops with an error that says so. A guest built without the overlay still runs, but it halts without committing the public values digest, so no proof of it can be made (see [Committing before the halt](#committing-before-the-halt)).
 
 Go 1.26 moved `futex` and `timer_settime` into Go wrappers. The bundled overlay
 also maps two assembly files with complementary Go release constraints. The guest

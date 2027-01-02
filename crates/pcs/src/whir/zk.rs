@@ -930,15 +930,18 @@ where
         let next_aux = &next_msg[next.aux_offset()..];
         let mut ood_points: Vec<(Vec<EF>, Vec<EF>)> = Vec::with_capacity(round_cfg.ood_samples);
         let mut ood_answers = Vec::with_capacity(round_cfg.ood_samples);
+        // All the points are drawn before any answer is absorbed.
         for _ in 0..round_cfg.ood_samples {
             let pt: Vec<EF> =
                 (0..next.main_vars()).map(|_| challenger.sample_algebra_element()).collect();
             let pt_aux: Vec<EF> =
                 (0..next.aux_vars()).map(|_| challenger.sample_algebra_element()).collect();
-            let answer =
-                dot(&eq_lsb(&pt), next_main) + dot(&eq_lsb(&pt_aux)[..next.aux_len()], next_aux);
-            challenger.observe_algebra_element(answer);
             ood_points.push((pt, pt_aux));
+        }
+        for (pt, pt_aux) in &ood_points {
+            let answer =
+                dot(&eq_lsb(pt), next_main) + dot(&eq_lsb(pt_aux)[..next.aux_len()], next_aux);
+            challenger.observe_algebra_element(answer);
             ood_answers.push(answer);
         }
         round_ood_answers.push(ood_answers);
@@ -1310,13 +1313,16 @@ where
             return Err(shape("round ood count"));
         }
         let mut ood_points: Vec<(Vec<EF>, Vec<EF>)> = Vec::with_capacity(ood_answers.len());
-        for answer in ood_answers.iter() {
+        // All the points are drawn before any answer is absorbed.
+        for _ in 0..ood_answers.len() {
             let pt: Vec<EF> =
                 (0..next.main_vars()).map(|_| challenger.sample_algebra_element()).collect();
             let pt_aux: Vec<EF> =
                 (0..next.aux_vars()).map(|_| challenger.sample_algebra_element()).collect();
-            challenger.observe_algebra_element(*answer);
             ood_points.push((pt, pt_aux));
+        }
+        for answer in ood_answers.iter() {
+            challenger.observe_algebra_element(*answer);
         }
 
         let query_pow = whir.folding_pow.get(pow_flat).ok_or_else(|| shape("query pow"))?;

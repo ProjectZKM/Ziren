@@ -859,7 +859,7 @@ pub(crate) mod tests {
 
     #[test]
     fn outer_extension_arithmetic_matches_the_field() {
-        use crate::witness::WitnessWriter;
+        use crate::{witness::WitnessWriter, CircuitConfig};
         use p3_field::BasedVectorSpace;
         use rand::{rngs::StdRng, Rng, SeedableRng};
 
@@ -884,7 +884,7 @@ pub(crate) mod tests {
             let expected: Ext<_, _> = builder.eval((a / b).cons());
             builder.assert_ext_eq(quotient, expected);
 
-            let felts = builder.ext2felt_circuit(product);
+            let felts = C::ext2felt(&mut builder, product);
             let ab = a * b;
             let coefficients: &[F] = ab.as_basis_coefficients_slice();
             for (felt, coefficient) in zip(felts.iter(), coefficients) {

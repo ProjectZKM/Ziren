@@ -27,7 +27,7 @@ use crate::{
     subproof::SubproofVerifier,
     syscalls::{default_syscall_map, Syscall, SyscallCode, SyscallContext},
     ExecutionReport, Instruction, MipsAirId, Opcode, Program, Register, ShardSplitAccumulator,
-    NUM_REGISTERS,
+    COMMIT_RESERVE_AREA, COMMIT_RESERVE_CYCLES, COMMIT_RESERVE_ROWS, NUM_REGISTERS,
 };
 
 /// The maximum number of instructions in a program.
@@ -2288,7 +2288,7 @@ impl<'a> Executor<'a> {
             }
 
             let syscall_impl = self.get_syscall(syscall).cloned();
-            syscall_code = syscall.syscall_id();
+            syscall_code = syscall.lookup_id();
             let mut precompile_rt = SyscallContext::new(self);
             let (precompile_next_pc, precompile_cycles, returned_exit_code) =
                 if let Some(syscall_impl) = syscall_impl {
@@ -3189,6 +3189,7 @@ impl<'a> Executor<'a> {
             self.records.clear();
         }
         checkpoint.records_clk = std::mem::take(&mut self.state.records_clk);
+        checkpoint.records_clk_is_complete = true;
         Ok((checkpoint, done))
     }
 
@@ -3567,7 +3568,54 @@ impl<'a> Executor<'a> {
             >= CORE_SHARD_CLK_LIMIT;
         let (area_split, height_split) =
             self.split_acct.check_shard_limit((self.state.clk / 5) as u64);
-        cpu_exit || clk_exit || area_split || height_split || self.ramp_split_due()
+        cpu_exit
+            || clk_exit
+            || area_split
+            || height_split
+            || self.ramp_split_due()
+            || self.commit_cut_due()
+    }
+
+    /// Whether the next instruction is a `COMMIT` of word 0 and the shard has to close in front
+    /// of it: [`COMMIT_RESERVE_CYCLES`] more instructions could reach one of the limits
+    /// [`Self::shard_limit_due`] tests, and the circuit takes a halt only in a shard that holds
+    /// all its commits ([`crate::ExecutionRecord::commit_chain_rows`]).
+    ///
+    /// Every `COMMIT` of word 0 is taken as the start of the final run. A shard that holds no
+    /// instruction yet stays open. A shard cannot close in front of a delay slot, so a `COMMIT`
+    /// that follows a branch or a jump in the program text never closes one, however it is
+    /// reached: the native producer does not know how. A replay follows the boundaries the
+    /// cutting pass recorded.
+    #[inline]
+    pub(crate) fn commit_cut_due(&self) -> bool {
+        if self.state.clk == 0 || self.skip_replay_bookkeeping {
+            return false;
+        }
+        let instructions = &self.program.instructions;
+        let index = (self.state.pc.wrapping_sub(self.program.pc_base) / 4) as usize;
+        if !instructions.get(index).is_some_and(|i| i.opcode == Opcode::SYSCALL)
+            || index
+                .checked_sub(1)
+                .map(|i| &instructions[i])
+                .is_some_and(|i| i.is_branch_instruction() || i.is_jump_instruction())
+        {
+            return false;
+        }
+        let register = |r| self.state.memory.registers.get(r as u32).map_or(0, |r| r.value);
+        if register(Register::V0) != SyscallCode::COMMIT as u32 || register(Register::A0) != 0 {
+            return false;
+        }
+        let clk_end = self.state.clk + 5 * COMMIT_RESERVE_CYCLES + self.max_syscall_cycles;
+        let area_limit =
+            self.ramp_area_threshold().unwrap_or_else(|| self.split_acct.element_threshold());
+        clk_end >= self.shard_size
+            || clk_end + MemoryAccessPosition::HI as u32 >= CORE_SHARD_CLK_LIMIT
+            || !self.split_acct.has_room(
+                (self.state.clk / 5) as u64,
+                area_limit,
+                COMMIT_RESERVE_AREA,
+                COMMIT_RESERVE_ROWS,
+            )
     }
 
     /// Whether the block-start ramp would close this shard: see [`RAMP_SHARDS`].
@@ -3588,7 +3636,7 @@ impl<'a> Executor<'a> {
     }
 
     pub(crate) fn inc_shard_if_need(&mut self) -> bool {
-        if self.executor_mode == ExecutorMode::Trace && !self.state.records_clk.is_empty() {
+        if self.executor_mode == ExecutorMode::Trace && self.state.records_clk_is_complete {
             let records_clk_index = self.state.records_clk_index as usize;
             if records_clk_index < self.state.records_clk.len()
                 && self.state.clk >= self.state.records_clk[self.state.records_clk_index as usize]
@@ -3613,7 +3661,9 @@ impl<'a> Executor<'a> {
 
         let ramp_split = self.ramp_split_due();
 
-        if cpu_exit || clk_exit || height_split || area_split || ramp_split {
+        let commit_split = self.commit_cut_due();
+
+        if cpu_exit || clk_exit || height_split || area_split || ramp_split || commit_split {
             if log_shard_close_enabled() {
                 let reason = if clk_exit {
                     "clk"
@@ -3623,8 +3673,10 @@ impl<'a> Executor<'a> {
                     "area"
                 } else if cpu_exit {
                     "cpu"
-                } else {
+                } else if ramp_split {
                     "ramp"
+                } else {
+                    "commit"
                 };
                 let counts = self.split_acct.event_counts(cpu_cycles);
                 let mut nonzero_counts: Vec<String> = counts

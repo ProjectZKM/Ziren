@@ -530,11 +530,14 @@ impl<HVOuter> RecursiveStackedWhirVerifier<HVOuter> {
             let ood_answers = &proof.round_ood_answers[r];
             assert_eq!(ood_answers.len(), round_cfg.ood_samples, "whir ood count");
             let mut ood_points: Vec<Vec<Ext<C::F, C::EF>>> = Vec::with_capacity(ood_answers.len());
-            for ans in ood_answers.iter() {
+            // All the points are drawn before any answer is absorbed.
+            for _ in 0..ood_answers.len() {
                 let pt: Vec<Ext<C::F, C::EF>> =
                     (0..rem).map(|_| challenger.sample_ext(builder)).collect();
-                observe_ext_element::<C, FC>(builder, challenger, *ans);
                 ood_points.push(pt);
+            }
+            for ans in ood_answers.iter() {
+                observe_ext_element::<C, FC>(builder, challenger, *ans);
             }
 
             let query_pow = proof.folding_pow[pow_flat];

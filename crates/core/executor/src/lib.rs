@@ -1,6 +1,7 @@
 #![cfg_attr(feature = "event-allocator", feature(allocator_api))]
 
 mod air;
+mod commit_chain;
 mod context;
 mod cost;
 /// Deferred-shard planning over event references (the controller's mirror
@@ -42,6 +43,7 @@ pub mod tracing_vm;
 mod utils;
 
 pub use air::*;
+pub use commit_chain::*;
 pub use context::*;
 pub use cost::*;
 pub use executor::*;

@@ -677,6 +677,21 @@ pub mod tests {
         }
     }
 
+    /// Every lookup of every chip: the messages of one scope and kind have
+    /// one length, or start with tags that tell the lengths apart.
+    #[test]
+    fn each_lookup_kind_has_one_message_format() {
+        let chips = MipsAir::<KoalaBear>::chips();
+        let lookups = chips.iter().flat_map(|chip| {
+            chip.sends().iter().chain(chip.receives()).map(move |lookup| (chip.name(), lookup))
+        });
+        let conflicts = zkm_pcs::lookup_format_conflicts(lookups);
+        assert!(
+            conflicts.is_empty(),
+            "message formats a fingerprint cannot tell apart: {conflicts:#?}"
+        );
+    }
+
     #[test]
     fn core_air_cost_consistency() {
         let file = std::fs::File::open("../executor/src/artifacts/mips_costs.json").unwrap();

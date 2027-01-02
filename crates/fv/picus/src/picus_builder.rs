@@ -795,7 +795,7 @@ impl<'a> Emitter<'a> {
                     self.handle_program(m, v);
                 }
             }
-            LookupKind::Syscall => self.handle_syscall(m, v, is_send),
+            LookupKind::Syscall | LookupKind::SyscallHalves => self.handle_syscall(m, v, is_send),
             LookupKind::SyscallResult => self.handle_syscall_result(m, v, is_send),
             LookupKind::Instruction => {
                 panic!(

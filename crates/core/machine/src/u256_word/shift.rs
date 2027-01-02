@@ -151,7 +151,7 @@ fn eval_shift<AB: ZKMAirBuilder>(builder: &mut AB, local: &U256ShiftCols<AB::Var
     builder.assert_bool(local.is_sar);
     let is_real: AB::Expr = local.is_plain + local.is_sar;
     builder.assert_bool(is_real.clone());
-    let id = |c: SyscallCode| AB::Expr::from_u32(c.syscall_id());
+    let id = |c: SyscallCode| AB::Expr::from_u32(c.lookup_id());
     let syscall_id = if right {
         local.is_plain * id(SyscallCode::U256_SHR) + local.is_sar * id(SyscallCode::U256_SAR)
     } else {

@@ -4,13 +4,13 @@ use std::borrow::Borrow;
 
 use p3_air::{Air, AirBuilder, WindowAccess};
 use p3_field::PrimeCharacteristicRing;
-use zkm_core_executor::{syscalls::SyscallCode, Opcode};
+use zkm_core_executor::{syscalls::SyscallCode, Opcode, COMMIT_CHAIN_LEN};
 use zkm_pcs::{
     air::{
         BaseAirBuilder, LookupScope, PublicValues, ZKMAirBuilder, POSEIDON_NUM_WORDS,
         PV_DIGEST_NUM_WORDS, ZKM_PROOF_NUM_PV_ELTS,
     },
-    Word,
+    AirLookup, LookupKind, Word,
 };
 
 use crate::{
@@ -27,8 +27,9 @@ where
 {
     /// Constrains a `SYSCALL` row. It is sound because only the `SYSCALL`
     /// opcode is received (`is_real ∈ {0,1}`), `op_a_immutable = 0`,
-    /// `is_syscall = 1`, `next_pc = is_halt ? 0 : pc + 4` (the halt row sends
-    /// `(0, 4)` to the final endpoint), and `num_extra_cycles`, `op_a_val`,
+    /// `is_syscall = 1`, `next_pc` is 0 on a halt row, which receives `pc + 4`
+    /// and sends `(0, 4)` to the final endpoint, and the received next pc on
+    /// every other, and `num_extra_cycles`, `op_a_val`,
     /// `is_halt` are fixed here, in `eval_syscall` and `eval_is_halt_syscall`.
     ///
     /// `num_extra_cycles` is byte-checked here, together with the send-table
@@ -37,6 +38,12 @@ where
     /// the frames' unchecked shard column) must not rest on the memory
     /// argument, whose cross-shard timestamp order itself needs that shard
     /// bound.
+    ///
+    /// Together with the chips that receive the calls, a row accepts exactly the
+    /// 32-bit codes the executor accepts. `eval_syscall` requires byte 3 to be
+    /// zero for a call without a table and carries it in the `Syscall` lookup
+    /// (`SyscallCode::lookup_id`), where the receiving chip fixes it for a call
+    /// with one.
     #[inline(never)]
     fn eval(&self, builder: &mut AB) {
         let main = builder.main();
@@ -91,6 +98,8 @@ where
             public_values.deferred_proofs_digest,
         );
 
+        self.eval_commit_chain(builder, local);
+
         self.eval_halt_unimpl(builder, local, public_values);
     }
 }
@@ -102,6 +111,12 @@ where
 fn get_syscall_id<AB: ZKMAirBuilder>(local: &SyscallInstrColumns<AB::Var>) -> AB::Expr {
     let syscall_code = local.frame.op_a_access.prev_value;
     syscall_code[0] + syscall_code[1] * AB::Expr::from_u32(256)
+}
+
+/// The value the `Syscall` lookup carries for the code: `SyscallCode::lookup_id`.
+#[inline(always)]
+fn get_lookup_id<AB: ZKMAirBuilder>(local: &SyscallInstrColumns<AB::Var>) -> AB::Expr {
+    get_syscall_id::<AB>(local) + local.num_extra_cycles * AB::Expr::from_u32(1 << 16)
 }
 
 #[inline(always)]
@@ -137,6 +152,7 @@ impl SyscallInstrsChip {
         local: &SyscallInstrColumns<AB::Var>,
     ) {
         let syscall_id = get_syscall_id::<AB>(local);
+        let lookup_id = get_lookup_id::<AB>(local);
         let send_to_table = is_send_table::<AB>(local);
 
         builder.assert_bool(get_send_table::<AB>(local));
@@ -156,6 +172,9 @@ impl SyscallInstrsChip {
         builder.when(AB::Expr::ONE - local.is_real).assert_zero(send_to_table.clone());
 
         let send_to_precompile = get_send_table::<AB>(local);
+        // Byte 3 of a code without a table of its own, Linux calls included, is zero.
+        builder.when_not(send_to_precompile).assert_zero(local.num_extra_cycles);
+
         builder.assert_bool(local.op_b_check);
         builder.assert_bool(local.op_c_check);
         builder.when(send_to_precompile).assert_one(local.op_b_check);
@@ -178,10 +197,12 @@ impl SyscallInstrsChip {
             local.op_c_check.into(),
         );
 
+        // Each receiving chip fixes the lookup id to the constant of a call it proves, so a
+        // code with another number of extra cycles has no receiver.
         builder.send_syscall_halves(
             local.frame.shard,
             clk_from_r_type_frame::<AB>(&local.frame),
-            syscall_id.clone(),
+            lookup_id.clone(),
             AB::word_to_halves(local.frame.op_b_val()),
             AB::word_to_halves(local.frame.op_c_val()),
             local.is_sys_linux,
@@ -213,11 +234,11 @@ impl SyscallInstrsChip {
         builder
             .when(local.is_real)
             .when_not(is_enter_unconstrained)
-            .assert_eq(local.syscall_id, syscall_id.clone());
+            .assert_eq(local.syscall_id, lookup_id);
 
         builder.when(local.is_real).when(is_enter_unconstrained).assert_eq(
             local.syscall_id,
-            AB::Expr::from_u32(SyscallCode::EXIT_UNCONSTRAINED.syscall_id()),
+            AB::Expr::from_u32(SyscallCode::EXIT_UNCONSTRAINED.lookup_id()),
         );
 
         let is_hint_len = {
@@ -244,8 +265,9 @@ impl SyscallInstrsChip {
                 local.is_real.into(),
             );
         }
-        // A real row that is not sent to a table is one of the ten calls handled here; any
-        // other number has no satisfying row, so the chip refuses what the executor refuses.
+        // A real row is either one of the ten calls handled here or sent to a table, never
+        // both: a number not handled here needs a table that proves it, and an identifier
+        // handled here (a halt, say) with the table byte set has no satisfying row.
         builder.when(local.is_real).assert_eq(
             local.is_known_local,
             local.is_halt_check.result
@@ -260,10 +282,7 @@ impl SyscallInstrsChip {
                 + local.is_verify_zkm_proof.result,
         );
         builder.assert_bool(local.is_known_local);
-        builder
-            .when(local.is_real)
-            .when_not(is_send_table::<AB>(local))
-            .assert_one(local.is_known_local);
+        builder.when(local.is_real).assert_one(local.is_known_local + is_send_table::<AB>(local));
 
         builder.mark_gadget("hint_input", || {
             (
@@ -338,6 +357,82 @@ impl SyscallInstrsChip {
             .when(local.is_real)
             .when(is_commit_deferred_proofs.clone())
             .assert_eq(expected_deferred_proofs_digest_element, digest_word.reduce::<AB>());
+    }
+
+    /// A shard that halts commits all sixteen digest words.
+    ///
+    /// The commit rows are all that ties the shard's public `committed_value_digest` and
+    /// `deferred_proofs_digest` to the guest ([`Self::eval_commit`]): without one for a word, the
+    /// prover would choose that word. So on the `CommitChain` bus, whose messages are one value,
+    ///
+    /// - a halting row (`HALT` or `exit_group`) sends 0 and receives 16;
+    /// - a counted row, which commits word `i` of the sixteen, receives `i` and sends `i + 1`.
+    ///
+    /// # Soundness
+    ///
+    /// *The messages of a row are the ones above.* `counted` is boolean, and a counted row is
+    /// real with one of the two commit decodes set. `counted` has to require `is_real` itself: on
+    /// a padding row nothing constrains the results of the `IsZero` gadgets or the bitmap. On a
+    /// counted row `index_bitmap` is then one-hot and equal to the word index the guest passed in
+    /// `$a0`, so `index = i` for `COMMIT` and `8 + i` for `COMMIT_DEFERRED_PROOFS`, with
+    /// `i < 8`. On a halting row, which is real, both commit decodes are zero, since the syscall
+    /// number is another one, and with them the bitmap: `index = 0` and `counted = 0`. So one
+    /// send of `index + counted` and one receive of `index + 16 is_halt`, both with multiplicity
+    /// `counted + is_halt`, are these messages; values and multiplicities are linear. Any other
+    /// row has multiplicity zero. The bus is local, and no other chip uses it.
+    ///
+    /// *Every word is counted.* Let `H` be the number of halting rows of the shard and `c_i` the
+    /// number of rows counted for word `i`. The bus balances modulo the field order `p`, and the
+    /// messages 0, 1, .., 15, 16 give `H = c_0`, `c_0 = c_1`, .., `c_14 = c_15`, `c_15 = H`. All
+    /// seventeen are numbers of rows of this chip, and the verifier, native and recursive, takes
+    /// no chip above the row cube of `2^22` rows. That height cap is enough: `2^22 < p`, so the
+    /// counts are equal as integers. The bound on the shard's total area is not needed here. If
+    /// the shard halts, `H >= 1` and every word has a row that constrains it.
+    ///
+    /// *A shard that ends the program has a halting row.* The verifier requires `next_pc = 0` of
+    /// the last shard, and a shard that does not execute keeps its `next_pc`, so some execution
+    /// shard ends its `State` chain in `next_pc = 0`. The last row of that chain either halts,
+    /// which sets `next_pc = 0`, or passes on the `next_pc` it received: the shard's
+    /// `start_pc + 4`, or what the row before set for it, the target of a branch or a jump or
+    /// `next_pc + 4`. A branch and a jump exclude the target 0: they invert `next_next_pc`
+    /// (`control_flow/branch/air.rs`, `control_flow/jump/air.rs`). In the other two cases the
+    /// last row itself has `pc + 4 = 0`, so `pc = p - 4`, and it looks its `pc` up in the program
+    /// table, whose addresses end below `MAX_CODE_MEMORY < p - 4`. So the last row halts. The
+    /// digests of that shard are the program's: the verifier lets no shard execute from
+    /// `start_pc = 0`, and a shard that does not execute keeps the digests of the one before.
+    pub(crate) fn eval_commit_chain<AB: ZKMAirBuilder>(
+        &self,
+        builder: &mut AB,
+        local: &SyscallInstrColumns<AB::Var>,
+    ) {
+        builder.assert_bool(local.counted);
+        builder.when(local.counted).assert_one(local.is_real);
+        builder
+            .when(local.counted)
+            .assert_one(local.is_commit.result + local.is_commit_deferred_proofs.result);
+
+        let mut index =
+            local.is_commit_deferred_proofs.result * AB::Expr::from_u32(PV_DIGEST_NUM_WORDS as u32);
+        for (i, bit) in local.index_bitmap.iter().enumerate() {
+            index = index + *bit * AB::Expr::from_u32(i as u32);
+        }
+        let multiplicity = local.counted + local.is_halt;
+        builder.send(
+            AirLookup::new(
+                vec![index.clone() + local.counted],
+                multiplicity.clone(),
+                LookupKind::CommitChain,
+            ),
+            LookupScope::Local,
+        );
+        builder.receive(
+            AirLookup::new(
+                vec![index + local.is_halt * AB::Expr::from_u32(COMMIT_CHAIN_LEN as u32)],
+                multiplicity,
+                LookupKind::CommitChain,
+            ),
+            LookupScope::Local,
+        );
     }
 
     /// Constraint related to the halt and unimpl instruction.

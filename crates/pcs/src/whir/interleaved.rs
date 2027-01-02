@@ -163,11 +163,14 @@ where
         challenger.observe(start_commit.clone());
         let mut pts = Vec::with_capacity(self.config.starting_ood_samples);
         let mut answers = Vec::with_capacity(self.config.starting_ood_samples);
+        // All the points are drawn before any answer is absorbed.
         for _ in 0..self.config.starting_ood_samples {
             let pt: Vec<EF> = (0..n).map(|_| challenger.sample_algebra_element()).collect();
-            let ans = mle.eval_at::<EF>(&pt)[0];
-            challenger.observe_algebra_element(ans);
             pts.push(pt);
+        }
+        for pt in &pts {
+            let ans = mle.eval_at::<EF>(pt)[0];
+            challenger.observe_algebra_element(ans);
             answers.push(ans);
         }
         (start_commit, pts, answers)
@@ -207,11 +210,14 @@ where
         challenger.observe(start_commit.clone());
         let mut start_ood_points = Vec::with_capacity(self.config.starting_ood_samples);
         let mut start_ood_answers = Vec::with_capacity(self.config.starting_ood_samples);
+        // All the points are drawn before any answer is absorbed.
         for _ in 0..self.config.starting_ood_samples {
             let pt: Vec<EF> = (0..n).map(|_| challenger.sample_algebra_element()).collect();
-            let ans = mle.eval_at::<EF>(&pt)[0];
-            challenger.observe_algebra_element(ans);
             start_ood_points.push(pt);
+        }
+        for pt in &start_ood_points {
+            let ans = mle.eval_at::<EF>(pt)[0];
+            challenger.observe_algebra_element(ans);
             start_ood_answers.push(ans);
         }
 
@@ -271,11 +277,14 @@ where
             let folded = Mle::<EF>::from_row_major(RowMajorMatrix::new(folder.f_vec.clone(), 1));
             let mut ood_points = Vec::with_capacity(round_cfg.ood_samples);
             let mut ood_answers = Vec::with_capacity(round_cfg.ood_samples);
+            // All the points are drawn before any answer is absorbed.
             for _ in 0..round_cfg.ood_samples {
                 let pt: Vec<EF> = (0..rem).map(|_| challenger.sample_algebra_element()).collect();
-                let ans = folded.eval_at::<EF>(&pt)[0];
-                challenger.observe_algebra_element(ans);
                 ood_points.push(pt);
+            }
+            for pt in &ood_points {
+                let ans = folded.eval_at::<EF>(pt)[0];
+                challenger.observe_algebra_element(ans);
                 ood_answers.push(ans);
             }
             round_ood_answers.push(ood_answers.clone());
@@ -431,11 +440,14 @@ where
         }
 
         challenger.observe(self.start_commitment.clone());
-        for (k, ans) in self.start_ood_answers.iter().enumerate() {
+        // All the points are drawn before any answer is absorbed.
+        for k in 0..self.start_ood_answers.len() {
             let pt: Vec<EF> = (0..n).map(|_| challenger.sample_algebra_element()).collect();
-            if pt != self.start_ood_points[k] {
+            if self.start_ood_points.get(k) != Some(&pt) {
                 return Err(WhirVerifierError::OodPointMismatch { round: 0, sample: k });
             }
+        }
+        for ans in self.start_ood_answers.iter() {
             challenger.observe_algebra_element(*ans);
         }
         let batch: EF = challenger.sample_algebra_element();
@@ -500,10 +512,13 @@ where
             let rem = n - folded_vars;
             let ood_answers = &proof.round_ood_answers[r];
             let mut ood_points: Vec<Vec<EF>> = Vec::with_capacity(ood_answers.len());
-            for ans in ood_answers.iter() {
+            // All the points are drawn before any answer is absorbed.
+            for _ in 0..ood_answers.len() {
                 let pt: Vec<EF> = (0..rem).map(|_| challenger.sample_algebra_element()).collect();
-                challenger.observe_algebra_element(*ans);
                 ood_points.push(pt);
+            }
+            for ans in ood_answers.iter() {
+                challenger.observe_algebra_element(*ans);
             }
 
             let query_pow = &proof.folding_pow[pow_flat];

@@ -499,9 +499,9 @@ where
         }
 
         let syscall_id = match E::CURVE_TYPE {
-            CurveType::Secp256k1 => AB::F::from_u32(SyscallCode::SECP256K1_DECOMPRESS.syscall_id()),
-            CurveType::Secp256r1 => AB::F::from_u32(SyscallCode::SECP256R1_DECOMPRESS.syscall_id()),
-            CurveType::Bls12381 => AB::F::from_u32(SyscallCode::BLS12381_DECOMPRESS.syscall_id()),
+            CurveType::Secp256k1 => AB::F::from_u32(SyscallCode::SECP256K1_DECOMPRESS.lookup_id()),
+            CurveType::Secp256r1 => AB::F::from_u32(SyscallCode::SECP256R1_DECOMPRESS.lookup_id()),
+            CurveType::Bls12381 => AB::F::from_u32(SyscallCode::BLS12381_DECOMPRESS.lookup_id()),
             _ => panic!("Unsupported curve"),
         };
 

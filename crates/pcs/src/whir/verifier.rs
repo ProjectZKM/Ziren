@@ -78,11 +78,14 @@ where
         }
 
         challenger.observe(proof.starting.commitment[0].clone());
-        for (k, ans) in proof.starting.ood_answers.iter().enumerate() {
+        // All the points are drawn before any answer is absorbed.
+        for k in 0..proof.starting.ood_answers.len() {
             let pt: Vec<EF> = (0..n).map(|_| challenger.sample_algebra_element()).collect();
-            if pt != proof.starting.ood_points[k] {
+            if proof.starting.ood_points.get(k) != Some(&pt) {
                 return Err(WhirVerifierError::OodPointMismatch { round: 0, sample: k });
             }
+        }
+        for ans in proof.starting.ood_answers.iter() {
             challenger.observe_algebra_element(*ans);
         }
         let batch: EF = challenger.sample_algebra_element();
@@ -132,11 +135,14 @@ where
             let round = &proof.rounds[r];
             challenger.observe(round.parsed.commitment[0].clone());
             let rem = n - folded_vars;
-            for (k, ans) in round.parsed.ood_answers.iter().enumerate() {
+            // All the points are drawn before any answer is absorbed.
+            for k in 0..round.parsed.ood_answers.len() {
                 let pt: Vec<EF> = (0..rem).map(|_| challenger.sample_algebra_element()).collect();
-                if pt != round.parsed.ood_points[k] {
+                if round.parsed.ood_points.get(k) != Some(&pt) {
                     return Err(WhirVerifierError::OodPointMismatch { round: r + 1, sample: k });
                 }
+            }
+            for ans in round.parsed.ood_answers.iter() {
                 challenger.observe_algebra_element(*ans);
             }
             let round_batch: EF = challenger.sample_algebra_element();

@@ -74,6 +74,13 @@ pub trait FieldHasherVariable<C: CircuitConfig>: FieldHasher<C::F> {
         true
     }
 
+    /// Whether the transcript also absorbs the main commitment itself after
+    /// the shard prologue: [`zkm_pcs::WhirRing::OBSERVES_MAIN_COMMITMENT`] of
+    /// the ring.
+    fn observes_main_commitment() -> bool {
+        false
+    }
+
     /// The BN254 form of a verifying key's preprocessed commitment, for the ring
     /// that has one.
     ///
@@ -478,6 +485,10 @@ impl<C: CircuitConfig<F = KoalaBear, N = Bn254, Bit = Var<Bn254>>> FieldHasherVa
     /// `compress([original, hash]) == original`, the gnark AssertEqV failure).
     fn jagged_hash_bind_in_circuit() -> bool {
         false
+    }
+
+    fn observes_main_commitment() -> bool {
+        <Self as zkm_pcs::WhirRing>::OBSERVES_MAIN_COMMITMENT
     }
 
     /// OUTER ring: the verifying key's commitment IS the raw BN254 preprocessed

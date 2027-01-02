@@ -53,7 +53,8 @@ pub(crate) const NOP_SYSCALLS: [zkm_core_executor::syscalls::SyscallCode; 17] = 
 pub mod sys_linux_tests {
 
     use zkm_core_executor::{
-        syscalls::SyscallCode, Executor, Instruction, Opcode, Program, INPUT_FLOOR,
+        commit_instructions, syscalls::SyscallCode, Executor, Instruction, Opcode, Program,
+        COMMIT_CHAIN_LEN, INPUT_FLOOR,
     };
     use zkm_pcs::{CpuProver, ZKMCoreOpts};
 
@@ -211,6 +212,9 @@ pub mod sys_linux_tests {
             Instruction::new(Opcode::ADD, 5, 0, 0x11, false, true),
             Instruction::new(Opcode::ADD, 6, 0, 0x100, false, true),
             Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
+        ]);
+        instructions.extend(commit_instructions([0; COMMIT_CHAIN_LEN]));
+        instructions.extend(vec![
             Instruction::new(Opcode::ADD, 2, 0, SyscallCode::SYS_EXT_GROUP as u32, false, true),
             Instruction::new(Opcode::ADD, 4, 0, 0, false, true),
             Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
@@ -232,6 +236,9 @@ pub mod sys_linux_tests {
             Instruction::new(Opcode::ADD, 4, 0, 0xFFFF_FF9C_u32, false, true),
             Instruction::new(Opcode::ADD, 5, 0, 0xFFFF_FF9C_u32, false, true),
             Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
+        ]);
+        instructions.extend(commit_instructions([0; COMMIT_CHAIN_LEN]));
+        instructions.extend(vec![
             Instruction::new(Opcode::ADD, 2, 0, SyscallCode::HALT as u32, false, true),
             Instruction::new(Opcode::ADD, 4, 0, 0, false, true),
             Instruction::new(Opcode::ADD, 5, 0, 0, false, true),
@@ -246,17 +253,19 @@ pub mod sys_linux_tests {
         run_test::<CpuProver<_, _>>(sys_linux_large_arg_program()).unwrap();
     }
 
-    /// A program that makes each `(code, a0, a1)` call in turn, then halts.
+    /// A program that makes each `(code, a0, a1)` call in turn, then commits and halts.
     fn linux_calls_program(calls: &[(SyscallCode, u32, u32)]) -> Program {
-        let mut instructions = Vec::new();
-        for &(code, a0, a1) in calls.iter().chain(&[(SyscallCode::HALT, 0, 0)]) {
-            instructions.extend([
+        let call = |&(code, a0, a1): &(SyscallCode, u32, u32)| {
+            [
                 Instruction::new(Opcode::ADD, 2, 0, code as u32, false, true),
                 Instruction::new(Opcode::ADD, 4, 0, a0, false, true),
                 Instruction::new(Opcode::ADD, 5, 0, a1, false, true),
                 Instruction::new(Opcode::SYSCALL, 2, 4, 5, false, false),
-            ]);
-        }
+            ]
+        };
+        let mut instructions: Vec<_> = calls.iter().flat_map(call).collect();
+        instructions.extend(commit_instructions([0; COMMIT_CHAIN_LEN]));
+        instructions.extend(call(&(SyscallCode::HALT, 0, 0)));
         Program::new(instructions, 0, 0)
     }
 

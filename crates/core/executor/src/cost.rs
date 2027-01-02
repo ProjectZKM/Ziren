@@ -304,6 +304,15 @@ impl ShardSplitAccumulator {
         (area >= self.element_threshold, self.max_height >= self.height_threshold)
     }
 
+    /// Whether `area` more cells stay below `area_limit` and `rows` more rows of any chip below
+    /// the height cap.
+    #[inline]
+    #[must_use]
+    pub fn has_room(&self, cpu_cycles: u64, area_limit: u64, area: u64, rows: u64) -> bool {
+        self.trace_area(cpu_cycles) + area < area_limit
+            && self.max_height + rows < self.height_threshold
+    }
+
     /// The per-shard area budget this accumulator closes on.
     #[inline]
     #[must_use]

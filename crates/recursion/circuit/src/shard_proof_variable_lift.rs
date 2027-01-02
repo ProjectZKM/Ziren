@@ -327,6 +327,9 @@ where
 /// one per entry of `preprocessed_row_counts`; `main_heights` are index-aligned
 /// with the sorted `chip_names`: the heights the degrees open, or on a zk shard,
 /// whose committed heights also hold zero and random rows, its real heights.
+/// The chips of a shard are fixed by the program, so the native verifier's
+/// rule that they include every preprocessed chip is asserted here, when the
+/// program is built.
 /// Skipped on a configuration whose heights are constants of the circuit
 /// (`bind == false`).
 pub fn bind_main_heights_to_preprocessed<C: CircuitConfig>(
@@ -349,9 +352,10 @@ pub fn bind_main_heights_to_preprocessed<C: CircuitConfig>(
     sorted.sort();
     assert_eq!(sorted.len(), main_heights.len(), "one main height for each chip of the shard");
     for (name, prep_rows) in preprocessed_names.iter().zip(preprocessed_row_counts) {
-        if let Ok(i) = sorted.binary_search(name) {
-            builder.assert_felt_eq(main_heights[i], *prep_rows);
-        }
+        let i = sorted.binary_search(name).unwrap_or_else(|_| {
+            panic!("a shard names every preprocessed chip of its machine, not {name}")
+        });
+        builder.assert_felt_eq(main_heights[i], *prep_rows);
     }
 }
 
@@ -490,6 +494,24 @@ mod tests {
             assert!(runs(committed, rows, Some(rows)));
             assert!(!runs(committed, rows, Some(rows + 16)));
         }
+    }
+
+    /// A shard without one of the machine's preprocessed chips is refused when the program is
+    /// built, also if it has as many chips and the same heights.
+    #[test]
+    #[should_panic(expected = "a shard names every preprocessed chip of its machine, not Select")]
+    fn a_missing_preprocessed_chip_is_refused() {
+        use p3_field::PrimeCharacteristicRing;
+        let mut builder = Builder::<C>::default();
+        let height = builder.constant(InnerVal::from_usize(32));
+        bind_main_heights_to_preprocessed::<C>(
+            &mut builder,
+            &["Select".to_owned()],
+            &[height],
+            &["Other".to_owned()],
+            &[height],
+            true,
+        );
     }
 
     /// Smoke test: stark-side LogUp-GKR proof lifts to recursion-

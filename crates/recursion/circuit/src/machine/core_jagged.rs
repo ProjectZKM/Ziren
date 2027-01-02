@@ -447,6 +447,9 @@ pub fn verify_core_jagged<C, SC, A>(
             *bit = *pub_bit;
         }
 
+        // The program verifies one shard and took both digests from it above,
+        // so the comparisons below hold for every shard. The compose programs
+        // compare the digests of different shards.
         {
             let mut is_non_zero_flags = vec![];
             for word in committed_value_digest {
@@ -596,6 +599,44 @@ pub struct VerifiedShard<C: CircuitConfig> {
     pub round_areas: Vec<usize>,
     /// `(name, height)` of every chip of the shard, in name order.
     pub chip_heights: Vec<(String, Felt<C::F>)>,
+}
+
+/// Asserts that the trace rounds hold fewer than `2^MAX_ROUND_LOG_AREA` cells
+/// without their padding, the bound the native verifier puts on them.
+///
+/// The lookup argument relies on it. It adds the multiplicities of equal
+/// lookups in the field, so a shard has to hold fewer of them than the field
+/// order. Below this area it does, whatever its chips, which the test
+/// `lookups_of_a_shard_stay_below_the_field_order` of `zkm-prover` checks;
+/// the widths of the chips and the row cube alone allow more.
+///
+/// `round_areas` are the cells the rounds commit, constants of the program,
+/// and `padding_heights` the heights of each round's padding columns. The
+/// jagged verifier asserts that a round's columns and padding fill its area as
+/// integers, so the rounds hold `area - pad` cells. When the area is below the
+/// bound there is nothing to assert. Otherwise the padding has to exceed
+/// `area - 2^MAX_ROUND_LOG_AREA`: the excess less one is between 0 and
+/// `2^MAX_ROUND_LOG_AREA - 1` exactly then. A negative one is at least
+/// `2^MAX_ROUND_LOG_AREA - area - 1`, and it is asserted here that the field
+/// puts it above `2^MAX_ROUND_LOG_AREA`, where it has no such decomposition.
+fn assert_trace_area_bound<C: CircuitConfig<F = InnerVal>>(
+    builder: &mut Builder<C>,
+    round_areas: &[usize],
+    padding_heights: &[Vec<Felt<C::F>>],
+) {
+    use p3_field::PrimeField32;
+    const LOG_BOUND: usize = zkm_pcs::jagged::MAX_ROUND_LOG_AREA as usize;
+    assert_eq!(round_areas.len(), padding_heights.len(), "every trace round has its padding");
+    let area: usize = round_areas.iter().sum();
+    let Some(over) = area.checked_sub(1 << LOG_BOUND) else { return };
+    assert!(
+        over + 1 + (1 << LOG_BOUND) < InnerVal::ORDER_U32 as usize,
+        "the trace rounds commit {area} cells, too many to bound in the field"
+    );
+    let padding: SymbolicFelt<C::F> =
+        padding_heights.iter().flatten().map(|h| SymbolicFelt::from(*h)).sum();
+    let excess: Felt<C::F> = builder.eval(padding - C::F::from_usize(over + 1));
+    C::num2bits(builder, excess, LOG_BOUND);
 }
 
 /// Verifies one shard proof of the chips of `chips` it names, under the key
@@ -862,6 +903,9 @@ where
         }
         _ => unreachable!("whir proof variable implies a WhirBundle"),
     };
+    let padding_heights = &rounds_witness.padding_heights;
+    let first_trace_round = padding_heights.len() - round_areas.len();
+    assert_trace_area_bound::<C>(builder, &round_areas, &padding_heights[first_trace_round..]);
     let whir_verifier = crate::shard::JaggedShardVerifier::<
         crate::whir_circuit::RecursiveStackedWhirVerifier<SC>,
     > {
@@ -1069,5 +1113,47 @@ impl ZKMCoreWitnessValues<zkm_pcs::koala_bear_poseidon2::KoalaBearPoseidon2> {
         self.is_first_shard.hash(&mut h);
 
         h.finish()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::utils::tests::run_test_recursion;
+    use zkm_recursion_compiler::config::InnerConfig;
+
+    const STRIPE: usize = 1 << 21;
+    const BOUND: usize = 1 << zkm_pcs::jagged::MAX_ROUND_LOG_AREA;
+
+    /// Runs the trace-area bound on two rounds that commit `areas` cells, with
+    /// the padding `padding`.
+    fn run_trace_area_bound(areas: [usize; 2], padding: [&[usize]; 2]) {
+        let mut builder = Builder::<InnerConfig>::default();
+        let padding = padding.map(|round| {
+            round.iter().map(|h| builder.constant(InnerVal::from_usize(*h))).collect::<Vec<_>>()
+        });
+        assert_trace_area_bound::<InnerConfig>(&mut builder, &areas, &padding);
+        run_test_recursion(builder.into_operations(), std::iter::empty());
+    }
+
+    /// Rounds that commit `2^30` cells or more pass with one cell less than
+    /// that besides the padding, and with no cell.
+    #[test]
+    fn trace_area_bound_accepts_areas_below_the_bound() {
+        run_trace_area_bound([BOUND / 2, BOUND / 2], [&[1], &[0, 0]]);
+        run_trace_area_bound([BOUND / 2, BOUND / 2 + STRIPE], [&[STRIPE], &[1, 0]]);
+        run_trace_area_bound([BOUND / 2, BOUND], [&[BOUND / 2], &[BOUND]]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn trace_area_bound_rejects_the_bound() {
+        run_trace_area_bound([BOUND / 2, BOUND / 2 + STRIPE], [&[STRIPE], &[0, 0]]);
+    }
+
+    #[test]
+    #[should_panic]
+    fn trace_area_bound_rejects_rounds_without_padding() {
+        run_trace_area_bound([BOUND / 2, BOUND], [&[0], &[0]]);
     }
 }

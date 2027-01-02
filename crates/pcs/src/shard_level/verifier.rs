@@ -332,6 +332,10 @@ impl JaggedShardVerifier {
                 challenger.observe(Val::<SC>::from_u64(byte as u64));
             }
         }
+        if SC::OBSERVES_MAIN_COMMITMENT {
+            let commitment = opened_main_commitment::<SC>(&proof.evaluation_proof)?;
+            super::prover::observe_main_commitment::<SC>(challenger, &commitment);
+        }
 
         if proof.opened_values.chips.len() != chips.len() {
             return Err(JaggedShardVerifyError::LogupGkr(format!(
@@ -645,6 +649,33 @@ impl JaggedShardVerifier {
         }
         Ok(heights)
     }
+}
+
+/// The commitment of the main round that a serialized opening authenticates.
+/// [`verify_jagged_pcs_host`] verifies the opening of the same bytes, and
+/// compares the commitment's felts with the main commitment of the proof.
+fn opened_main_commitment<SC>(
+    evaluation_proof: &super::shard_proof::EvaluationProof,
+) -> Result<crate::WhirRingCommitment<SC>, JaggedShardVerifyError>
+where
+    SC: StarkGenericConfig + crate::WhirRing,
+{
+    use crate::jagged_pcs::jagged::JaggedPcsProofGeneric;
+    use crate::shard_level::shard_proof::EvaluationProof;
+
+    let EvaluationProof::Bytes(bytes) = evaluation_proof else {
+        return Err(JaggedShardVerifyError::JaggedPcs(
+            "the opening is not serialized, so it has no main commitment to observe".into(),
+        ));
+    };
+    JaggedPcsProofGeneric::<<SC as crate::WhirRing>::WhirMmcs>::from_bytes_for_verification(bytes)
+        .map(|bundle| bundle.commit.original_commitment)
+        .ok_or_else(|| {
+            JaggedShardVerifyError::JaggedPcs(format!(
+                "the opening does not deserialize ({} bytes)",
+                bytes.len()
+            ))
+        })
 }
 
 /// Host-side jagged-PCS opening verification.

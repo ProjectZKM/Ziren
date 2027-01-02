@@ -143,7 +143,7 @@ Threading is not implemented. The syscall always returns 1 (simulated parent PID
 | **return** `v0` | 32-bit | Always `0x00000000`. |
 | **output** `A3` | 32-bit | Always `0x00000000`. |
 
-Sets `next_pc = 0` and records the exit code. Equivalent to `HALT`: the executor reports a nonzero exit code as an execution error (`HaltWithNonZeroExitCode`).
+Sets `next_pc = 0` and records the exit code. Equivalent to `HALT`: the executor reports a nonzero exit code as an execution error (`HaltWithNonZeroExitCode`), and the program must commit its digests before it (see [Committing before the halt](../dev/guest-program.md#committing-before-the-halt)).
 
 ### SYS_READ (4003): Read from File Descriptor
 
@@ -224,7 +224,7 @@ AIR uses bidirectional `IsZeroOperation` decoders on `a0` (3 decoders) and `a1` 
 
 The last three are called by newer Go runtimes. From Go 1.25 the runtime calls `prctl` to name memory regions and threads, and ignores the result. From Go 1.27 it calls `uname` at startup to decide whether `futex_time64` exists; the no-op returns success with a zeroed `utsname`, which the runtime cannot parse, so the runtime probes `futex_time64`, receives 0, and uses the 64-bit time path.
 
-The executor rejects any syscall number not listed on this page or in [MIPS ISA](./mips-isa.md) with `UnsupportedSyscall`, and the circuit accepts exactly the same set. `SysLinuxChip` decodes every Linux ID it accepts, the handled calls (MMAP, MMAP2, BRK, CLONE, EXIT_GROUP, READ, WRITE, FCNTL) and each no-op above (`NOP_SYSCALLS` in the chip), and requires each real row to be one of them; `SyscallInstrsChip` does the same for the calls it handles itself (halt, write, the unconstrained block, hints, commit, verify). A row with any other number has no satisfying assignment, so no proof exists for an execution the executor would refuse.
+The executor rejects any syscall number not listed on this page or in [MIPS ISA](./mips-isa.md) with `UnsupportedSyscall`, and the circuit accepts exactly the same set. `SysLinuxChip` decodes every Linux ID it accepts, the handled calls (MMAP, MMAP2, BRK, CLONE, EXIT_GROUP, READ, WRITE, FCNTL) and each no-op above (`NOP_SYSCALLS` in the chip), and requires each real row to be one of them; `SyscallInstrsChip` does the same for the calls it handles itself (halt, write, the unconstrained block, hints, commit, verify). The comparison covers all four bytes of the code: byte 3 (the extra cycles) is zero unless the call has a table of its own, and otherwise travels in the `Syscall` lookup, where the receiving chip fixes it. A row with any other number has no satisfying assignment, so no proof exists for an execution the executor would refuse.
 
 ### Adding a syscall
 
@@ -290,7 +290,7 @@ This is enforced bidirectionally via an `IsZeroOperation`, preventing a maliciou
 
 ```
 SyscallInstrsChip (Core shard):
-  send_syscall_halves(halves(op_b), halves(op_c))   -- half-word packed, for both types
+  send_syscall_halves(halves(op_b), halves(op_c))   -- half-word packed, for both types, on the SyscallHalves bus
   send_syscall_result(op_a_word, op_b_word, op_c_word) -- byte-level, linux only
 
 SyscallChip (bridge):

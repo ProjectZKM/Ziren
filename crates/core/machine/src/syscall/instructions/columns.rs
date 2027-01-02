@@ -36,6 +36,7 @@ pub struct SyscallInstrColumns<T> {
     /// IsZero check on prev_a_value[1] for bidirectional is_sys_linux.
     pub is_prev_a1_zero: IsZeroOperation<T>,
 
+    /// The value the `Syscall` lookup carries for the code: `SyscallCode::lookup_id`.
     pub syscall_id: T,
 
     pub op_a_value: Word<T>,
@@ -48,7 +49,8 @@ pub struct SyscallInstrColumns<T> {
     pub is_commit_deferred_proofs: IsZeroOperation<T>,
     /// The other calls handled here, without a table: decoded so that a real row that is
     /// not sent to a table is one of the ten local calls (halt, write, enter / exit
-    /// unconstrained, hint len / read, sysverify, commit, commit deferred, verify proof).
+    /// unconstrained, hint len / read, sysverify, commit, commit deferred, verify proof), and
+    /// one that is sent is none of them.
     pub is_exit_unconstrained: IsZeroOperation<T>,
     pub is_hint_read: IsZeroOperation<T>,
     pub is_sysverify: IsZeroOperation<T>,
@@ -58,6 +60,12 @@ pub struct SyscallInstrColumns<T> {
     pub is_known_local: T,
 
     pub index_bitmap: [T; PV_DIGEST_NUM_WORDS],
+
+    /// Whether the commit chain counts this row: a boolean, zero unless the row is a `COMMIT` or
+    /// a `COMMIT_DEFERRED_PROOFS`. Set on one row per digest word in a shard that halts. Which
+    /// row counts for a word is the prover's choice, so it is an input of the row.
+    #[picus(input)]
+    pub counted: T,
 
     /// KoalaBear range check for op_b_value.
     /// Active when send_to_table=1 (bug 4) OR is_halt=1 (exit code check).

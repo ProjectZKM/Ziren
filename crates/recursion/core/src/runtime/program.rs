@@ -30,6 +30,14 @@ pub struct RecursionProgram<F> {
     /// assigned the offsets.  `UnsafeRecord` is sized from it.
     #[serde(default)]
     pub event_counts: RecursionAirEventCount,
+    /// The addresses of the hinted values that the compiled program holds in
+    /// base-field variables (hinted felts, hinted bits and the limbs of a
+    /// hinted decomposition), as the compiler recorded them.  An instruction
+    /// does not say whether a value it hints is a felt or an extension
+    /// element, and [`Self::hinted_felts_read_as_blocks_only`] needs to know.
+    /// Not part of the program: neither serialized nor in [`setup_digest`].
+    #[serde(skip, default = "Vec::new")]
+    pub hinted_felts: Vec<Address<F>>,
 }
 
 impl<F> RecursionProgram<F> {
@@ -44,7 +52,7 @@ impl<F> RecursionProgram<F> {
         shape: Option<RecursionShape>,
     ) -> Self {
         let (seq_blocks, event_counts) = seq_blocks.analyze();
-        Self { seq_blocks, total_memory, traces, shape, event_counts }
+        Self { seq_blocks, total_memory, traces, shape, event_counts, hinted_felts: Vec::new() }
     }
 }
 
@@ -178,6 +186,69 @@ impl<F: p3_field::PrimeField64> RecursionProgram<F> {
             }
         }
         max_addr.map_or(0, |m| m as usize + 1)
+    }
+
+    /// The addresses of [`Self::hinted_felts`] that the program reads, but
+    /// never as a single felt.
+    ///
+    /// The MemoryVar chip sends a hinted value as the block it was given, and
+    /// nothing constrains that block.  An instruction that reads a single
+    /// felt receives a block whose upper coordinates are zero, which holds
+    /// the hinted value to the base field; an instruction that reads a block
+    /// (ExtAlu) takes the value as it is.  A felt at one of the returned
+    /// addresses can therefore be any extension element in a proof.  A hinted
+    /// felt that nothing reads is not returned: it constrains nothing and
+    /// reaches nothing.
+    #[must_use]
+    pub fn hinted_felts_read_as_blocks_only(&self) -> Vec<Address<F>> {
+        const SINGLE: u8 = 1;
+        const BLOCK: u8 = 2;
+        let mut reads = vec![0u8; self.computed_total_memory()];
+        let mut read = |a: &Address<F>, kind: u8| reads[a.as_usize()] |= kind;
+        for instruction in self.iter_instructions() {
+            match instruction {
+                Instruction::BaseAlu(i) => {
+                    read(&i.addrs.in1, SINGLE);
+                    read(&i.addrs.in2, SINGLE);
+                }
+                Instruction::ExtAlu(i) => {
+                    read(&i.addrs.in1, BLOCK);
+                    read(&i.addrs.in2, BLOCK);
+                }
+                Instruction::Mem(i) => {
+                    if matches!(i.kind, MemAccessKind::Read) {
+                        read(&i.addrs.inner, BLOCK);
+                    }
+                }
+                Instruction::Poseidon2(i) => {
+                    i.addrs.input.iter().for_each(|a| read(a, SINGLE));
+                }
+                Instruction::Select(i) => {
+                    read(&i.addrs.bit, SINGLE);
+                    read(&i.addrs.in1, SINGLE);
+                    read(&i.addrs.in2, SINGLE);
+                }
+                Instruction::Ext2Felts(i) => read(&i.input_addr, BLOCK),
+                Instruction::PrefixSumChecks(i) => {
+                    read(&i.addrs.zero, SINGLE);
+                    read(&i.addrs.one, BLOCK);
+                    i.addrs.x1.iter().for_each(|a| read(a, SINGLE));
+                    i.addrs.x2.iter().for_each(|a| read(a, BLOCK));
+                    i.addrs.accs.iter().for_each(|a| read(a, BLOCK));
+                    i.addrs.field_accs.iter().for_each(|a| read(a, SINGLE));
+                }
+                // The chip receives the digest only.
+                Instruction::CommitPublicValues(i) => {
+                    i.pv_addrs.digest.iter().for_each(|a| read(a, SINGLE));
+                }
+                // These look at their operands off the memory bus.
+                Instruction::Hint(_)
+                | Instruction::HintBits(_)
+                | Instruction::HintExt2Felts(_)
+                | Instruction::Print(_) => {}
+            }
+        }
+        self.hinted_felts.iter().filter(|a| reads[a.as_usize()] == BLOCK).copied().collect()
     }
 }
 

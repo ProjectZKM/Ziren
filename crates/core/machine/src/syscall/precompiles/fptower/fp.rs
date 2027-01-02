@@ -264,14 +264,14 @@ where
 
         let (add_syscall_id, sub_syscall_id, mul_syscall_id) = match P::FIELD_TYPE {
             FieldType::Bn254 => (
-                AB::F::from_u32(SyscallCode::BN254_FP_ADD.syscall_id()),
-                AB::F::from_u32(SyscallCode::BN254_FP_SUB.syscall_id()),
-                AB::F::from_u32(SyscallCode::BN254_FP_MUL.syscall_id()),
+                AB::F::from_u32(SyscallCode::BN254_FP_ADD.lookup_id()),
+                AB::F::from_u32(SyscallCode::BN254_FP_SUB.lookup_id()),
+                AB::F::from_u32(SyscallCode::BN254_FP_MUL.lookup_id()),
             ),
             FieldType::Bls12381 => (
-                AB::F::from_u32(SyscallCode::BLS12381_FP_ADD.syscall_id()),
-                AB::F::from_u32(SyscallCode::BLS12381_FP_SUB.syscall_id()),
-                AB::F::from_u32(SyscallCode::BLS12381_FP_MUL.syscall_id()),
+                AB::F::from_u32(SyscallCode::BLS12381_FP_ADD.lookup_id()),
+                AB::F::from_u32(SyscallCode::BLS12381_FP_SUB.lookup_id()),
+                AB::F::from_u32(SyscallCode::BLS12381_FP_MUL.lookup_id()),
             ),
         };
         let syscall_id_felt = local.is_add * add_syscall_id

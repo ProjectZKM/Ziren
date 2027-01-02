@@ -243,6 +243,14 @@ extern "C" fn producer_handler(ctx: *mut JitContext) -> u64 {
         return 0;
     }
     let was_unconstrained = exec.unconstrained;
+    // The interpreter closes the shard in front of this instruction; the native code tests its
+    // own budgets there, not this rule, which only a syscall can meet. `run` closes the shard
+    // and resumes at this instruction.
+    if !was_unconstrained && exec.commit_cut_due() {
+        br.shard_limit = true;
+        ctx.exit_code = JIT_EXIT_HOST;
+        return 0;
+    }
     let mut checkpoint_due = false;
     match exec.execute_cycle() {
         Err(e) => {

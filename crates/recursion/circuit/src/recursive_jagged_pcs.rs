@@ -47,6 +47,11 @@ use crate::logup_gkr::evaluate_mle_ext;
 use crate::recursive_stacked_pcs::{RecursiveMultilinearPcsVerifier, RecursiveStackedPcsVerifier};
 use crate::CircuitConfig;
 
+/// The bound on the cells the rounds of one proof commit, padding and the
+/// preprocessed round included: below it, with columns of at most `2^22` rows,
+/// a running sum of column heights stays below the field order.
+pub const MAX_COMMITTED_CELLS: usize = 3 << 29;
+
 /// In-circuit jagged-PCS verifier.
 ///
 /// Generic over the underlying multilinear PCS verifier `P` — in
@@ -346,13 +351,91 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
             committed_area += stripes << log_stacking_height;
             round_ends.push((repeated_row_counts.len(), committed_area));
         }
-        let mut round_ends = round_ends.into_iter().peekable();
+        Self::bind_prefix_sums::<C>(
+            builder,
+            &repeated_row_counts,
+            &prefix_sum_felts,
+            &params.col_prefix_sums,
+            &round_ends,
+            cube_log,
+        );
+
+        (jagged_eval, prefix_sum_felts, rho)
+    }
+
+    /// Asserts that the column starts are the running sums of the column
+    /// heights, and that every round's columns fill the area it commits, as
+    /// integers.
+    ///
+    /// * `heights` holds the height of every column, each asserted at most
+    ///   `2^cube_log` by the caller.
+    /// * `starts` holds the start of every column and `start_bits` its
+    ///   big-endian bits, followed by the bits of the total. The bits are
+    ///   boolean, and where there are more than 30 of them they are the
+    ///   canonical decomposition of the start.
+    /// * `round_ends` holds, for each round, the number of columns up to its
+    ///   end and the cells committed up to there, constants of the program.
+    ///
+    /// The sums below are taken in the field, so they fix the area only up to
+    /// a multiple of the field order `p = 2^31 - 2^24 + 1`. They are integer
+    /// equations once no step `start + height` reaches `p`:
+    ///
+    /// * with at most 30 bits a start is below `2^30`, and a step ends below
+    ///   `2^30 + 2^cube_log < p`;
+    /// * with more, `2^31` and up are zero in every start and the bits of
+    ///   `2^30` and `2^29` are asserted not both set, so a start is below
+    ///   `3 * 2^29` and a step ends below `3 * 2^29 + 2^cube_log < p`.
+    ///
+    /// The first start is zero, so by induction every start is the integer sum
+    /// of the heights before it. Every round ends at a constant, so a column
+    /// has the same place in its round in every proof that opens the round: a
+    /// shard proof opens its global round after the preprocessed round, and
+    /// the global proof without it. A round's cells are part of a total that the
+    /// program fixes, so the bound takes nothing from a proof whose rounds
+    /// commit fewer than `3 * 2^29` cells ([`MAX_COMMITTED_CELLS`]). Every
+    /// supported shape does, and building the program asserts it. The total
+    /// can pass `2^30`: the native verifier bounds the trace rounds without
+    /// their padding, and not the preprocessed round.
+    fn bind_prefix_sums<C>(
+        builder: &mut Builder<C>,
+        heights: &[Felt<C::F>],
+        starts: &[Felt<C::F>],
+        start_bits: &[Vec<Felt<C::F>>],
+        round_ends: &[(usize, usize)],
+        cube_log: usize,
+    ) where
+        C: CircuitConfig,
+    {
+        use p3_field::PrimeField32;
+        use zkm_recursion_compiler::ir::SymbolicFelt;
+
+        assert!(
+            MAX_COMMITTED_CELLS + (1usize << cube_log)
+                < p3_koala_bear::KoalaBear::ORDER_U32 as usize,
+            "jagged-pcs: a column of 2^{cube_log} rows can pass the field order"
+        );
+        let committed_area = round_ends.last().map_or(0, |(_, area)| *area);
+        assert!(
+            committed_area < MAX_COMMITTED_CELLS,
+            "jagged-pcs: the rounds commit {committed_area} cells, the bound is {MAX_COMMITTED_CELLS}"
+        );
+        assert_eq!(heights.len(), starts.len(), "jagged-pcs: one start for each column");
+        assert_eq!(start_bits.len(), starts.len() + 1, "jagged-pcs: the starts and the total");
+
+        for bits in start_bits {
+            if let [above @ .., bit_30, bit_29] = &bits[..bits.len().saturating_sub(29)] {
+                for bit in above {
+                    builder.assert_felt_eq(*bit, C::F::ZERO);
+                }
+                builder.assert_felt_eq(*bit_30 * *bit_29, C::F::ZERO);
+            }
+        }
+
+        let mut round_ends = round_ends.iter().copied().peekable();
         let mut acc: Felt<C::F> = builder.constant(C::F::ZERO);
-        for (column, (row_count, expected)) in
-            repeated_row_counts.iter().zip(prefix_sum_felts.iter()).enumerate()
-        {
-            builder.assert_felt_eq(acc, *expected);
-            acc = builder.eval(acc + *row_count);
+        for (column, (height, start)) in heights.iter().zip(starts.iter()).enumerate() {
+            builder.assert_felt_eq(acc, *start);
+            acc = builder.eval(acc + *height);
             while let Some((_, area)) = round_ends.next_if(|(end, _)| *end == column + 1) {
                 builder.assert_felt_eq(acc, C::F::from_usize(area));
             }
@@ -360,18 +443,12 @@ impl<P> RecursiveJaggedPcsVerifier<P> {
         assert!(round_ends.next().is_none(), "jagged-pcs: a round ends past the prefix sums");
 
         let two: Felt<C::F> = builder.constant(C::F::ONE + C::F::ONE);
-        let last_sum = params
-            .col_prefix_sums
-            .last()
-            .expect("jagged-pcs: col_prefix_sums must have at least one entry");
-        let mut final_area: zkm_recursion_compiler::ir::SymbolicFelt<C::F> =
-            zkm_recursion_compiler::ir::SymbolicFelt::<C::F>::ZERO;
-        for bit in last_sum.iter() {
+        let total = start_bits.last().expect("jagged-pcs: the total has bits");
+        let mut final_area = SymbolicFelt::<C::F>::ZERO;
+        for bit in total.iter() {
             final_area = *bit + two * final_area;
         }
         builder.assert_felt_eq(acc, final_area);
-
-        (jagged_eval, prefix_sum_felts, rho)
     }
 
     /// In-circuit height-binding guard: assert `row_count <= 2^cube_log`.
@@ -617,6 +694,89 @@ mod tests {
     #[should_panic]
     fn padding_bit_bound_rejects_area_preserving_overclaim_just_above_cube() {
         run_padding_bit_bound(17, 4);
+    }
+
+    /// The rows of the tallest core column, and the order of the field: 508
+    /// columns of that height and one row.
+    const CUBE_LOG: usize = 22;
+    const ORDER_COLUMNS: usize = 508;
+
+    /// Runs the prefix-sum binding on the columns of `rounds`, each round the
+    /// heights of its columns and the area it commits. The starts are the
+    /// running sums in the field, decomposed to `num_bits` bits as the lift of
+    /// a proof does.
+    fn run_prefix_sums(rounds: &[(Vec<usize>, usize)], num_bits: usize) {
+        use crate::utils::tests::run_test_recursion;
+        use crate::CircuitConfig;
+        let mut builder = Builder::<InnerConfig>::default();
+        let (mut heights, mut round_ends, mut area) = (Vec::new(), Vec::new(), 0);
+        for (round, round_area) in rounds {
+            heights.extend(round.iter().map(|h| InnerVal::from_usize(*h)));
+            area += round_area;
+            round_ends.push((heights.len(), area));
+        }
+        let mut sums = vec![InnerVal::ZERO];
+        for height in &heights {
+            sums.push(*sums.last().unwrap() + *height);
+        }
+        let heights: Vec<Felt<InnerVal>> =
+            heights.into_iter().map(|h| builder.constant(h)).collect();
+        let starts: Vec<Felt<InnerVal>> = sums.into_iter().map(|s| builder.constant(s)).collect();
+        let bits: Vec<Vec<Felt<InnerVal>>> = starts
+            .iter()
+            .map(|start| {
+                let mut bits = InnerConfig::num2bits(&mut builder, *start, num_bits);
+                bits.reverse();
+                bits
+            })
+            .collect();
+        RecursiveJaggedPcsVerifier::<()>::bind_prefix_sums::<InnerConfig>(
+            &mut builder,
+            &heights,
+            &starts[..heights.len()],
+            &bits,
+            &round_ends,
+            CUBE_LOG,
+        );
+        run_test_recursion(builder.into_operations(), std::iter::empty());
+    }
+
+    /// `columns` columns of `2^CUBE_LOG` rows and the cells they hold.
+    fn full_columns(columns: usize) -> (Vec<usize>, usize) {
+        (vec![1 << CUBE_LOG; columns], columns << CUBE_LOG)
+    }
+
+    /// Columns that fill the areas pass: below `2^29` cells, where a start has
+    /// 30 bits, and up to the bound, where it has 31.
+    #[test]
+    fn prefix_sums_accept_columns_that_fill_the_rounds() {
+        run_prefix_sums(&[full_columns(4), (vec![5, 0, (1 << 21) - 5], 1 << 21)], 30);
+        run_prefix_sums(&[full_columns(100), full_columns(200), full_columns(83)], 31);
+    }
+
+    /// A round whose columns hold one field order more cells than it commits
+    /// satisfies the sums in the field; it is rejected.
+    #[test]
+    #[should_panic]
+    fn prefix_sums_reject_one_field_order_more() {
+        let (mut heights, area) = full_columns(ORDER_COLUMNS + 129);
+        heights.push(1);
+        run_prefix_sums(&[(heights, area + 1 - field_order())], 31);
+    }
+
+    /// The same in a round between two others, so that the last start and the
+    /// total are small.
+    #[test]
+    #[should_panic]
+    fn prefix_sums_reject_one_field_order_more_in_a_middle_round() {
+        let (mut heights, area) = full_columns(ORDER_COLUMNS + 4);
+        heights.push(1);
+        let middle = (heights, area + 1 - field_order());
+        run_prefix_sums(&[full_columns(100), middle, full_columns(29)], 31);
+    }
+
+    fn field_order() -> usize {
+        <InnerVal as p3_field::PrimeField32>::ORDER_U32 as usize
     }
 
     /// Run the padding split assertion on `heights`.

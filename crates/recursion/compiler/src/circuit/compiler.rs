@@ -57,6 +57,9 @@ pub struct AsmCompiler<C: Config> {
     pub consts: HashMap<Imm<C::F, C::EF>, Address<C::F>>,
     /// Map each "physical" address to its read count.
     pub addr_to_mult: VecMap<C::F>,
+    /// The addresses of the hinted felts, for
+    /// [`RecursionProgram::hinted_felts`].
+    pub hinted_felts: Vec<Address<C::F>>,
 }
 
 impl<C: Config> AsmCompiler<C>
@@ -436,6 +439,14 @@ where
         }))
     }
 
+    /// Records `felts`, which an instruction just hinted.
+    fn record_hinted_felts(&mut self, felts: &[Felt<C::F>]) {
+        for felt in felts {
+            let addr = felt.read_ghost(self);
+            self.hinted_felts.push(addr);
+        }
+    }
+
     fn hint(&mut self, output: &[impl Reg<C>]) -> Instruction<C::F> {
         Instruction::Hint(HintInstr {
             output_addrs_mults: output.iter().map(|r| (r.write(self), C::F::ZERO)).collect(),
@@ -568,7 +579,8 @@ where
                 f(self.poseidon2_permute(data.0, data.1))
             }
             DslIr::CircuitV2HintBitsF(output, value) => {
-                f(self.hint_bit_decomposition(value, output))
+                f(self.hint_bit_decomposition(value, &output));
+                self.record_hinted_felts(&output);
             }
             DslIr::CircuitV2CommitPublicValues(public_values) => {
                 f(self.commit_public_values(&public_values))
@@ -577,9 +589,15 @@ where
             DslIr::PrintV(dst) => f(self.print_f(dst)),
             DslIr::PrintF(dst) => f(self.print_f(dst)),
             DslIr::PrintE(dst) => f(self.print_e(dst)),
-            DslIr::CircuitV2HintFelts(output) => f(self.hint(&output)),
+            DslIr::CircuitV2HintFelts(output) => {
+                f(self.hint(&output));
+                self.record_hinted_felts(&output);
+            }
             DslIr::CircuitV2HintExts(output) => f(self.hint(&output)),
-            DslIr::CircuitExt2Felt(felts, ext) => f(self.ext2felts(felts, ext)),
+            DslIr::CircuitExt2Felt(felts, ext) => {
+                f(self.ext2felts(felts, ext));
+                self.record_hinted_felts(&felts);
+            }
             DslIr::CircuitV2Ext2Felt(felts, ext) => f(self.ext2felts_constrained(felts, ext)),
             DslIr::CircuitV2PrefixSumChecks(data) => {
                 let (zero, one, accs, field_accs, x1, x2) = *data;
@@ -726,7 +744,9 @@ where
         }
         final_seq_blocks.extend(top_seq_blocks);
         let seq_blocks = zkm_recursion_core::runtime::RawProgram { seq_blocks: final_seq_blocks };
-        RecursionProgram::new(seq_blocks, total_memory, final_traces, None)
+        let mut program = RecursionProgram::new(seq_blocks, total_memory, final_traces, None);
+        program.hinted_felts = std::mem::take(&mut self.hinted_felts);
+        program
     }
 
     /// Compile a TracedVec of DSL ops into a `Vec<SeqBlock<Instruction<F>>>`.
@@ -1245,6 +1265,120 @@ mod tests {
             }
         }
         test_operations(builder.into_operations());
+    }
+
+    /// A hinted felt that only extension arithmetic reads is reported; one
+    /// that a base-field instruction reads as well is not, and neither is one
+    /// that nothing reads or a hinted extension element.
+    #[test]
+    fn a_hinted_felt_read_only_as_a_block_is_reported() {
+        let blocks_only = |base_read: bool| {
+            let mut builder = AsmBuilder::<F, EF>::default();
+            let _unread = builder.hint_felt_v2();
+            let felt = builder.hint_felt_v2();
+            let ext = builder.hint_ext_v2();
+            let product: Ext<_, _> = builder.eval(ext * felt);
+            builder.assert_ext_ne(product, ext);
+            if base_read {
+                let _: Felt<_> = builder.eval(felt + felt);
+            }
+            let program = super::AsmCompiler::<AsmConfig<F, EF>>::default()
+                .compile(builder.into_operations());
+            (program.hinted_felts.clone(), program.hinted_felts_read_as_blocks_only())
+        };
+        let (hinted, reported) = blocks_only(false);
+        assert_eq!(hinted.len(), 2);
+        assert_eq!(reported, hinted[1..]);
+        assert!(blocks_only(true).1.is_empty());
+    }
+
+    /// The shrink and wrap programs decompose an extension element with a
+    /// hint and a monomial reconstruction. The program below reads the first
+    /// limb only, as the height derivations of the shard verifier do, and
+    /// compares it with a second hinted felt.
+    ///
+    /// The honest decomposition verifies. A decomposition whose first limb is
+    /// off by one and whose second limb is the extension element that makes
+    /// the reconstruction hold again is not a decomposition over the base
+    /// field, and it does not verify: every limb is read as a single felt.
+    #[test]
+    fn a_shrink_ext2felt_limb_outside_the_base_field_is_rejected() {
+        use zkm_recursion_core::{air::Block, RawProgram};
+
+        let mut builder = crate::ir::Builder::<AsmConfig<F, EF>>::new(
+            zkm_primitives::types::RecursionProgramType::Shrink,
+        );
+        let ext = builder.hint_ext_v2();
+        let first = builder.hint_felt_v2();
+        let felts = builder.ext2felt_v2(ext);
+        builder.assert_felt_eq(felts[0], first);
+        let mut compiler = super::AsmCompiler::<AsmConfig<F, EF>>::default();
+        let program = Arc::new(compiler.compile(builder.into_operations()));
+
+        // The same instructions with the decomposition taken from the witness
+        // stream: it writes the same addresses in the same order, so the
+        // record it leaves is a record of `program` with limbs of our choice.
+        let free_limbs = Arc::new(RecursionProgram::new(
+            RawProgram::from_linear(
+                program
+                    .iter_instructions()
+                    .map(|instruction| match instruction {
+                        Instruction::HintExt2Felts(instr) => Instruction::Hint(HintInstr {
+                            output_addrs_mults: instr.output_addrs_mults.to_vec(),
+                        }),
+                        other => other.clone(),
+                    })
+                    .collect(),
+            ),
+            program.total_memory,
+            Vec::new(),
+            None,
+        ));
+
+        let verifies = |first: F, limbs: [EF; D]| -> bool {
+            let mut runtime = Runtime::<F, EF, Poseidon2InternalLayerKoalaBear<16>>::new(
+                free_limbs.clone(),
+                KoalaBearPoseidon2::new().perm,
+            );
+            runtime.witness_stream = [ext_value(), EF::from(first)]
+                .into_iter()
+                .chain(limbs)
+                .map(|x| Block::from(x.as_basis_coefficients_slice()))
+                .collect();
+            runtime.run().unwrap();
+            let mut record = runtime.record;
+            record.program = program.clone();
+
+            let machine = RecursionAir::<_, 3>::compress_machine(KoalaBearPoseidon2::default());
+            let (pk, vk) = machine.setup(&program);
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                run_test_machine(vec![record], machine, pk, vk)
+            }));
+            matches!(result, Ok(Ok(_)))
+        };
+        fn ext_value() -> EF {
+            EF::from_basis_coefficients_slice(&rand_felt4_iter(0x1DB5).next().unwrap()).unwrap()
+        }
+
+        let value = ext_value();
+        let coefficients: [F; D] = value.as_basis_coefficients_slice().try_into().unwrap();
+        assert!(verifies(coefficients[0], coefficients.map(EF::from)));
+
+        // first limb + 1, and the second limb absorbs the difference:
+        // (c_0 + 1) + X * (c_1 - 1/X) + ... = value.
+        let basis = |i: usize| <EF as BasedVectorSpace<F>>::ith_basis_element(i).unwrap();
+        let mut limbs = coefficients.map(EF::from);
+        limbs[0] += EF::ONE;
+        limbs[1] -= basis(1).inverse();
+        assert_eq!(
+            (0..D).map(|i| basis(i) * limbs[i]).sum::<EF>(),
+            value,
+            "the changed limbs still reconstruct the element"
+        );
+        assert!(
+            !verifies(coefficients[0] + F::ONE, limbs),
+            "a limb outside the base field was accepted"
+        );
     }
 
     macro_rules! test_assert_fixture {

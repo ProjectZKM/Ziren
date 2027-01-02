@@ -70,12 +70,15 @@ where
 
         let mut ood_points: Vec<Vec<EF>> = Vec::with_capacity(self.config.starting_ood_samples);
         let mut ood_answers: Vec<EF> = Vec::with_capacity(self.config.starting_ood_samples);
+        // All the points are drawn before any answer is absorbed.
         for _ in 0..self.config.starting_ood_samples {
             let point: Vec<EF> =
                 (0..num_variables).map(|_| challenger.sample_algebra_element()).collect();
-            let answer = mle.eval_at::<EF>(&point)[0];
-            challenger.observe_algebra_element(answer);
             ood_points.push(point);
+        }
+        for point in &ood_points {
+            let answer = mle.eval_at::<EF>(point)[0];
+            challenger.observe_algebra_element(answer);
             ood_answers.push(answer);
         }
 

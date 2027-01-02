@@ -21,6 +21,8 @@
 //!   invalid encodings and operand forms the lowering does not model. The
 //!   handler syncs the native state into the executor, runs
 //!   [`Executor::execute_cycle`] for that one instruction and syncs back.
+//!   In front of a `COMMIT` of word 0 it first lets the driver close the
+//!   shard if [`Executor::commit_cut_due`] says so.
 //!   At a branch/jump the delay-slot scheme cannot lower (a *bail site*,
 //!   normally a data word that never runs) it instead hands the rest of the
 //!   run to the interpreter.

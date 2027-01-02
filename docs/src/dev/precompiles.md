@@ -20,7 +20,7 @@ The system calls and precompiles, from [`crates/core/executor/src/syscalls/code.
 
 | Syscall | Code | Operation |
 |---|---|---|
-| `HALT` | `0x00_00_00_00` | Halts the program with an exit code. |
+| `HALT` | `0x00_00_00_00` | Halts the program with an exit code. The program must [commit both digests](./guest-program.md#committing-before-the-halt) first. |
 | `WRITE` | `0x00_00_00_02` | Writes to a file descriptor (stdout, stderr, hooks). |
 | `ENTER_UNCONSTRAINED` | `0x00_00_00_03` | Enters unconstrained execution. |
 | `EXIT_UNCONSTRAINED` | `0x00_00_00_04` | Exits unconstrained execution. |

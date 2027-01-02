@@ -380,3 +380,36 @@ fn previous_memory_addresses_are_chained_across_shards() -> Result<()> {
     }
     Ok(())
 }
+
+/// The leaf program accepts the honest proof of a shard whose rounds commit
+/// more than `2^29` cells, where its prefix sums have more than 30 bits.
+#[test]
+#[serial_test::serial]
+#[ignore = "proves a full shard; run with --ignored"]
+fn the_leaf_accepts_a_shard_above_the_30_bit_prefix_sums() -> Result<()> {
+    use zkm_pcs::shard_level::shard_proof::EvaluationProof;
+    setup_logger();
+    let prover = Prover::new_with_vk_verification(Some(false));
+    let (_, pk, program, vk) = prover.setup(test_artifacts::SHA2_RUST_ELF);
+    let input = vec![7u8; 600_000];
+    let mut stdin = ZKMStdin::new();
+    stdin.write(&ZKMPublicValues::from(input.as_slice()).hash().to_vec());
+    stdin.write(&input);
+    // The first shards of an execution close below the area budget, the
+    // fourth at half of it.
+    let opts = ZKMCoreOpts { element_threshold: 1_200_000_000, ..Default::default() };
+    let is_fourth = |record: &zkm_core_executor::ExecutionRecord| record.public_values.shard == 4;
+    let (shards, ..) =
+        prove_records_on_chain_lanes(&prover, &pk, &program, &stdin, opts, is_fourth, |_| 0)?;
+    let [shard] = shards.as_slice() else { panic!("one shard is the fourth") };
+    let EvaluationProof::Bundle(bundle) = &shard.jagged_shard_proof.evaluation_proof else {
+        panic!("a core shard carries its opening as a bundle")
+    };
+    let cells = bundle.packing.total_values;
+    tracing::info!("the shard commits {cells} cells");
+    assert!(cells > 1 << 29, "the shard commits {cells} cells");
+    let heads = prover.global_chain_heads(&vk.vk, &[])[0];
+    let input = prover.get_recursion_core_input(&vk.vk, shard, false, false, heads);
+    assert!(leaf_accepts(&prover, &input));
+    Ok(())
+}

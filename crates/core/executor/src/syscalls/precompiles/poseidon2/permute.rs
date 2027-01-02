@@ -59,7 +59,7 @@ impl Syscall for Poseidon2PermuteSyscall {
             start_clk,
             None,
             ctx.next_pc,
-            syscall_code.syscall_id(),
+            syscall_code.lookup_id(),
             arg1,
             arg2,
         );

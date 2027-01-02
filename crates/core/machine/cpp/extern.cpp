@@ -247,10 +247,11 @@ extern void syscall_instrs_event_to_row_koalabear(
     const SyscallEvent* event,
     SyscallInstrColumns<KoalaBearP3>* cols,
     const InstructionFfi instruction,
-    const uint32_t shard
+    const uint32_t shard,
+    const bool counted
 ) {
     SyscallInstrColumns<kb31_t>* cols_kb31 = reinterpret_cast<SyscallInstrColumns<kb31_t>*>(cols);
-    syscall_instrs::event_to_row<kb31_t>(*event, *cols_kb31, instruction, shard);
+    syscall_instrs::event_to_row<kb31_t>(*event, *cols_kb31, instruction, shard, counted);
 }
 
 } // namespace zkm_core_machine_sys

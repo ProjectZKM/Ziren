@@ -206,6 +206,8 @@ impl WhirRing for KoalaBearPoseidon2Outer {
     const WHIR_PROFILE: zkm_pcs::whir::jagged::WhirProfile =
         zkm_pcs::whir::jagged::WhirProfile::Wrap;
 
+    const OBSERVES_MAIN_COMMITMENT: bool = true;
+
     fn prep_open_data(
         prep: &Self::PrepPrecomputed,
     ) -> &zkm_pcs::jagged_pcs::jagged::PrecomputedJaggedCommitGeneric<Self::WhirMmcs> {
@@ -232,6 +234,9 @@ impl WhirRing for KoalaBearPoseidon2Outer {
         Some(vk_commit == raw)
     }
 
+    /// The root as four base-`2^64` digits, each reduced into the field: about
+    /// 124 of its 254 bits. The transcript binds the root by absorbing it as
+    /// well ([`WhirRing::OBSERVES_MAIN_COMMITMENT`]).
     fn digest_felts(
         commit: &<Self::WhirMmcs as p3_commit::Mmcs<zkm_pcs::jagged_pcs::JaggedVal>>::Commitment,
     ) -> [zkm_pcs::jagged_pcs::JaggedVal; 8] {
@@ -350,6 +355,36 @@ mod whir_over_bn254_roundtrip_test {
 
     fn make_challenger() -> OuterChallenger {
         OuterChallenger::new(outer_perm()).unwrap()
+    }
+
+    /// Two roots a digit apart by the field order have the same felts, and
+    /// the transcripts that absorb them differ after the prologue.
+    #[test]
+    fn roots_with_equal_felts_seed_different_transcripts() {
+        use p3_bn254_fr::Bn254;
+        use p3_challenger::{CanObserve, CanSample};
+        use p3_field::PrimeField64;
+        use p3_koala_bear::KoalaBear;
+        use zkm_pcs::shard_level::prover::observe_main_commitment;
+
+        let root = |low: u64| {
+            zkm_pcs::WhirRingCommitment::<KoalaBearPoseidon2Outer>::new(vec![[Bn254::from_u64(
+                low,
+            )]])
+        };
+        let roots = [root(7), root(7 + KoalaBear::ORDER_U64)];
+        assert_ne!(roots[0], roots[1]);
+        let felts = roots.each_ref().map(KoalaBearPoseidon2Outer::digest_felts);
+        assert_eq!(felts[0], felts[1]);
+        let samples = roots.each_ref().map(|root| {
+            let mut challenger = make_challenger();
+            for felt in KoalaBearPoseidon2Outer::digest_felts(root) {
+                challenger.observe(felt);
+            }
+            observe_main_commitment::<KoalaBearPoseidon2Outer>(&mut challenger, root);
+            core::array::from_fn::<KoalaBear, 8, _>(|_| challenger.sample())
+        });
+        assert_ne!(samples[0], samples[1]);
     }
 
     /// Drop the wrap schedule's grinding so a CPU test does not spend minutes
