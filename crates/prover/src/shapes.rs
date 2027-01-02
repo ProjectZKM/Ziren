@@ -1533,8 +1533,8 @@ mod normalize_enumeration_tests {
     #[test]
     fn normalize_shapes_commit_below_the_prefix_sum_bound() {
         zkm_core_machine::utils::setup_logger();
-        let prover = ZKMProver::<DefaultProverComponents>::new();
-        let machine = prover.core_prover.machine();
+        let machine: &CoreMachine =
+            &zkm_core_machine::mips::MipsAir::machine(crate::CoreSC::default());
         let block = 1usize << LOG_STACK;
         let bound = zkm_recursion_circuit::recursive_jagged_pcs::MAX_COMMITTED_CELLS;
         let cells = ZKMProofShape::generate_normalize(machine)
@@ -1570,8 +1570,8 @@ mod normalize_enumeration_tests {
     fn lookups_of_a_shard_stay_below_the_field_order() {
         use p3_field::PrimeField32;
         zkm_core_machine::utils::setup_logger();
-        let prover = ZKMProver::<DefaultProverComponents>::new();
-        let machine = prover.core_prover.machine();
+        let machine: &CoreMachine =
+            &zkm_core_machine::mips::MipsAir::machine(crate::CoreSC::default());
         let cube = 1usize << machine.max_log_row_count();
         let mut rates = machine
             .chips()

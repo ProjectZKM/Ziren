@@ -496,6 +496,24 @@ mod tests {
         }
     }
 
+    /// A shard without one of the machine's preprocessed chips is refused when the program is
+    /// built, also if it has as many chips and the same heights.
+    #[test]
+    #[should_panic(expected = "a shard names every preprocessed chip of its machine, not Select")]
+    fn a_missing_preprocessed_chip_is_refused() {
+        use p3_field::PrimeCharacteristicRing;
+        let mut builder = Builder::<C>::default();
+        let height = builder.constant(InnerVal::from_usize(32));
+        bind_main_heights_to_preprocessed::<C>(
+            &mut builder,
+            &["Select".to_owned()],
+            &[height],
+            &["Other".to_owned()],
+            &[height],
+            true,
+        );
+    }
+
     /// Smoke test: stark-side LogUp-GKR proof lifts to recursion-
     /// circuit type with matching shape.
     #[test]
