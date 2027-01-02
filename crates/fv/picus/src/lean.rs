@@ -26,7 +26,7 @@
 //! as `sorry` warnings.
 //!
 //! The `ZirenDet` library the generated files import, and the snippets [`snippet_dir`] names,
-//! are not in this repository: they live in ProjectZKM/ziren-formal under
+//! are not in this repository: they live in ProjectZKM/zkm-formal under
 //! `Projects/Ziren/ZkmCoreMachine/ZirenDet`.
 
 use std::{
@@ -1910,7 +1910,7 @@ fn open_conjuncts_used(
 
 /// Where hand-written proofs of gadget determinism and of selector shape live, one file per
 /// module identifier: the directory `PICUS_SNIPPET_DIR` names.  There is no default, because the
-/// snippets are kept with the `ZirenDet` library in ProjectZKM/ziren-formal and not in this
+/// snippets are kept with the `ZirenDet` library in ProjectZKM/zkm-formal and not in this
 /// repository.  With the variable unset or empty no snippet is read.
 ///
 /// A module without a snippet keeps its statements.  Its `gadget_det` lemma is not written, the
@@ -2875,7 +2875,7 @@ pub fn render_chip(
 /// Writes the shared prelude (`ZirenDet/Basic.lean`) if it is missing, (re)writes the root module
 /// `ZirenDet.lean` importing the modules of the hand-written library found under `out_dir`, and
 /// (re)writes `ZirenDet/Chips.lean` importing every generated chip file present on disk and the
-/// bridges built on them.  The library lives in ProjectZKM/ziren-formal, so in a plain output
+/// bridges built on them.  The library lives in ProjectZKM/zkm-formal, so in a plain output
 /// directory the root imports `ZirenDet.Basic` alone.  Chip files are generated, not committed,
 /// so the root never names one.
 pub fn write_project_files(out_dir: &Path) -> io::Result<()> {

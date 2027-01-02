@@ -1,4 +1,4 @@
-"""Exercise the release binary and the real snippets from the pinned ziren-formal checkout."""
+"""Exercise the release binary and the real snippets from the pinned zkm-formal checkout."""
 import os
 from pathlib import Path
 import subprocess

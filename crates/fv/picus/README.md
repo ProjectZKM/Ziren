@@ -119,15 +119,15 @@ The generated files do not build on their own. Each one imports `ZirenDet.Basic`
 of that library (`ZirenDet.bit_cases`, `ZirenDet.GtBytes.gt_bytes_det`,
 `ZirenDet.OneHot.onehot_lin_det`, `ZirenDet.OneHot.onehot2_lin_det`, `Keccak.limb16_inj`). The
 library, the snippets and the check scripts were `crates/fv/lean4` and now live in
-[ProjectZKM/ziren-formal](https://github.com/ProjectZKM/ziren-formal) under
-[`Projects/Ziren/ZkmCoreMachine/ZirenDet`](https://github.com/ProjectZKM/ziren-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet).
+[ProjectZKM/zkm-formal](https://github.com/ProjectZKM/zkm-formal) under
+[`Projects/Ziren/ZkmCoreMachine/ZirenDet`](https://github.com/ProjectZKM/zkm-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet).
 That copy was taken unchanged from Ziren `72bd054c`, and this extractor emits for it. A rename on
 either side breaks the other, so change the two together.
 
-ziren-formal pins one Ziren commit, builds this crate from it, and compiles and audits the
-generated files there. Its [README](https://github.com/ProjectZKM/ziren-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet/README.md)
+zkm-formal pins one Ziren commit, builds this crate from it, and compiles and audits the
+generated files there. Its [README](https://github.com/ProjectZKM/zkm-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet/README.md)
 lists the checks, and the
-[description moved with the library](https://github.com/ProjectZKM/ziren-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet/lean4/README.md)
+[description moved with the library](https://github.com/ProjectZKM/zkm-formal/tree/main/Projects/Ziren/ZkmCoreMachine/ZirenDet/lean4/README.md)
 covers the theorem shape, the proof automation and how to read the open obligations. Nothing in
 this repository compiles a Lean file.
 
@@ -137,7 +137,7 @@ Some modules need a hand-written proof: a `gadget_det` lemma that the replayed d
 or the proof of a `postconditions` theorem. The extractor reads them from the directory named by
 the environment variable `PICUS_SNIPPET_DIR`, one file `<Module>.lean` or
 `<Module>_postconditions.lean` per module, and splices them into the chip file. The snippets are
-kept in ziren-formal with the library. There is no default directory:
+kept in zkm-formal with the library. There is no default directory:
 
 - With `PICUS_SNIPPET_DIR` unset or empty no snippet is read, and the extractor says so on
   standard error.
@@ -161,7 +161,7 @@ Build the extractor and use the snippets from the `baseline.ziren_formal` commit
 
 ```bash
 cargo build --locked --release -p zkm-picus
-PICUS_SNIPPET_DIR=/path/to/ziren-formal/Projects/Ziren/ZkmCoreMachine/ZirenDet/lean4/snippets \
+PICUS_SNIPPET_DIR=/path/to/zkm-formal/Projects/Ziren/ZkmCoreMachine/ZirenDet/lean4/snippets \
     python3 crates/fv/picus/scripts/test_picus_cli.py
 python3 crates/core/executor/tests/spec_vectors/test_lean_generators.py
 ```
@@ -171,29 +171,29 @@ unreadable snippets, output paths and analysis mode. The ISA tests check the cou
 SHA-256 digests of both generated files. Ziren keeps its own expectations so the generator
 tests can run offline. For an intentional output change, review the generated diff and update
 `tests/spec_vectors/test_lean_generators.py` under `crates/core/executor`. When advancing
-the Ziren pin in ziren-formal, update the corresponding inputs, counts and digests in
+the Ziren pin in zkm-formal, update the corresponding inputs, counts and digests in
 `Projects/Ziren/ZkmCoreMachine/Isa/check.py` and run `make check-vm-isa`.
 
 ## Tracking changes to proof inputs
 
 [`fv-manifest.json`](fv-manifest.json) records the extraction of each chip in this tree.
-[ziren-formal](https://github.com/ProjectZKM/ziren-formal) replays the Lean proofs at one
+[zkm-formal](https://github.com/ProjectZKM/zkm-formal) replays the Lean proofs at one
 specific Ziren commit. CI checks each extraction against the manifest and reports which chips
 have changed since that replay.
 
 ### Updating a chip
 
 Run the check from the repository root. For an intentional change, open a corresponding
-ziren-formal issue or pull request and commit the updated manifest in the same Ziren PR.
+zkm-formal issue or pull request and commit the updated manifest in the same Ziren PR.
 
 ```bash
 python3 crates/fv/picus/scripts/fv_manifest.py --check
 python3 crates/fv/picus/scripts/fv_manifest.py --update \
-    --reason "Describe the change" --formal-ref "ziren-formal#NUMBER"
+    --reason "Describe the change" --formal-ref "zkm-formal#NUMBER"
 ```
 
 Replace `NUMBER` with the issue or pull request number. A full GitHub issue or pull request
-URL is also accepted. The PR workflow resolves new references in ProjectZKM/ziren-formal.
+URL is also accepted. The PR workflow resolves new references in ProjectZKM/zkm-formal.
 
 | Field | Meaning |
 |---|---|
@@ -214,25 +214,25 @@ the original fingerprint.
 
 ### Verifying the baseline
 
-After a successful replay in ziren-formal, use `--rebaseline --ziren REV --ziren-formal REV`
+After a successful replay in zkm-formal, use `--rebaseline --ziren REV --zkm-formal REV`
 with the two full commit IDs. Check the result with clean checkouts of both pinned commits.
 
 ```bash
 python3 crates/fv/picus/scripts/fv_manifest.py --verify-baseline \
-    --repo /path/to/pinned-Ziren --formal-repo /path/to/pinned-ziren-formal
+    --repo /path/to/pinned-Ziren --formal-repo /path/to/pinned-zkm-formal
 ```
 
 CI runs this verification when the manifest is introduced or changed, on pushes to main,
 and in scheduled and manual runs. It requires the formal commit to be on the history of
 `main`. The checker reads `sources.json` and the
-[replay records](https://github.com/ProjectZKM/ziren-formal/tree/3c78468e4536df69ca77144d2adfbc4860288f48/Projects/Ziren/ZkmCoreMachine/Legacy/Batch)
+[replay records](https://github.com/ProjectZKM/zkm-formal/tree/3c78468e4536df69ca77144d2adfbc4860288f48/Projects/Ziren/ZkmCoreMachine/Legacy/Batch)
 at the exact formal commit. It rebuilds the pinned extractor, compares the prelude and all
 chip fingerprints, and matches each extracted theorem name to one successful audit in
 `current.json`, `second.json` or `transfer.json`. Only the selected positive selector proofs
 count. The allowed axioms are `propext`, `Classical.choice` and `Quot.sound`.
 
 Proof replay and the correspondence of theorem statements to Lean proofs remain in
-ziren-formal. A matching fingerprint records unchanged inputs. Each theorem retains its
+zkm-formal. A matching fingerprint records unchanged inputs. Each theorem retains its
 own hypotheses and scope.
 
 `scripts/test_fv_manifest.py` tests the scanner and policy. With `--mutations` it edits

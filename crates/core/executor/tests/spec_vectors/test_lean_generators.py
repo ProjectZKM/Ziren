@@ -8,7 +8,7 @@ import tempfile
 import unittest
 
 HERE = Path(__file__).resolve().parent
-# Reviewed outputs in ProjectZKM/ziren-formal at 088cc2f7, ZkmCoreMachine/Isa/check.py.
+# Reviewed outputs in ProjectZKM/zkm-formal at 088cc2f7, ZkmCoreMachine/Isa/check.py.
 # Coordinate intentional vector or generator changes with the downstream Lean replay.
 OUTPUTS = {
     "gen_lean.py": (770, "9acb90f5d623dbc638d2112f790e924061744cc909aa92c9b07a303fb90f4069"),

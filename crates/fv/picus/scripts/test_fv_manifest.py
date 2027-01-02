@@ -193,7 +193,7 @@ class Manifest(unittest.TestCase):
         self.base = write(self.dir / "base", chips())
         self.edit = write(self.dir / "edit",
                           chips(Lt=[module("Lt", constraint="(w.v1 - w.v0) = 0")]))
-        rc, _ = run("--rebaseline", "--ziren", A, "--ziren-formal", B, "--from-dir", self.base,
+        rc, _ = run("--rebaseline", "--ziren", A, "--zkm-formal", B, "--from-dir", self.base,
                     "--manifest", self.manifest)
         self.assertEqual(rc, 0)
         self.original = self.dir / "original.json"
@@ -211,7 +211,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(rc, 1)
         self.assertIn("  Lt: Lt: constraints", out)
         self.assertIn("--update", out)
-        self.assertIn("ziren-formal", out)
+        self.assertIn("zkm-formal", out)
         self.assertEqual(list(json.loads(report.read_text())["changed"]), ["Lt"])
 
     def test_update_needs_a_reason_and_lists_the_chip_as_stale(self):
@@ -219,7 +219,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(rc, 2)
         self.assertIn("--reason", out)
         self.assertEqual(self.manifest.read_text(), self.original.read_text())
-        rc, _ = run("--update", "--reason", "drop the +4", "--formal-ref", "ziren-formal#1",
+        rc, _ = run("--update", "--reason", "drop the +4", "--formal-ref", "zkm-formal#1",
                     "--from-dir", self.edit, "--manifest", self.manifest)
         self.assertEqual(rc, 0)
         now, was = fv.load(self.manifest), fv.load(self.original)
@@ -230,7 +230,7 @@ class Manifest(unittest.TestCase):
         rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest,
                       "--against", self.original)
         self.assertEqual(rc, 0, out)
-        self.assertIn("Not covered by the proofs in ziren-formal until replayed: Lt", out)
+        self.assertIn("Not covered by the proofs in zkm-formal until replayed: Lt", out)
         # The baseline still has the proved fingerprints, the edited tree does not.
         self.assertEqual(run("--verify-baseline", "--from-dir", self.base,
                              "--manifest", self.manifest)[0], 0)
@@ -263,7 +263,7 @@ class Manifest(unittest.TestCase):
         self.assertEqual(rc, 0, out)
         self.assertEqual(fv.load(self.manifest), fv.load(self.original))
 
-    def update(self, tree, ref="ziren-formal#12"):
+    def update(self, tree, ref="zkm-formal#12"):
         return run("--update", "--reason", "edit", "--formal-ref", ref,
                    "--manifest", self.manifest, "--from-dir", tree)
 
@@ -272,18 +272,21 @@ class Manifest(unittest.TestCase):
                       "--manifest", self.manifest)
         self.assertEqual(rc, 2, out)
         self.assertIn("--formal-ref", out)
-        for ref in ("", " ", "other#1", "ziren-formal#0", fv.FORMAL + "/issues/3/more"):
+        for ref in ("", " ", "other#1", "zkm-formal#0", fv.FORMAL + "/issues/3/more"):
             rc, out = self.update(self.edit, ref)
             self.assertEqual(rc, 2, out)
             self.assertIn("--formal-ref", out)
             self.assertEqual(self.manifest.read_text(), self.original.read_text())
+        for ref in ("ziren-formal#7", "ProjectZKM/ziren-formal#7", "zkm-formal#7",
+                    "https://github.com/ProjectZKM/ziren-formal/issues/7"):
+            self.assertIsNotNone(fv.FORMAL_REF.fullmatch(ref), ref)
         self.assertEqual(self.update(self.edit, fv.FORMAL + "/pull/42")[0], 0)
         data = fv.load(self.manifest)
         del data["stale"]["Lt"]["changes"][0]["ziren_formal"]
         fv.dump(data, self.manifest)
         rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest)
         self.assertEqual(rc, 1, out)
-        self.assertIn("ziren-formal issue or PR", out)
+        self.assertIn("zkm-formal issue or PR", out)
 
     def test_shared_prelude_invalidates_every_chip_independently(self):
         tree = write(self.dir / "shared", chips())
@@ -319,13 +322,13 @@ class Manifest(unittest.TestCase):
         before = self.dir / "before.json"
         before.write_bytes(self.manifest.read_bytes())
         (self.edit / "lean/ZirenDet/Basic.lean").write_text("changed\n")
-        self.assertEqual(self.update(self.edit, "ProjectZKM/ziren-formal#15")[0], 0)
+        self.assertEqual(self.update(self.edit, "ProjectZKM/zkm-formal#15")[0], 0)
         report = self.dir / "report.json"
         rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest,
                       "--against", before, "--report", report)
         self.assertEqual(rc, 0, out)
         self.assertEqual(json.loads(report.read_text())["new_formal_refs"],
-                         ["ProjectZKM/ziren-formal#15"])
+                         ["ProjectZKM/zkm-formal#15"])
 
     def test_history_cannot_be_rewritten(self):
         (self.edit / "lean/ZirenDet/Basic.lean").write_text("changed\n")
@@ -350,14 +353,14 @@ class Manifest(unittest.TestCase):
     def test_hand_edits_are_refused(self):
         was = fv.load(self.original)
         # Fingerprints replaced without a stale entry.
-        run("--rebaseline", "--ziren", A, "--ziren-formal", B, "--from-dir", self.edit,
+        run("--rebaseline", "--ziren", A, "--zkm-formal", B, "--from-dir", self.edit,
             "--manifest", self.manifest)
         rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest,
                       "--against", self.original)
         self.assertEqual(rc, 1)
         self.assertIn("Lt: fingerprint changed without a stale entry", out)
         # An unverified baseline change cannot reset stale entries.
-        run("--rebaseline", "--ziren", B, "--ziren-formal", A, "--from-dir", self.edit,
+        run("--rebaseline", "--ziren", B, "--zkm-formal", A, "--from-dir", self.edit,
             "--manifest", self.manifest)
         rc, out = run("--check", "--from-dir", self.edit, "--manifest", self.manifest,
                       "--against", self.original)
@@ -373,7 +376,7 @@ class Manifest(unittest.TestCase):
         self.assertIn("Lt: a stale chip needs a stated reason", out)
         self.assertIn("Mul: `fingerprint` is not the hash of its modules", out)
         # A stale entry dropped while the chip still differs from what was proved.
-        run("--update", "--reason", "r", "--formal-ref", "ziren-formal#1",
+        run("--update", "--reason", "r", "--formal-ref", "zkm-formal#1",
             "--from-dir", self.edit, "--manifest", self.original)
         dropped = fv.load(self.original)
         dropped["stale"] = {}
@@ -418,7 +421,7 @@ class Baseline(unittest.TestCase):
                                          "statement_matches": True, "axioms": []}}
         self.transfer = {"current_rev": self.rev, "selectors": {"Add": self.selector}}
         self.manifest, self.base = root / "manifest.json", root / "base.json"
-        run("--rebaseline", "--manifest", self.base, "--ziren", A, "--ziren-formal", B,
+        run("--rebaseline", "--manifest", self.base, "--ziren", A, "--zkm-formal", B,
             "--from-dir", self.pin)
         self.publish()
 
@@ -428,7 +431,7 @@ class Baseline(unittest.TestCase):
             fv.dump(data, self.batch / f"{name}.json")
         rev = self.commit(self.formal)
         self.assertEqual(run("--rebaseline", "--manifest", self.manifest, "--ziren", self.rev,
-                             "--ziren-formal", rev, "--from-dir", self.pin)[0], 0)
+                             "--zkm-formal", rev, "--from-dir", self.pin)[0], 0)
 
     def check(self, bootstrap=False):
         args = [] if bootstrap else ["--against", self.base]

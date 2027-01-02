@@ -42,7 +42,7 @@ struct Args {
 
     /// Directory for the Lean files (`ZirenDet.lean`, `ZirenDet/Basic.lean` and
     /// `ZirenDet/Chips/<Chip>.lean` are written under it).  Can be overridden with LEAN_OUT_DIR.
-    /// The `ZirenDet` library they import is in ProjectZKM/ziren-formal, not in this repository.
+    /// The `ZirenDet` library they import is in ProjectZKM/zkm-formal, not in this repository.
     #[arg(long = "lean-out-dir", value_name = "DIR", value_hint = ValueHint::DirPath, env = "LEAN_OUT_DIR", default_value = "lean_out")]
     pub lean_out_dir: PathBuf,
 

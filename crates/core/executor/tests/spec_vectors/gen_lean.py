@@ -7,7 +7,7 @@ file, HI/LO and the data window with `decide +kernel`.  `SPEC_LEAN_PER_INSTRUCTI
 caps the examples per instruction to keep the Lean build short; set it to 10 for all 770.
 
 The ISA model and the `ZirenDet` library are not in this repository.  They live in
-ProjectZKM/ziren-formal under `Projects/Ziren/ZkmCoreMachine/ZirenDet`, and the generated file is
+ProjectZKM/zkm-formal under `Projects/Ziren/ZkmCoreMachine/ZirenDet`, and the generated file is
 checked there by `make check-vm-isa` (`Projects/Ziren/ZkmCoreMachine/Isa/check.py`), which runs
 this script from the Ziren commit it pins.
 """
