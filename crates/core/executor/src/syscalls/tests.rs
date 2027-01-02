@@ -95,19 +95,25 @@ fn run_in_every_mode(program: &Program) -> Result<[u32; 32], String> {
     expected
 }
 
+/// Asserts that `program`, which makes a call that writes at `0x2000_0000`, leaves `expected`
+/// there, in the trace run, on the native producer and on the interpreter.
+fn assert_destination(program: &Program, expected: &[u32]) {
+    for (trace, force_interpreter) in [(true, true), (false, false), (false, true)] {
+        let mut exec = Executor::new(program.clone(), ZKMCoreOpts::default());
+        exec.force_interpreter = force_interpreter;
+        let _ = if trace { exec.run() } else { exec.run_fast() };
+        let words: Vec<u32> =
+            (0..expected.len() as u32).map(|i| exec.word(0x2000_0000 + 4 * i)).collect();
+        assert_eq!(words, expected, "trace = {trace}, interpreter = {force_interpreter}");
+    }
+}
+
 /// [`run_in_every_mode`] for a program that stores `operand` at `0x2000_0000` and makes a call
 /// that writes there: a refused call has written nothing.
 fn run_and_keep_refused(program: &Program, operand: &[u32]) -> Result<[u32; 32], String> {
     let result = run_in_every_mode(program);
     if result.is_err() {
-        for (trace, force_interpreter) in [(true, true), (false, false), (false, true)] {
-            let mut exec = Executor::new(program.clone(), ZKMCoreOpts::default());
-            exec.force_interpreter = force_interpreter;
-            let _ = if trace { exec.run() } else { exec.run_fast() };
-            let kept: Vec<u32> =
-                (0..operand.len() as u32).map(|i| exec.word(0x2000_0000 + 4 * i)).collect();
-            assert_eq!(kept, operand, "trace = {trace}, interpreter = {force_interpreter}");
-        }
+        assert_destination(program, operand);
     }
     result
 }
@@ -323,8 +329,9 @@ fn field_products_with_an_oversized_quotient_are_refused() {
     assert_eq!(run_and_keep_refused(&program, &point), refused(BN254_DOUBLE, 8));
 }
 
-/// An operand of an Fp operation, or a component of an Fp2 subtraction, that is not below the
-/// modulus has no proof. The largest reduced operands are accepted.
+/// Fp add, sub and mul require both operands below the modulus, and Fp2 sub all four components.
+/// The largest reduced operands are accepted. The rule for Fp2 sub is stricter than its chip, which
+/// also proves some calls with a second operand at or above the modulus.
 #[test]
 fn field_operands_that_are_not_reduced_are_refused() {
     use SyscallCode::*;
@@ -341,15 +348,19 @@ fn field_operands_that_are_not_reduced_are_refused() {
             let (x, y) = (to_words(x, words), to_words(y, words));
             run_and_keep_refused(&two_operand_call_program(code as u32, &x, &y), &x)
         };
-        let low = |value: &BigUint| to_words(&[value], words)[..8].to_vec();
+        let accepted = |code, x: &[&BigUint], y: &[&BigUint], expected: &[&BigUint]| {
+            run(code, x, y).unwrap();
+            let program =
+                two_operand_call_program(code as u32, &to_words(x, words), &to_words(y, words));
+            assert_destination(&program, &to_words(expected, words));
+        };
         let (zero, one, top) = (BigUint::zero(), BigUint::one(), &modulus - 1u32);
         let max = (BigUint::one() << (32 * words)) - 1u32;
 
         for (code, expected) in fp.into_iter().zip([&modulus - 2u32, zero.clone(), one.clone()]) {
-            assert_eq!(run(code, &[&top], &[&top]).unwrap()[16..24], low(&expected), "{code}");
+            accepted(code, &[&top], &[&top], &[&expected]);
         }
-        let registers = run(fp2_sub, &[&zero, &zero], &[&top, &one]).unwrap();
-        assert_eq!(registers[16..24], low(&one));
+        accepted(fp2_sub, &[&zero, &zero], &[&top, &one], &[&one, &top]);
 
         for value in [&modulus, &max] {
             let refused =
