@@ -95,6 +95,23 @@ fn run_in_every_mode(program: &Program) -> Result<[u32; 32], String> {
     expected
 }
 
+/// [`run_in_every_mode`] for a program that stores `operand` at `0x2000_0000` and makes a call
+/// that writes there: a refused call has written nothing.
+fn run_and_keep_refused(program: &Program, operand: &[u32]) -> Result<[u32; 32], String> {
+    let result = run_in_every_mode(program);
+    if result.is_err() {
+        for (trace, force_interpreter) in [(true, true), (false, false), (false, true)] {
+            let mut exec = Executor::new(program.clone(), ZKMCoreOpts::default());
+            exec.force_interpreter = force_interpreter;
+            let _ = if trace { exec.run() } else { exec.run_fast() };
+            let kept: Vec<u32> =
+                (0..operand.len() as u32).map(|i| exec.word(0x2000_0000 + 4 * i)).collect();
+            assert_eq!(kept, operand, "trace = {trace}, interpreter = {force_interpreter}");
+        }
+    }
+    result
+}
+
 /// The instruction and syscall events of a run, without the records' order.
 fn events(records: &[ExecutionRecord]) -> Vec<Vec<u8>> {
     let mut events: Vec<Vec<u8>> = Vec::new();
@@ -249,15 +266,16 @@ fn a_uint256_product_with_a_quotient_over_256_bits_is_refused() {
     }
 }
 
-/// The field, Edwards addition and point doubling chips multiply their operands as they are in
-/// memory: two operands over the modulus can have a quotient that does not fit, and one
-/// reduced operand never does.
+/// The Fp2 multiplication, Edwards addition and point doubling chips multiply their operands as
+/// they are in memory: two operands over the modulus can have a quotient that does not fit, and
+/// one reduced operand never does.
 #[test]
 fn field_products_with_an_oversized_quotient_are_refused() {
     use SyscallCode::*;
     let run = |code: SyscallCode, x: &[&BigUint], y: &[&BigUint], words: usize| {
         let operands = (to_words(x, words), to_words(y, words));
-        run_in_every_mode(&two_operand_call_program(code as u32, &operands.0, &operands.1))
+        let program = two_operand_call_program(code as u32, &operands.0, &operands.1);
+        run_and_keep_refused(&program, &operands.0)
     };
     let refused = |code, words| {
         Err::<[u32; 32], _>(format!(
@@ -266,17 +284,13 @@ fn field_products_with_an_oversized_quotient_are_refused() {
         ))
     };
 
-    for (fp_mul, fp2_mul, modulus, words) in [
-        (BN254_FP_MUL, BN254_FP2_MUL, Bn254BaseField::modulus(), 8),
-        (BLS12381_FP_MUL, BLS12381_FP2_MUL, Bls12381BaseField::modulus(), 12),
+    for (fp2_mul, modulus, words) in [
+        (BN254_FP2_MUL, Bn254BaseField::modulus(), 8),
+        (BLS12381_FP2_MUL, Bls12381BaseField::modulus(), 12),
     ] {
         let max = (BigUint::one() << (32 * words)) - 1u32;
         let (top, zero) = (&modulus - 1u32, BigUint::zero());
         assert!((&max * &max) / &modulus >= (BigUint::one() << (32 * words)));
-
-        let registers = run(fp_mul, &[&max], &[&top], words).unwrap();
-        assert_eq!(registers[16..24], to_words(&[&((&max * &top) % &modulus)], words)[..8]);
-        assert_eq!(run(fp_mul, &[&max], &[&max], words), refused(fp_mul, words));
 
         run(fp2_mul, &[&max, &max], &[&top, &top], words).unwrap();
         for (x, y) in [
@@ -303,9 +317,55 @@ fn field_products_with_an_oversized_quotient_are_refused() {
     }
 
     let one = BigUint::one();
-    let program = pointer_call_program(BN254_DOUBLE as u32, &to_words(&[&max, &one], 8), 0);
+    let point = to_words(&[&max, &one], 8);
+    let program = pointer_call_program(BN254_DOUBLE as u32, &point, 0);
     assert!((&max * &max) >> 256 >= Bn254BaseField::modulus());
-    assert_eq!(run_in_every_mode(&program), refused(BN254_DOUBLE, 8));
+    assert_eq!(run_and_keep_refused(&program, &point), refused(BN254_DOUBLE, 8));
+}
+
+/// An operand of an Fp operation, or a component of an Fp2 subtraction, that is not below the
+/// modulus has no proof. The largest reduced operands are accepted.
+#[test]
+fn field_operands_that_are_not_reduced_are_refused() {
+    use SyscallCode::*;
+    for (fp, fp2_sub, modulus, words) in [
+        ([BN254_FP_ADD, BN254_FP_SUB, BN254_FP_MUL], BN254_FP2_SUB, Bn254BaseField::modulus(), 8),
+        (
+            [BLS12381_FP_ADD, BLS12381_FP_SUB, BLS12381_FP_MUL],
+            BLS12381_FP2_SUB,
+            Bls12381BaseField::modulus(),
+            12,
+        ),
+    ] {
+        let run = |code: SyscallCode, x: &[&BigUint], y: &[&BigUint]| {
+            let (x, y) = (to_words(x, words), to_words(y, words));
+            run_and_keep_refused(&two_operand_call_program(code as u32, &x, &y), &x)
+        };
+        let low = |value: &BigUint| to_words(&[value], words)[..8].to_vec();
+        let (zero, one, top) = (BigUint::zero(), BigUint::one(), &modulus - 1u32);
+        let max = (BigUint::one() << (32 * words)) - 1u32;
+
+        for (code, expected) in fp.into_iter().zip([&modulus - 2u32, zero.clone(), one.clone()]) {
+            assert_eq!(run(code, &[&top], &[&top]).unwrap()[16..24], low(&expected), "{code}");
+        }
+        let registers = run(fp2_sub, &[&zero, &zero], &[&top, &one]).unwrap();
+        assert_eq!(registers[16..24], low(&one));
+
+        for value in [&modulus, &max] {
+            let refused =
+                ExecutionError::ElementNotCanonical(value.to_string(), modulus.to_string());
+            let refused = Err(format!("{refused:?}"));
+            for code in fp {
+                assert_eq!(run(code, &[value], &[&one]), refused, "{code}");
+                assert_eq!(run(code, &[&one], &[value]), refused, "{code}");
+            }
+            for i in 0..4 {
+                let mut operands = [&one; 4];
+                operands[i] = value;
+                assert_eq!(run(fp2_sub, &operands[..2], &operands[2..]), refused, "component {i}");
+            }
+        }
+    }
 }
 
 /// Runs the decompression `code` of `coordinate` with the sign bit `sign`, and gives the first
@@ -363,14 +423,12 @@ fn weierstrass_points_without_a_slope_are_refused() {
         let g: AffinePoint<E> = E::ec_generator();
         let (two_g, minus_g) = (E::ec_double(&g), E::ec_neg(&g));
         let run_add = |p: &AffinePoint<E>, q: &AffinePoint<E>| {
-            run_in_every_mode(&two_operand_call_program(
-                add as u32,
-                &p.to_words_le(),
-                &q.to_words_le(),
-            ))
+            let (p, q) = (p.to_words_le(), q.to_words_le());
+            run_and_keep_refused(&two_operand_call_program(add as u32, &p, &q), &p)
         };
         let run_double = |p: &AffinePoint<E>| {
-            run_in_every_mode(&pointer_call_program(double as u32, &p.to_words_le(), 0))
+            let p = p.to_words_le();
+            run_and_keep_refused(&pointer_call_program(double as u32, &p, 0), &p)
         };
 
         let sum = run_add(&g, &two_g).unwrap();
@@ -466,12 +524,10 @@ fn an_edwards_addition_that_divides_by_zero_is_refused() {
     let d_inverse = Ed25519Parameters::d_biguint().modpow(&(&p - 2u32), &p);
     let refused = ExecutionError::CurveError(CurveError::ZeroDenominator);
     for y in [&p - &d_inverse, d_inverse] {
-        let program = two_operand_call_program(
-            SyscallCode::ED_ADD as u32,
-            &to_words(&[&one, &one], 8),
-            &to_words(&[&one, &y], 8),
-        );
-        assert_eq!(run_in_every_mode(&program), Err(format!("{refused:?}")));
+        let p = to_words(&[&one, &one], 8);
+        let program =
+            two_operand_call_program(SyscallCode::ED_ADD as u32, &p, &to_words(&[&one, &y], 8));
+        assert_eq!(run_and_keep_refused(&program, &p), Err(format!("{refused:?}")));
     }
 }
 
