@@ -233,10 +233,10 @@
    "picus": "5d50e54e42e69bb5c21bbbdb46c87da15f9f6f20cff0f8bf3c3024a2c788533f"
   },
   "Bls12381FpOpAssign": {
-   "fingerprint": "168a4a81f4928045481644b85327b178224a309edc9338a730548defecc5ed42",
+   "fingerprint": "bbd0322d2bb4b90790df5b60080f705a0deb422dfad890aa345916ace12b77f5",
    "modules": {
     "Bls12381FpOpAssign__is_add": {
-     "constraints": "b4b0a22cf1584f34975de3ce72699a8544b69adf3002eeb3b8437d7fa16ab07b",
+     "constraints": "1b09d72e416a1ec6a22657f9b3251110e621271772768d440301bfe4b0d9e824",
      "ports": "4341ac0f2f0e31b4d31fb1d072a197ae0b434646efd68e262fc55e027f100d5a",
      "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
      "theorems": [
@@ -244,7 +244,7 @@
      ]
     },
     "Bls12381FpOpAssign__is_mul": {
-     "constraints": "8ae329eb4e16f0515227d17cf2cdb61bc2f33af8ecb2fd482b97a3e96b17b859",
+     "constraints": "c38a75839b48c59d98af27f051067108e360c3d1157db82695e442121cff6db9",
      "ports": "b1fed90b9ee662df60603d97153b6273a9bd41127a290972d8ebbeff584c8da4",
      "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
      "theorems": [
@@ -260,13 +260,13 @@
      ]
     }
    },
-   "picus": "27554067f90b0150bd031d00d63889d7bf9676610e93d71eb14b00b45bc8958c"
+   "picus": "4fc08aa947f889c8ae0034f065247323ab11e1d2622446aec91bcf68b88f1ea6"
   },
   "Bls12831Fp2AddSubAssign": {
-   "fingerprint": "3d6999f732df3c1c0241262ffbc064fdd919ae60f714745aab2f620d6a394342",
+   "fingerprint": "b2fbb42c50fcbb903e2a0f009d62df311fe6d25cb58ab6b01c7bc4ec6b591774",
    "modules": {
     "Bls12831Fp2AddSubAssign": {
-     "constraints": "71f147270dec3cd39e757222a758d4ff4f511061c9fef1c1b2b85f9acb856e4b",
+     "constraints": "a181eb35864e639425a171982003248535c9fa7fe0b60b101f1084b070f99bf3",
      "ports": "38b2400464eb777a0be96cbde1ec5fbb7aa43284460077993f8b5105b6cf7b2f",
      "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
      "theorems": [
@@ -274,7 +274,7 @@
      ]
     }
    },
-   "picus": "83de247a9e46d4b8f162cba443e1fc2af1a94277859f5f8d1042295a7861fed5"
+   "picus": "105dc7583d233617918b3d45292487c66c275956c70b182274a92473230188f1"
   },
   "Bls12831Fp2MulAssign": {
    "fingerprint": "bb8936e1317a8ddc823408f1fc2f4f32a0ece728ed91c74ac21becd667b8fda4",
@@ -319,10 +319,10 @@
    "picus": "6b8abe55b47759cdc83b39eea0d1b8452ac8bbdc3677d0026d7b4644c97b4ffe"
   },
   "Bn254Fp2AddSubAssign": {
-   "fingerprint": "7c7b4e61d58b54d5ecfe2ca2619b38c2183c8ae4be2f39178f1961dfe3d119a2",
+   "fingerprint": "28c764151a2ebfb6e1cec541d7fb7f3defe4ec8bc1d910a253cea6a546d97ac0",
    "modules": {
     "Bn254Fp2AddSubAssign": {
-     "constraints": "ddbaf2d8bb82c23fbe54ec44d30e2cd300b6a3ce42de29d828c1b7015014a99a",
+     "constraints": "c56da94018c3b152e434b78b9b427f1232400b3c21a0feeca90cbee7aff2b4db",
      "ports": "0cdf3b195a1eda457ec5602bfa2acd6f9bf3cf81b188ecaf5314a1718af148ea",
      "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
      "theorems": [
@@ -330,7 +330,7 @@
      ]
     }
    },
-   "picus": "7c4d2a6681cf44dfba8c07902e147bd7436ad69fe5c2e4b1c51dc9e5e96e3836"
+   "picus": "c0684917ccc3e344aac0918a13e93da5d1e71853ff8c0d4b040eeee8c5949caa"
   },
   "Bn254Fp2MulAssign": {
    "fingerprint": "24372569949493629330f12ff4ef78d6670d334c84d35e30b25df8504df6e50a",
@@ -347,10 +347,10 @@
    "picus": "32d418c256ffd5ba280f08e0927d404d04178a3bfaebe96226e53eb07f1140ea"
   },
   "Bn254FpOpAssign": {
-   "fingerprint": "1447790d3c10b1f4a89928133204b08d213b670ec604af1be04a2d08647637ea",
+   "fingerprint": "317b427ea1251a0242596d2f52f3a8504bbf6841839ac9a5e5dc05e99ea91311",
    "modules": {
     "Bn254FpOpAssign__is_add": {
-     "constraints": "2c9a3ae499617147955e03f01b30fab9f0802d6ac7a4410b16de1e2771721acb",
+     "constraints": "09a2885365d0a1e84029a25a49ffdde18e1f74fa5270e092dab24ac713c76736",
      "ports": "7e0d4fdb5501a714e7ba7faf9ff427207386fbca99415f1b9d9ffb7e0a7e7833",
      "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
      "theorems": [
@@ -358,7 +358,7 @@
      ]
     },
     "Bn254FpOpAssign__is_mul": {
-     "constraints": "5752a46438ba87ed1f9f81cac268adca0582e1a7da50428a3459f8bb33f3026f",
+     "constraints": "63a159c90b5e0af0513dcfdde74ffa615938187307fb94bab9b81cdd27fd6ac0",
      "ports": "cdd8216cd7a06dba063e430b201c0a6e8d8b16a4d0650da1232e695cc2277972",
      "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
      "theorems": [
@@ -374,7 +374,7 @@
      ]
     }
    },
-   "picus": "bca6e581b539c19b943f668ce9c712ca6aa1a8057371976286af011f03986220"
+   "picus": "cc4068297e9761fcc819efbb1eb32e876f75d70f9491cbc91d49196baff6a836"
   },
   "Branch": {
    "fingerprint": "284ddeba7f2152100e287b08ebeb0773c2bca6412c6e876173d4e4ca3e4f3a16",
@@ -1559,18 +1559,18 @@
    "picus": "055547d4a09098b0841f625e1e5dca94aa25502ad4e2b097b480081b2555dc25"
   },
   "SyscallInstrs": {
-   "fingerprint": "daef203bd7f8aa9e0136e2c925b8642e8d0edeb944221a01a089cc2cc4de3f46",
+   "fingerprint": "72743fc64b0f33ca1c8070763c127272c69b816d25c82f99bd82ddc73b0a0f73",
    "modules": {
     "SyscallInstrs": {
-     "constraints": "e6e480fb9d079abd7bfe8753abb97ef15dfb4485b6d6852723cc1cd7531b6ad9",
-     "ports": "712a5ac81d558588c36c5e7d9cdf6e7460eef1b0221fde0ce774bcc87ce1d976",
+     "constraints": "8651e67f2a5d1268f97faf2b17d88a469e87e2d8d2f7af20739ff74f54169324",
+     "ports": "fb79e36b25c1a389931090f2f43f6f7cb9db9399a7973ac9c16b1a1121c16657",
      "statements": "9a4fadfe3ecfc19f5a48b54189235996f29ec32340fce4c0a90e8260fd9cde39",
      "theorems": [
       "deterministic"
      ]
     }
    },
-   "picus": "0b02ed4791914bed819d057d5584b4fa99f685379d34200bc5f60d38cb2334f1"
+   "picus": "8e9075457b1207edcbad0786b3854d0d8e194b3340a13f0d8876f7dde62615c8"
   },
   "SyscallPrecompile": {
    "fingerprint": "3ef3e095976c8dded60b614e4b681d83d86102c35283de3de35c72f6afcb9bec",
@@ -1885,5 +1885,56 @@
  ],
  "format": "ziren-fv-manifest/1",
  "prelude": "4f1d63a5b5aaf63d5781e8ae590a02789011b6d2778ea26ecdadd71e74cb4a53",
- "stale": {}
+ "stale": {
+  "Bls12381FpOpAssign": {
+   "changes": [
+    {
+     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
+     "ziren_formal": "ziren-formal#239",
+     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
+    }
+   ],
+   "proved_fingerprint": "168a4a81f4928045481644b85327b178224a309edc9338a730548defecc5ed42"
+  },
+  "Bls12831Fp2AddSubAssign": {
+   "changes": [
+    {
+     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
+     "ziren_formal": "ziren-formal#239",
+     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
+    }
+   ],
+   "proved_fingerprint": "3d6999f732df3c1c0241262ffbc064fdd919ae60f714745aab2f620d6a394342"
+  },
+  "Bn254Fp2AddSubAssign": {
+   "changes": [
+    {
+     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
+     "ziren_formal": "ziren-formal#239",
+     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
+    }
+   ],
+   "proved_fingerprint": "7c7b4e61d58b54d5ecfe2ca2619b38c2183c8ae4be2f39178f1961dfe3d119a2"
+  },
+  "Bn254FpOpAssign": {
+   "changes": [
+    {
+     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
+     "ziren_formal": "ziren-formal#239",
+     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
+    }
+   ],
+   "proved_fingerprint": "1447790d3c10b1f4a89928133204b08d213b670ec604af1be04a2d08647637ea"
+  },
+  "SyscallInstrs": {
+   "changes": [
+    {
+     "reason": "The Fp and Fp2 add, sub and mul chips receive the call number with its cycle byte; the syscall chip accepts only the codes of the executor, and a shard that halts commits every digest word",
+     "ziren_formal": "ziren-formal#239",
+     "ziren_parent": "000fe0912bd38d24f5b2969b654ec9e91feaafc6"
+    }
+   ],
+   "proved_fingerprint": "daef203bd7f8aa9e0136e2c925b8642e8d0edeb944221a01a089cc2cc4de3f46"
+  }
+ }
 }
